@@ -283,3 +283,72 @@ test('schema consent and a value choice survive draft resumption without overwri
   session.commit(snapshot(plan, '8', applied.entries));
   expect(session.prepare().kind).toBe('unchanged');
 });
+
+test('scalar edits share only owned frozen entries and replay the same row patch through history', async () => {
+  const graph = await collection('lines');
+  const plan = graph.plans.save!;
+  const initial = rows(graph, 'ABC').draft.snapshot;
+  const supplied = initial.entries.map(entry => ({ ...entry }));
+  const session = createEditSession(plan, { ...initial, entries: supplied });
+  const before = session.getSnapshot().draft;
+  supplied[0]!.value = 'external';
+  supplied.pop();
+  expect(before).toEqual(initial);
+  const name = 'items{Qg}.q';
+  const index = before.entries.findIndex(e => e.key === name);
+  const values = ['7'];
+  session.set(name, values);
+  values[0] = '8';
+  const after = session.getSnapshot().draft;
+  expect(after.entries).not.toBe(before.entries);
+  expect(Object.isFrozen(after.entries)).toBe(true);
+  for (const [i, entry] of after.entries.entries()) {
+    expect(Object.isFrozen(entry)).toBe(true);
+    if (i !== index) expect(before.entries[i]).toBe(entry);
+  }
+  expect(after.entries[index]).toEqual({ key: name, value: '7' });
+  expect(before.entries[index]?.value).toBe('1');
+  expect(session.undo()).toBe(true);
+  expect(session.getSnapshot().draft).toEqual(initial);
+  expect(session.redo()).toBe(true);
+  expect(session.getSnapshot().draft).toEqual(after);
+  const result = session.prepare();
+  if (result.kind !== 'patch') throw new Error(result.kind);
+  expect(result.changes).toEqual([{ op: 'set', name, values: ['7'] }]);
+  expect(applyPatch(plan, initial, result.patch)).toEqual(after);
+  expect(session.getSnapshot().draft.entries).toBe(after.entries);
+  session.set(name, '9');
+  const saved = after.entries.map(entry => ({ ...entry }));
+  session.commit({ ...after, entries: saved, revision: '2' });
+  saved[index]!.value = 'external';
+  expect(session.getSnapshot().draft.entries[index]?.value).toBe('9');
+  expect(after.entries[index]?.value).toBe('7');
+  expect(session.prepare()).toMatchObject({ kind: 'patch', revision: '2', changes: [{ op: 'set', name, values: ['9'] }] });
+});
+
+test('scalar replacement enforces limits atomically and keeps the general path for duplicate and repeated keys', async () => {
+  const graph = await form({ f: qty, tags: { name: 'tags', type: 'array', items: { type: 'string' } } });
+  const plan = graph.plans.save!;
+  const q = { key: 'f', value: '1' };
+  const start = snapshot(plan, '1', [q, { key: 'tags', value: 'a' }, q, { key: 'tags', value: 'b' }]);
+  q.value = 'external';
+  expect(start.entries[0]?.value).toBe('1');
+  const session = createEditSession(plan, start);
+  session.set('f', '2');
+  expect(session.getSnapshot().draft.entries).toEqual([
+    { key: 'f', value: '2' }, { key: 'tags', value: 'a' }, { key: 'tags', value: 'b' },
+  ]);
+  session.set('tags', ['c', 'd']);
+  const prior = session.getSnapshot();
+  expect(prior.draft.entries.slice(1).map(e => e.value)).toEqual(['c', 'd']);
+  const extra = { op: 'set', name: 'f', values: ['4'], unexpected: true } as const;
+  expect(() => session.change(extra)).toThrow();
+  expect(() => session.set('f', 'a\0b')).toThrow();
+  expect(() => session.set('f', '한'.repeat(Math.ceil((plan.limits.maxValueBytes + 1) / 3)))).toThrow();
+  expect(() => session.set('f', ['2', '3'])).toThrow();
+  expect(session.getSnapshot()).toBe(prior);
+  const tooMany = snapshot(plan, '1', [{ key: 'f', value: '1' }, ...Array.from(
+    { length: plan.limits.maxEntries }, () => ({ key: 'tags', value: 'x' }),
+  )]);
+  expect(() => createEditSession(plan, tooMany).set('f', '3')).toThrow();
+});

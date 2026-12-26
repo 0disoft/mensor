@@ -39,30 +39,55 @@ function collection(plan: Plan, name: string) {
   const node = fields[last];
   return node?.type === 'collection' ? node : undefined;
 }
+function checkedEntry(plan: Plan, key: string, value: string) {
+  if (
+    typeof value !== 'string' ||
+    value.includes('\0') ||
+    new TextEncoder().encode(value).length > plan.limits.maxValueBytes
+  ) invalid();
+  return { key, value };
+}
+
+function patchValues(plan: Plan, key: string, list: readonly string[]) {
+  const field = resolveField(plan.fields, key);
+  if (!field || !Array.isArray(list) || !list.length || (list.length > 1 && field.node.type !== 'array')) invalid();
+  return list.map(value => checkedEntry(plan, key, value));
+}
+
+// Only session-owned entries are frozen. A unique replacement cannot change row order.
+export function replaceScalar(plan: Plan, draft: Snapshot, change: Change) {
+  if (change?.op !== 'set') return;
+  const { name, values } = change;
+  if (typeof name !== 'string' || !Array.isArray(values) || values.length !== 1) return;
+  keys(change, ['op', 'name', 'values']);
+  const field = resolveField(plan.fields, name);
+  if (!field || field.node.type === 'array' || field.node.type === 'file') return;
+  const entries = draft.entries;
+  let index = -1;
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i]!.key !== name) continue;
+    if (index !== -1) return;
+    index = i;
+  }
+  if (index === -1) return;
+  if (entries.length > plan.limits.maxEntries) invalid();
+  const entry = checkedEntry(plan, name, values[0]);
+  const next = entries.slice();
+  next[index] = Object.freeze(entry);
+  return Object.freeze(next);
+}
+
 export function applyPatch(plan: Plan, base: Snapshot, revision: string, changes: readonly Change[]) {
   if (!revision || base.revision !== revision) conflict();
   if (!Array.isArray(changes) || !changes.length || changes.length > 256) invalid();
   const entries = new EntryList(base.entries);
-  function values(key: string, list: readonly string[]) {
-    const field = resolveField(plan.fields, key);
-    if (!field || !Array.isArray(list) || !list.length || (list.length > 1 && field.node.type !== 'array')) invalid();
-    return list.map((value) => {
-      if (
-        typeof value !== 'string' ||
-        value.includes('\0') ||
-        new TextEncoder().encode(value).length > plan.limits.maxValueBytes
-      )
-        invalid();
-      return { key, value };
-    });
-  }
   for (const change of changes) {
     const { op, name } = change;
     if (typeof name !== 'string') invalid();
     if (op === 'set' || op === 'unset') {
       keys(change, op === 'set' ? ['op', 'name', 'values'] : ['op', 'name']);
       if (!resolveField(plan.fields, name)) invalid();
-      entries.replace(name, op === 'set' ? values(name, change.values) : []);
+      entries.replace(name, op === 'set' ? patchValues(plan, name, change.values) : []);
     } else {
       if (op !== 'insert' && op !== 'move' && op !== 'remove') invalid();
       keys(change, [
@@ -81,7 +106,7 @@ export function applyPatch(plan: Plan, base: Snapshot, revision: string, changes
         selected = [{ key: prefix + group.key, value: change.row }];
         for (const k of keys(change.values)) {
           if (k === group.key || !Object.hasOwn(group.fields, k)) invalid();
-          selected.push(...values(prefix + k, change.values[k]!));
+          selected.push(...patchValues(plan, prefix + k, change.values[k]!));
         }
       } else {
         selected = entries.remove(prefix);

@@ -22,11 +22,13 @@ export type Snapshot = Readonly<
   }
 >;
 export function snapshot(plan: Plan, revision: string, entries: Entries['entries']): Snapshot {
-  return Object.freeze({
-    format: 'typehtml-snapshot/3',
-    ...source(plan, revision),
-    entries: Object.freeze(entries.map(({ key, value }) => Object.freeze({ key, value }))),
-  });
+  const owned = Object.freeze(Array.from(entries, ({ key, value }) => Object.freeze({ key, value })));
+  return sessionSnapshot(plan, revision, owned);
+}
+
+// Internal projection of a session's frozen array and frozen entries.
+export function sessionSnapshot(plan: Plan, revision: string, entries: Entries['entries']): Snapshot {
+  return Object.freeze({ format: 'typehtml-snapshot/3', ...source(plan, revision), entries });
 }
 export function checkSnapshot(plan: Plan, s: Snapshot) {
   if (

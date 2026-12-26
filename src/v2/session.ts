@@ -1,4 +1,4 @@
-import { applyPatch, type Change, type Snapshot } from './patch.ts';
+import { applyPatch, replaceScalar, type Change, type Snapshot } from './patch.ts';
 import { inspectPatch, reconcileDetailed, type ConflictDetail, type PatchTokens } from './snapshots.ts';
 import type { Plan } from './graph.ts';
 import type { Side } from './merge.ts';
@@ -7,7 +7,7 @@ function copy(s: Snapshot): Snapshot {
   if (!s.revision) throw new TypeError('revision required');
   return Object.freeze({
     revision: s.revision,
-    entries: Object.freeze(s.entries.map(({ key, value }) => Object.freeze({ key, value }))),
+    entries: Object.freeze(Array.from(s.entries, ({ key, value }) => Object.freeze({ key, value }))),
   });
 }
 export function createEditSession(plan: Plan, initial: Snapshot, options: { historyLimit?: number } = {}) {
@@ -26,8 +26,10 @@ export function createEditSession(plan: Plan, initial: Snapshot, options: { hist
     if (conflict) return true;
     if (draft === base) return false;
     if (draft.entries.length !== base.entries.length) return true;
-    for (const [i, entry] of draft.entries.entries()) {
+    for (let i = 0; i < draft.entries.length; i++) {
+      const entry = draft.entries[i]!;
       const original = base.entries[i]!;
+      if (entry === original) continue;
       // Reconciliation emits schema order. Only row and repeated-value order carry meaning.
       if (entry.key !== original.key) return inspectPatch(plan, base, draft).kind !== 'unchanged';
       if (entry.value !== original.value) return true;
@@ -61,11 +63,11 @@ export function createEditSession(plan: Plan, initial: Snapshot, options: { hist
   }
   function change(...changes: Change[]) {
     editable();
-    const entries = applyPatch(plan, draft, draft.revision, changes);
-    const next = Object.freeze({
-      revision: draft.revision,
-      entries: Object.freeze(entries.map((e) => Object.freeze(e))),
-    });
+    const replacement = changes.length === 1 ? replaceScalar(plan, draft, changes[0]!) : undefined;
+    const entries = replacement ?? Object.freeze(
+      applyPatch(plan, draft, draft.revision, changes).map(e => Object.freeze(e)),
+    );
+    const next = Object.freeze({ revision: draft.revision, entries });
     past.push(draft);
     if (past.length > limit) past.shift();
     future.length = 0;

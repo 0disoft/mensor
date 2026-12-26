@@ -4,7 +4,7 @@ Typed contracts for native HTML forms and server boundaries.
 
 `@0disoft/typehtml` connects typed input schemas, native forms, and server handlers. Use a flat JSON contract or a Standard Schema validator with explicit transport fields. It provides bounded URL-encoded and opt-in multipart parsing, typed decoded input, public output validation, and a Doctor CLI that finds form/contract mismatches. It uses ordinary HTML and standard `Request`/`Response` routes.
 
-This checkout contains **3.6.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
+This checkout contains **3.7.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
 
 ```ts
 import { defineForm, bindFields } from '@0disoft/typehtml';
@@ -21,7 +21,7 @@ Use the [migration guide](docs/MIGRATING_V3.md) to review ID history, move draft
 
 ## Start a v3 purchase form
 
-With the 3.6.0 CLI, create a two-line purchase request that works without browser JavaScript.
+With the 3.7.0 CLI, create a two-line purchase request that works without browser JavaScript.
 
 ```sh
 typehtml init purchase --profile v3 --runtime node --package-manager npm
@@ -34,7 +34,7 @@ npm run dev
 
 Open http://127.0.0.1:3000/. For Bun, omit both runtime and package manager flags and use Bun for the commands above.
 When working from source, run `bun run pack` first, then use
-`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-3.6.0.tgz`.
+`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-3.7.0.tgz`.
 Run `node scripts/v3-starter-smoke.mjs` from the repository after packing to check both runtimes.
 
 The server renders the form from `form.v3.json`. Successful submissions redirect with 303.
@@ -45,6 +45,26 @@ The check script runs Doctor against generated HTML. The v3 starter does not acc
 
 This local demo shares one identity, one CSRF token and the most recent request in memory.
 Supply real session, authorization and persistence hooks before deployment.
+
+## Edit repeated rows
+
+For a text action with patch enabled, use `createEditSession(plan, initial)` with a matching
+snapshot. Pass the native control name from the binding, including the encoded row key.
+A single existing scalar replacement shares unchanged frozen entries across snapshots.
+Treat snapshots as immutable. The session still scans and copies the entry array.
+
+For a paste, submit related changes together so one undo restores the previous values.
+Each change call accepts 1 to 256 operations and still enforces the plan limits.
+
+```ts
+session.change(
+  { op: 'set', name: firstQuantity.name, values: ['3'] },
+  { op: 'set', name: secondQuantity.name, values: ['5'] },
+);
+session.undo();
+```
+
+See [edit benchmark and validation](docs/acceptance/V370.md) for the measured workload.
 
 ## Explain v3 form diagnostics
 
@@ -85,7 +105,7 @@ npm run verify
 npm run dev
 ```
 
-For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.6.0.tgz` to init after running `bun run pack`.
+For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.7.0.tgz` to init after running `bun run pack`.
 
 For a v1 project, select `--profile contract`. The same declaration drives the
 runtime, the native form, generated browser action identities, and Doctor. Add

@@ -1,5 +1,5 @@
 import type { Plan } from './graph.ts';
-import { snapshot, checkSnapshot, checkPatch, patchEnvelope, type Snapshot, type Patch } from './protocol.ts';
+import { snapshot, sessionSnapshot, checkSnapshot, checkPatch, patchEnvelope, type Snapshot, type Patch } from './protocol.ts';
 import * as delta from '../v2/snapshots.ts';
 import { applyPatch as apply } from '../v2/patch.ts';
 import { createEditSession as open } from '../v2/session.ts';
@@ -36,7 +36,7 @@ export function createEditSession(plan: Plan, initial: Snapshot, options?: { his
   checkSnapshot(plan, initial);
   const session = open(plan, initial, options);
   function project(state: ReturnType<typeof session.getSnapshot>) {
-    return Object.freeze({ ...state, draft: snapshot(plan, state.draft.revision, state.draft.entries) });
+    return Object.freeze({ ...state, draft: sessionSnapshot(plan, state.draft.revision, state.draft.entries) });
   }
   let prior = session.getSnapshot(),
     cached = project(prior);

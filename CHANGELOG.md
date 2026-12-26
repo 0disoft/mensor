@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.0
+
+- Reuse frozen session entries for single scalar replacements and v3 draft projection. Row operations, repeated fields and batches keep the general patch path.
+- Added a reproducible editing benchmark and regression checks for snapshot isolation, pending edits, undo, redo and patch equivalence.
+
 ## 3.6.0
 
 - Added optional --explain diagnostics to doctor v3 and shared them with the language server for .v3.json contracts.
