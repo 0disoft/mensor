@@ -65,6 +65,11 @@ test('missing and unsupported checks never pass, template failures carry field o
     [{ ...success, entries: [{ key: '_bc_csrf', value: 'x' }] }], [{ ...success, files: [] }]]) {
     await expect(inspectWorkspace(config(checks), 'ci')).rejects.toThrow();
   }
+  await expect(inspectWorkspace(config([null]), 'ci')).rejects.toThrow('p.checks[0]: expected check ID');
+  await expect(inspectWorkspace(config([{ ...success, expect: { status: 200, executions: null } }]), 'ci'))
+    .rejects.toThrow('expect.executions');
+  await expect(inspectWorkspace(config([{ ...success, expect: { status: 200, kind: 'wrong' } }]), 'ci'))
+    .rejects.toThrow('expect.kind');
   const bound = { ...definition, actions: { save: { ...definition.actions.save, binding: 'external', validationVersion: '1' } } };
   const unsupported = await inspectWorkspace(config([success], bound), 'ci');
   expect(unsupported.passed).toBe(false);

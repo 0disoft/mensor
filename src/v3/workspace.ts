@@ -26,6 +26,10 @@ function validateRequest(f: RequestCheck, plan: Plan) {
   keys(f.expect, ['status', 'kind', 'issues', 'executions']);
   if (![200, 303, 409, 422].includes(f.expect.status))
     throw new TypeError(f.id + ': unsupported expected status');
+  if (f.expect.executions !== undefined && (!Number.isSafeInteger(f.expect.executions) || f.expect.executions < 0))
+    throw new TypeError(f.id + ': expect.executions must be a nonnegative integer');
+  if (f.expect.kind !== undefined && !['json', 'html', 'redirect', 'error'].includes(f.expect.kind))
+    throw new TypeError(f.id + ': expect.kind must be json, html, redirect or error');
   if (f.expect.issues !== undefined && !Array.isArray(f.expect.issues))
     throw new TypeError(f.id + ': expected issues array');
   if (plan.action.patch) {
@@ -127,15 +131,19 @@ export async function inspectWorkspace(input: unknown, environment: string, prev
   for (const project of workspaceProjects(input as Workspace, 'typehtml-verify/7')) {
     if (!text(project.id)) throw new TypeError('expected project ID');
     const graph = await defineForm(project.definition);
-    const fixtures = new Map(project.checks.map(f => [f.id, f]));
+    const fixtures = new Map<string, Fixture>();
     const diagnostics = new Map<string, unknown>();
-    const checks = await Promise.all(project.checks.map(async f => {
-      if (!text(f.id) || !text(f.action) || !graph.plans[f.action]) throw new TypeError('invalid check ID or action');
+    const checks = await Promise.all(project.checks.map(async (f, index) => {
+      if (!f || !text(f.id)) throw new TypeError(project.id + '.checks[' + index + ']: expected check ID');
+      const label = project.id + '/' + f.id;
+      if (fixtures.has(f.id)) throw new TypeError(project.id + ': duplicate check ID ' + f.id);
+      if (!text(f.action) || !graph.plans[f.action]) throw new TypeError(label + ': unknown or missing action');
+      fixtures.set(f.id, f);
       if (f.kind === 'template') {
         keys(f, ['id', 'kind', 'action', 'html']);
         if (!text(f.html)) throw new TypeError(f.id + ': missing HTML');
       } else if (f.kind === 'request') validateRequest(f, graph.plans[f.action]!);
-      else throw new TypeError('unsupported v3 check');
+      else throw new TypeError(label + ': expected template or request check');
       return { id: f.id, action: f.action, kind: f.kind === 'template' ? 'template' as const : 'scenario' as const,
         source: await hash(['v3-isolated/1', f]) };
     }));
