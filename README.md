@@ -4,7 +4,7 @@ Typed contracts for native HTML forms and server boundaries.
 
 `@0disoft/typehtml` connects typed input schemas, native forms, and server handlers. Use a flat JSON contract or a Standard Schema validator with explicit transport fields. It provides bounded URL-encoded and opt-in multipart parsing, typed decoded input, public output validation, and a Doctor CLI that finds form/contract mismatches. It uses ordinary HTML and standard `Request`/`Response` routes.
 
-This checkout contains **3.4.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
+This checkout contains **3.5.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
 
 ```ts
 import { defineForm, bindFields } from '@0disoft/typehtml';
@@ -18,6 +18,33 @@ const quantity = bindFields(form, 'save').qty.props(); // HTML name is f17
 ```
 
 Use the [migration guide](docs/MIGRATING_V3.md) to review ID history, move drafts, validate rule reuse and verify older tabs before retiring routes. For enhanced submissions, submitDetailed returns `protocol-error` for an invalid target or `cancelled` if already aborted. Neither outcome sends that invalid request.
+
+## Start a v3 purchase form
+
+With the 3.5.0 CLI, create a two-line purchase request that works without browser JavaScript.
+
+```sh
+typehtml init purchase --profile v3 --runtime node --package-manager npm
+cd purchase
+npm install
+npm run generate
+npm run check
+npm run dev
+```
+
+Open http://127.0.0.1:3000/. For Bun, omit both runtime and package manager flags and use Bun for the commands above.
+When working from source, run `bun run pack` first, then use
+`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-3.5.0.tgz`.
+Run `node scripts/v3-starter-smoke.mjs` from the repository after packing to check both runtimes.
+
+The server renders the form from `form.v3.json`. Successful submissions redirect with 303.
+For an invalid quantity, the server returns 422 with the submitted values. Browsers may catch
+invalid values before submitting. Change the application name at `fields.items.fields.q.name`
+from `qty` to `amount`, restart and regenerate. Both rows still use the same wire field ID `q`.
+The check script runs Doctor against generated HTML. The v3 starter does not accept `--with-verify`.
+
+This local demo shares one identity, one CSRF token and the most recent request in memory.
+Supply real session, authorization and persistence hooks before deployment.
 
 ## Retained v2 starter and v1 examples
 
@@ -33,7 +60,7 @@ npm run verify
 npm run dev
 ```
 
-For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.4.0.tgz` to init after running `bun run pack`.
+For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.5.0.tgz` to init after running `bun run pack`.
 
 For a v1 project, select `--profile contract`. The same declaration drives the
 runtime, the native form, generated browser action identities, and Doctor. Add

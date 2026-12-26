@@ -19,6 +19,7 @@ describe('TypeHTML CLI', () => {
     const help = cli('--help');
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toContain('typehtml init <directory>');
+    expect(help.stdout).toContain('--profile plain|rich|contract|v2|v3');
     expect(help.stdout).toContain('--form <file>');
     expect(help.stdout).toContain('--package-source <local.tgz>');
     expect(help.stdout).toContain('--runtime bun|node');
@@ -58,10 +59,16 @@ describe('TypeHTML CLI', () => {
       const standard = join(parent, 'standard rich');
       const regular = cli('init', standard, '--profile', 'rich');
       expect(JSON.parse(regular.stdout).files).not.toContain('verify.ts');
+      const v3 = cli('init', join(parent, 'purchase'), '--profile', 'v3', '--with-verify');
+      expect(v3.exitCode).toBe(2);
+      expect(JSON.parse(v3.stdout).message).toBe('--with-verify requires --profile rich or contract or v2');
+      const v2 = cli('init', join(parent, 'legacy'), '--profile', 'v2', '--with-verify');
+      expect(v2.exitCode).toBe(0);
+      expect(JSON.parse(v2.stdout).nextCommands).toContainEqual(['bun', 'run', 'verify']);
       const invalid = join(parent, 'plain');
       const rejected = cli('init', invalid, '--with-verify');
       expect(rejected.exitCode).toBe(2);
-      expect(JSON.parse(rejected.stdout).message).toBe('--with-verify requires --profile rich or contract');
+      expect(JSON.parse(rejected.stdout).message).toBe('--with-verify requires --profile rich or contract or v2');
       expect(cli('init', invalid, '--profile', 'rich', '--with-verify', '--with-verify').exitCode).toBe(2);
       await expect(readFile(join(invalid, 'package.json'))).rejects.toThrow();
     } finally { await rm(parent, { recursive: true, force: true }); }

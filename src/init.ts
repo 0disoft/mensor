@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, open, readdir, rename, rm, rmdir, writeFile, lstat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
+import { isStarterProfile, profileNames, requireFeature, type StarterProfile } from './init-profiles.ts';
 import { VERSION } from './version.ts';
 import { bindSchemaForm } from './form/schema-form.ts';
 import { defineNativeFormActions } from './form/native-actions.ts';
@@ -15,7 +16,7 @@ import { contractProjectionFile } from './form/contract-projection.ts';
 export type PackageManager = 'bun' | 'npm';
 export type StarterRuntime = 'bun' | 'node';
 export type InitOptions = Readonly<{
-  directory: string; packageManager?: PackageManager; packageSource?: string; runtime?: StarterRuntime; profile?: 'plain' | 'rich' | 'contract' | 'v2'; withVerify?: boolean;
+  directory: string; packageManager?: PackageManager; packageSource?: string; runtime?: StarterRuntime; profile?: StarterProfile; withVerify?: boolean;
   withScenarios?: boolean;
   withBrowser?: boolean;
   withVerificationPlan?: boolean;
@@ -42,19 +43,21 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   if (packageManager !== 'bun' && packageManager !== 'npm') throw new Error('package manager must be bun or npm');
   const runtime = options.runtime ?? 'bun';
   if (runtime !== 'bun' && runtime !== 'node') throw new Error('runtime must be bun or node');
-  if (options.profile !== undefined && !['plain', 'rich', 'contract', 'v2'].includes(options.profile)) throw new Error('profile must be plain, rich, contract or v2');
+  const profile = options.profile === undefined ? 'plain' : options.profile;
+  if (!isStarterProfile(profile)) throw new Error('profile must be ' + profileNames.join(' or '));
   if (options.withVerify !== undefined && typeof options.withVerify !== 'boolean') throw new TypeError('withVerify must be a boolean');
   if (options.withScenarios !== undefined && typeof options.withScenarios !== 'boolean') throw new TypeError('withScenarios must be a boolean');
   if (options.withBrowser !== undefined && typeof options.withBrowser !== 'boolean') throw new TypeError('withBrowser must be a boolean');
   const withBrowser = options.withBrowser === true;
   const canonical = options.profile === 'contract';
-  if (withBrowser && options.profile !== 'rich' && !canonical) throw new TypeError('--with-browser requires --profile rich or contract');
+  if (withBrowser) requireFeature(profile, 'browser');
   const withScenarios = withBrowser && !canonical || options.withScenarios === true;
   const shared = options.withVerificationPlan ?? false;
-  if (typeof shared !== 'boolean' || (shared && !canonical)) throw new TypeError('--with-verification-plan requires --profile contract');
+  if (typeof shared !== 'boolean') throw new TypeError('withVerificationPlan must be a boolean');
+  if (shared) requireFeature(profile, 'verification-plan');
   const withVerify = shared || withScenarios || options.withVerify === true;
-  if (withScenarios && options.profile !== 'rich') throw new TypeError('--with-scenarios requires --profile rich');
-  if (withVerify && options.profile !== 'v2' && options.profile !== 'rich' && !canonical) throw new TypeError('--with-verify requires --profile rich or contract');
+  if (withScenarios) requireFeature(profile, 'scenarios');
+  if (withVerify) requireFeature(profile, 'verify');
   let existed = false;
   try {
     const info = await lstat(directory);
@@ -66,7 +69,8 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   }
   const archive = options.packageSource === undefined ? undefined : await readPackageSource(options.packageSource);
   const files: Readonly<Record<string, string | Uint8Array>> = {
-    ...options.profile === 'v2' ? (await import('./v2/starter.ts')).starter(runtime,archive!==undefined,withVerify) : starterFiles(directory, packageManager, runtime, archive !== undefined, options.profile === 'rich' || canonical, withVerify, withScenarios, withBrowser, canonical, shared),
+    ...profile === 'v3' ? (await import('./v3/starter.ts')).starter(runtime, packageManager, archive !== undefined)
+      : profile === 'v2' ? (await import('./v2/starter.ts')).starter(runtime,archive!==undefined,withVerify) : starterFiles(directory, packageManager, runtime, archive !== undefined, options.profile === 'rich' || canonical, withVerify, withScenarios, withBrowser, canonical, shared),
     ...(archive === undefined ? {} : { [VENDORED_PACKAGE]: archive }),
   };
   await mkdir(parent, { recursive: true });

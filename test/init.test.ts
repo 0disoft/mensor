@@ -7,6 +7,27 @@ import { initProject } from '../src/init.ts';
 import { VERSION } from '../src/version.ts';
 
 describe('standalone starter creation', () => {
+  it('creates a v3 purchase starter with stable row IDs and only supported commands', async () => {
+    const parent = await mkdtemp(join(tmpdir(), 'typehtml-init-v3-'));
+    try {
+      const directory = join(parent, 'purchase');
+      for (const option of ['withBrowser', 'withScenarios', 'withVerificationPlan', 'withVerify'] as const) {
+        await expect(initProject({ directory, profile: 'v3', [option]: true })).rejects.toThrow('requires --profile');
+      }
+      expect(await readdir(parent)).toEqual([]);
+      const result = await initProject({ directory, profile: 'v3' });
+      expect(result.nextCommands).toEqual([['bun', 'install'], ['bun', 'run', 'generate'], ['bun', 'run', 'check'], ['bun', 'run', 'dev']]);
+      const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+      expect(manifest.dependencies['@0disoft/typehtml']).toBe('^' + VERSION);
+      expect(manifest.scripts.verify).toBeUndefined();
+      const form = JSON.parse(await readFile(join(directory, 'form.v3.json'), 'utf8'));
+      expect(form.format).toBe('typehtml-form/4');
+      expect(form.fields.items.fields.q.name).toBe('qty');
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
   it('creates a standalone manifest-based Bun app without installing or starting anything', async () => {
     const parent = await mkdtemp(join(tmpdir(), 'typehtml-init-'));
     try {

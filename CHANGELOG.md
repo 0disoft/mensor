@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.5.0
+
+- Added an opt-in v3 purchase starter for Node and Bun with stable row fields, native submission, HTML error recovery and Doctor checks.
+- Centralized starter profile checks and corrected the supported profile list for --with-verify to include v2.
+
 ## 3.4.0
 
 - Report source plan digests and version impact, reject invalid CLI modes, verify original field addresses in forwarding evidence, classify malformed submission targets and fence cache clears across in-flight rules.

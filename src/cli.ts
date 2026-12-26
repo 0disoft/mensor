@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { runDoctor, runDoctorEvidence, configErrorReport } from './doctor/analyze.ts';
 import { comparisonNames, comparisonProfiles, isComparisonProfile } from './contract/comparison-profiles.ts';
+import { isStarterProfile, profileNames, type StarterProfile } from './init-profiles.ts';
 import { VERSION } from './version.ts';
 import { formatDoctorReport, type DoctorOutputFormat } from './doctor/format.ts';
 
 const HELP = `TypeHTML ${VERSION}
 
 Usage:
-  typehtml init <directory> [--profile plain|rich|contract|v2] [--with-verify] [--with-verification-plan] [--with-scenarios] [--with-browser] [--runtime bun|node] [--package-manager bun|npm] [--package-source <local.tgz>]
+  typehtml init <directory> [--profile ${profileNames.join('|')}] [--with-verify] [--with-verification-plan] [--with-scenarios] [--with-browser] [--runtime bun|node] [--package-manager bun|npm] [--package-source <local.tgz>]
   typehtml doctor --config <file> [--format json|text|sarif|json-v2] [--watch]
   typehtml capture --config <file> --out-dir <new-directory>
   typehtml catalog --config <file> --out-dir <new-directory>
@@ -227,7 +228,7 @@ async function main(): Promise<void> {
     let packageManager: 'bun' | 'npm' = 'bun';
     let runtime: 'bun' | 'node' = 'bun';
     let packageSource: string | undefined;
-    let profile: 'plain' | 'rich' | 'contract' | 'v2' | undefined;
+    let profile: StarterProfile | undefined;
     let selectedManager = false;
     let selectedRuntime = false;
     let withVerificationPlan = false;
@@ -251,7 +252,7 @@ async function main(): Promise<void> {
       } else if (argument === '--profile') {
         if (profile !== undefined) usage();
         const value = args[++index];
-        if (value !== 'plain' && value !== 'rich' && value !== 'contract' && value !== 'v2') usage();
+        if (!isStarterProfile(value)) usage();
         profile = value;
       } else if (argument === '--with-verification-plan') {
         if (withVerificationPlan) usage();
