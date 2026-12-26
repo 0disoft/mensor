@@ -1,3 +1,4 @@
+import { canonicalJson } from '../contract/canonical-json.ts';
 import { dirname, resolve } from 'node:path';
 import { load } from '../v2/cli.ts';
 import { keys } from '../v2/graph.ts';
@@ -27,6 +28,7 @@ export async function inspectFleet(file: string, evidence: string) {
   for (const item of inventory.forwards ?? []) keys(item, ['serverBuild', 'approval']);
 
   const builds = [];
+  const compiled = new Map<string, Awaited<ReturnType<typeof defineForm>>>();
   for (const item of inventory.builds) {
     keys(item, ['build', 'graph', 'routes', 'receipts']);
     if (item.routes !== undefined && (!Array.isArray(item.routes) ||
@@ -35,7 +37,10 @@ export async function inspectFleet(file: string, evidence: string) {
     if (item.receipts !== undefined && !Array.isArray(item.receipts))
       throw new TypeError('expected receipt metadata array for ' + item.build);
     const source = typeof item.graph === 'string' ? await load(resolve(dirname(file), item.graph)) : item.graph;
-    builds.push({ ...item, graph: await defineForm(source as Definition) });
+    const key = canonicalJson(source);
+    const graph = compiled.get(key) ?? await defineForm(source as Definition);
+    compiled.set(key, graph);
+    builds.push({ ...item, graph });
   }
   const records = await load(evidence);
   if (!Array.isArray(records)) throw new TypeError('expected a JSON array of typehtml-evidence/2 records');

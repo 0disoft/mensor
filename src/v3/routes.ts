@@ -9,17 +9,30 @@ export type Build = { build: string; graph: Graph; routes?: readonly string[] };
 
 export async function verifyLinks(builds: readonly Build[], inventory: ForwardInventory) {
   const seen = new Set<string>();
+  // Cache the derived approval only for identical graph objects within this call.
+  // Every submitted approval and every build/URL pair must still be checked.
+  const reviewed = new Map<Graph, Map<string, string>>();
+  const byBuild = new Map<string, Build>();
+  const byDigest = new Map<string, Build>();
+  for (const b of builds) {
+    if (!byBuild.has(b.build)) byBuild.set(b.build, b);
+    if (!byDigest.has(b.graph.digest)) byDigest.set(b.graph.digest, b);
+  }
   for (const { serverBuild, approval } of inventory.forwards ?? []) {
     const key = JSON.stringify([serverBuild, approval.url]);
-    const server = builds.find((b) => b.build === serverBuild);
-    const client = builds.find((b) => b.graph.digest === approval.source);
-    if (
-      !server ||
-      !client ||
-      seen.has(key) ||
-      canonicalJson(await reviewForward(client.graph, server.graph, approval.action)) !== canonicalJson(approval)
-    )
+    const server = byBuild.get(serverBuild);
+    const client = byDigest.get(approval.source);
+    if (!server || !client || seen.has(key))
       throw new TypeError('ambiguous or unapproved forward inventory');
+    const targets = reviewed.get(server.graph) ?? new Map<string, string>();
+    const id = approval.source + '/' + approval.action;
+    let expected = targets.get(id);
+    if (expected === undefined) {
+      expected = canonicalJson(await reviewForward(client.graph, server.graph, approval.action));
+      targets.set(id, expected);
+      reviewed.set(server.graph, targets);
+    }
+    if (expected !== canonicalJson(approval)) throw new TypeError('ambiguous or unapproved forward inventory');
     seen.add(key);
   }
 }
@@ -31,7 +44,9 @@ export function link(inventory: ForwardInventory, pair: Pair) {
   )?.approval;
 }
 export function matches(inventory: ForwardInventory, record: EvidenceRecord) {
-  const route = link(inventory, record);
+  return matchesRoute(link(inventory, record), record);
+}
+function matchesRoute(route: ForwardApproval | undefined, record: EvidenceRecord) {
   return route?.digest === record.forwardDigest && (!route || route.current === record.server);
 }
 export function unpack(record: EvidenceRecord): journal.EvidenceRecord {
@@ -46,11 +61,19 @@ export function qualify(
   policy: EvidencePolicy,
   environment: string,
   scenarios: Readonly<Record<string, readonly string[]>>,
+  selection?: { clients: ReadonlySet<string>; servers: ReadonlySet<string> },
 ) {
-  const matching = records.filter((r) => matches(inventory, r));
+  const routes = new Map<string, Map<string, ForwardApproval>>();
+  for (const { serverBuild, approval } of inventory.forwards ?? []) {
+    const server = routes.get(serverBuild) ?? new Map<string, ForwardApproval>();
+    const id = approval.source + '/' + approval.action;
+    if (!server.has(id)) server.set(id, approval);
+    routes.set(serverBuild, server);
+  }
+  const lookup = (pair: Pair, digest = pair.client) => routes.get(pair.serverBuild)?.get(digest + '/' + pair.action);
+  const matching = records.filter(r => matchesRoute(lookup(r), r));
   const observations = journal.freshObservations(matching.map(unpack), policy);
   const paths = [];
-  const incomplete = new Set<string>();
   const key = (r: Pair & { clientBuild: string }) => JSON.stringify([r.clientBuild, r.serverBuild, r.action]);
   const statuses = new Map<string, Set<number>>();
   const plans = new Map(builds.map((b) => [b.build, b.graph]));
@@ -81,8 +104,12 @@ export function qualify(
     set.add(o.httpStatus);
     statuses.set(id, set);
   }
-  for (const client of builds)
-    for (const server of builds)
+  const required = (plan: Graph['plans'][string]) =>
+    plan.action.requestKey || plan.action.patch ? [200, 303, 422, 409] : [200, 303, 422];
+  const clients = selection ? builds.filter(b => selection.clients.has(b.build)) : builds;
+  const servers = selection ? builds.filter(b => selection.servers.has(b.build)) : builds;
+  for (const client of clients)
+    for (const server of servers)
       for (const plan of Object.values(client.graph.plans)) {
         const pair = {
           clientBuild: client.build,
@@ -90,11 +117,9 @@ export function qualify(
           action: plan.id,
           client: client.graph.digest,
         };
-        const route = link(inventory, pair);
-        const required = route ? [200, 303, 422, ...(plan.action.requestKey || plan.action.patch ? [409] : [])] : [];
+        const route = lookup(pair);
         const observed = statuses.get(key(pair)) ?? new Set<number>();
-        const missing = required.filter((code) => !observed.has(code));
-        if (missing.length) incomplete.add(key(pair));
+        const missing = route ? required(plan).filter(code => !observed.has(code)) : [];
         paths.push({
           ...pair,
           via: route ? 'forward' : 'direct',
@@ -106,10 +131,16 @@ export function qualify(
       }
   return {
     paths,
-    records: matching.map((r) =>
-      incomplete.has(key(r)) && r.status === 'pass' && r.receipts !== 'conflict'
-        ? { ...unpack(r), status: 'incomplete' as const }
-        : unpack(r),
-    ),
+    // Evidence qualification covers all builds, including paths hidden by the selection.
+    records: matching.map(r => {
+      const record = unpack(r);
+      if (r.status !== 'pass' || r.receipts === 'conflict' || !routes.has(r.serverBuild)) return record;
+      const client = plans.get(r.clientBuild);
+      const plan = client?.plans[r.action];
+      if (!client || !plan || !plans.has(r.serverBuild) || !lookup(r, client.digest)) return record;
+      const observed = statuses.get(key(r));
+      if (!observed || required(plan).some(code => !observed.has(code))) record.status = 'incomplete';
+      return record;
+    }),
   };
 }

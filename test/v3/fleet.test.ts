@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defineForm, releaseMatrix, reviewForward, type EvidenceRecord } from '../../src/public.ts';
+import { qualify } from '../../src/v3/routes.ts';
 import { VERSION } from '../../src/version.ts';
 
 async function fixture() {
@@ -88,4 +89,18 @@ test('same digest builds keep separate observations and all approvals are review
       ? code === 422 ? { ...r, fieldError: false } : { ...r, httpStatus: 204 } : r);
     expect((await releaseMatrix(fleet, changed, policy)).decision).toBe('INCOMPLETE');
   }
+});
+
+test('filtering displayed paths keeps incomplete and failed evidence outside the selection', async () => {
+  const { fleet, records, policy } = await fixture();
+  const partial = records.filter(r => r.clientBuild !== 'A' || r.serverBuild !== 'B' || r.httpStatus !== 409);
+  const hidden = partial.find(r => r.clientBuild === 'A' && r.serverBuild === 'B')!;
+  const selection = { clients: new Set(['B']), servers: new Set(['A']) };
+  const data: EvidenceRecord[] = [...partial, { ...hidden, status: 'fail' }, { ...hidden, receipts: 'conflict' }];
+  const all = qualify(fleet.builds, fleet, data, policy, fleet.environment, fleet.scenarios);
+  const subset = qualify(fleet.builds, fleet, data, policy, fleet.environment, fleet.scenarios, selection);
+  expect(subset.paths).toEqual(all.paths.filter(p => p.clientBuild === 'B' && p.serverBuild === 'A'));
+  expect(subset.records).toEqual(all.records);
+  expect(subset.records.filter(r => r.clientBuild === 'A' && r.serverBuild === 'B').map(r => r.status))
+    .toEqual(['incomplete', 'incomplete', 'incomplete', 'fail', 'pass']);
 });

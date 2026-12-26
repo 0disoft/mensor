@@ -94,6 +94,8 @@ test('isolated four-way rollout and rollback require distinct observed forwardin
   const records = await collectEvidence(a, b, deployment, fixture, policy);
   expect(records.length).toBe(16);
   expect(records.every((r) => r.status === 'pass' && r.receipts === 'verified')).toBe(true);
+  const unverified = records.map(r => r.forwardDigest && r.httpStatus === 200 ? { ...r, receipts: undefined } : r);
+  expect((await releaseMatrix(fleet, unverified, policy)).decision).toBe('INCOMPLETE');
   const direct = records.filter((r) => !r.forwardDigest);
   expect(direct.length).toBe(8);
   const result = await releaseMatrix(fleet, records, policy);

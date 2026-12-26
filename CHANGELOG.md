@@ -3,6 +3,7 @@
 ## 3.9.0
 
 - Added offline release v3 with fleet and evidence files. CI passes only when both rollout and rollback are READY.
+- Index route approvals per matrix call and reuse review calculations for shared graphs. Preserve full evidence qualification while emitting only selected paths.
 
 ## 3.8.0
 

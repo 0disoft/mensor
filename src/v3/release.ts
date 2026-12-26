@@ -158,21 +158,17 @@ export async function releaseMatrix(
   consumers?: Parameters<typeof evaluate>[3],
 ) {
   await verifyLinks(fleet.builds, fleet);
-  const qualified = qualify(fleet.builds, fleet, records, policy, fleet.environment, fleet.scenarios);
+  const qualified = qualify(fleet.builds, fleet, records, policy, fleet.environment, fleet.scenarios, {
+    clients: new Set(fleet.clients),
+    servers: new Set([...fleet.servers, ...fleet.rollback]),
+  });
   const report = await evaluate(
     { ...fleet, builds: fleet.builds.map((b) => ({ ...b, graph: b.graph.wire })) },
     qualified.records,
     policy,
     consumers,
   );
-  return {
-    ...report,
-    paths: qualified.paths.filter(
-      (p) =>
-        fleet.clients.includes(p.clientBuild) &&
-        (fleet.servers.includes(p.serverBuild) || fleet.rollback.includes(p.serverBuild)),
-    ),
-  };
+  return { ...report, paths: qualified.paths };
 }
 export function inspectReceipts(
   graph: Graph,
