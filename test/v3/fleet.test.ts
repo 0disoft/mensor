@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defineForm, releaseMatrix, reviewForward, type EvidenceRecord } from '../../src/public.ts';
+import { inspectFleet } from '../../src/v3/fleet.ts';
 import { qualify } from '../../src/v3/routes.ts';
 import { VERSION } from '../../src/version.ts';
 
@@ -103,4 +104,25 @@ test('filtering displayed paths keeps incomplete and failed evidence outside the
   expect(subset.records).toEqual(all.records);
   expect(subset.records.filter(r => r.clientBuild === 'A' && r.serverBuild === 'B').map(r => r.status))
     .toEqual(['incomplete', 'incomplete', 'incomplete', 'fail', 'pass']);
+});
+
+test('fleet validates target lists and reads large evidence within a dedicated byte limit', async () => {
+  const { fleet, records, policy } = await fixture();
+  const dir = await mkdtemp(join(tmpdir(), 'typehtml-inventory-'));
+  try {
+    const file = join(dir, 'fleet.json'), evidence = join(dir, 'evidence.json');
+    const builds = fleet.builds.map(b => ({ ...b, graph: b.graph.definition }));
+    const config = { ...fleet, builds, policy };
+    await writeFile(file, JSON.stringify({ ...config, rollback: undefined }));
+    await expect(inspectFleet(file, evidence)).rejects.toThrow('fleet.rollback');
+    await writeFile(file, JSON.stringify(config));
+    const large = Array.from({ length: 320 }, () => records).flat();
+    expect(Buffer.byteLength(JSON.stringify(large))).toBeGreaterThan(2 * 1024 * 1024);
+    await writeFile(evidence, JSON.stringify(large));
+    expect(await inspectFleet(file, evidence)).toEqual(await releaseMatrix(fleet, records, policy));
+    await truncate(evidence, 64 * 1024 * 1024 + 1);
+    await expect(inspectFleet(file, evidence)).rejects.toThrow('--evidence exceeds the 64 MiB limit');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

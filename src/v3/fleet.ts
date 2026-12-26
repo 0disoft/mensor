@@ -1,3 +1,5 @@
+import { stat } from 'node:fs/promises';
+import { decodeStrictJson, readBoundedJsonBytes, StrictJsonError } from '../contract/strict-json.ts';
 import { canonicalJson } from '../contract/canonical-json.ts';
 import { dirname, resolve } from 'node:path';
 import { load } from '../v2/cli.ts';
@@ -10,15 +12,35 @@ type FleetFile = Omit<Fleet, 'builds'> & {
   policy: Omit<EvidencePolicy, 'now'>;
 };
 
+// Full 100-build matrices contain 40,000 observations. Keep the larger budget
+// local to evidence and bound the read even if the journal grows during I/O.
+async function readEvidence(path: string) {
+  const maxBytes = 64 * 1024 * 1024;
+  try {
+    const { size } = await stat(path);
+    if (size > maxBytes) throw new StrictJsonError('JSON_TOO_LARGE');
+    const bytes = await readBoundedJsonBytes(path, maxBytes, size);
+    return decodeStrictJson(bytes, { integerOnly: true, maxBytes });
+  } catch (error) {
+    if (error instanceof StrictJsonError && error.code === 'JSON_TOO_LARGE')
+      throw new TypeError('--evidence exceeds the 64 MiB limit');
+    throw error;
+  }
+}
+
 export async function inspectFleet(file: string, evidence: string) {
   const config = await load(file) as unknown as FleetFile;
   keys(config, ['environment', 'complete', 'builds', 'clients', 'servers', 'rollback', 'scenarios', 'forwards', 'policy']);
   const { policy, ...inventory } = config;
+  if (!policy) throw new TypeError('expected fleet.policy with fixtureDigest and ttlMs');
   keys(policy, ['fixtureDigest', 'ttlMs']);
   if (typeof policy.fixtureDigest !== 'string' || !/^[a-f0-9]{64}$/.test(policy.fixtureDigest))
     throw new TypeError('expected policy.fixtureDigest as 64 lowercase hex digits');
   if (typeof inventory.complete !== 'boolean' || !Array.isArray(inventory.builds) || !inventory.builds.length)
     throw new TypeError('expected complete flag and nonempty builds');
+  for (const name of ['clients', 'servers', 'rollback'] as const)
+    if (!Array.isArray(inventory[name])) throw new TypeError('expected fleet.' + name + ' build list');
+  if (!inventory.scenarios) throw new TypeError('expected fleet.scenarios by action');
   keys(inventory.scenarios);
   for (const scenarios of Object.values(inventory.scenarios))
     if (!Array.isArray(scenarios) || scenarios.some(s => typeof s !== 'string' || !s.trim()))
@@ -42,7 +64,7 @@ export async function inspectFleet(file: string, evidence: string) {
     compiled.set(key, graph);
     builds.push({ ...item, graph });
   }
-  const records = await load(evidence);
+  const records = await readEvidence(evidence);
   if (!Array.isArray(records)) throw new TypeError('expected a JSON array of typehtml-evidence/2 records');
   for (const record of records) {
     if (!record || typeof record !== 'object' || Array.isArray(record) || record.format !== 'typehtml-evidence/2' ||
