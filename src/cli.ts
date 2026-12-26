@@ -28,6 +28,7 @@ Usage:
   typehtml generate --form <file> --out-dir <directory> [--root <directory>] [--with-fetch] [--check]
   typehtml generate --contract <file> --out-dir <directory> [--root <directory>] [--with-fetch] [--check]
   typehtml migrate v2 --from <file> [--typescript] (--check|--plan|--write|--verify) [--to <file>]
+  typehtml release v3 --fleet <file> --evidence <file>
   typehtml verify v3 --config <file> --environment <id> [--jobs <1..32>] [--previous <file>] [--checkpoint <new-file>]
   typehtml verify v2 --config <file> --environment <id> [--jobs <1..32>] [--previous <file>] [--checkpoint <new-file>]
   typehtml verify release --matrix <fleet> --journal --journal-input <jsonl> --fixture-digest <sha256> --ttl-ms <ms> [--workspace <file>] [--enforce]
@@ -63,7 +64,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${VERSION}\n`);
     return;
   }
-  if (args[1] === 'v3' && ['manifest','migrate','impact','doctor','rename','verify'].includes(args[0]!)) {
+  if (args[1] === 'v3' && ['manifest','migrate','impact','doctor','rename','verify','release'].includes(args[0]!)) {
     try { console.log(JSON.stringify(await (await import('./v3/cli.ts')).run(args), null, 2)); }
     catch (error) { console.error(String(error)); process.exitCode = 2; }
     return;

@@ -4,7 +4,7 @@ Typed contracts for native HTML forms and server boundaries.
 
 `@0disoft/typehtml` connects typed input schemas, native forms, and server handlers. Use a flat JSON contract or a Standard Schema validator with explicit transport fields. It provides bounded URL-encoded and opt-in multipart parsing, typed decoded input, public output validation, and a Doctor CLI that finds form/contract mismatches. It uses ordinary HTML and standard `Request`/`Response` routes.
 
-This checkout contains **3.8.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
+This checkout contains **3.9.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
 
 ```ts
 import { defineForm, bindFields } from '@0disoft/typehtml';
@@ -21,7 +21,7 @@ Use the [migration guide](docs/MIGRATING_V3.md) to review ID history, move draft
 
 ## Start a v3 purchase form
 
-With the 3.8.0 CLI, create a two-line purchase request that works without browser JavaScript.
+With the 3.9.0 CLI, create a two-line purchase request that works without browser JavaScript.
 
 ```sh
 typehtml init purchase --profile v3 --runtime node --package-manager npm
@@ -34,7 +34,7 @@ npm run dev
 
 Open http://127.0.0.1:3000/. For Bun, omit both runtime and package manager flags and use Bun for the commands above.
 When working from source, run `bun run pack` first, then use
-`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-3.8.0.tgz`.
+`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-3.9.0.tgz`.
 Run `node scripts/v3-starter-smoke.mjs` from the repository after packing to check both runtimes.
 
 The server renders the form from `form.v3.json`. Successful submissions redirect with 303.
@@ -101,6 +101,52 @@ in-memory receipt store per request. It never sends a network POST or loads your
 application handlers. Multipart requests, step state and external rules or validators
 are unsupported and cannot pass. A local result is not deployment evidence.
 
+## Gate rollout and rollback offline
+
+Run `typehtml release v3 --fleet fleet.json --evidence evidence.json`.
+The command reads local JSON, recompiles each form and calls releaseMatrix.
+It does not send requests, sign evidence or deploy. Only READY exits 0.
+BLOCKED and INCOMPLETE exit 2 with a JSON report. Invalid input exits 2
+with an error on stderr. Check rollout.rows and rollback.rows for per-action
+reasons and remediation, and paths for served routes and missing HTTP outcomes.
+
+Example fleet shape (replace the illustrative digest and paths with observed values):
+
+```json
+{
+  "environment": "staging",
+  "complete": true,
+  "builds": [
+    { "build": "A", "graph": "old.v3.json", "routes": ["/observed-old-path"] },
+    { "build": "B", "graph": "new.v3.json", "routes": ["/observed-new-path"] }
+  ],
+  "clients": ["A", "B"],
+  "servers": ["B"],
+  "rollback": ["A"],
+  "scenarios": { "save": ["success", "native", "invalid", "conflict"] },
+  "forwards": [],
+  "policy": { "fixtureDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ttlMs": 600000 }
+}
+```
+
+Each graph is a typehtml-form/4 definition or its path relative to fleet.json.
+Use actual served pathnames, including approved older routes. A build can include
+a receipts array of ReceiptMetadata. Omitted route inventory is unknown. A known
+inventory without a required path blocks release. Set complete only after inventory
+review. Both the rollout and rollback target lists must have passing observations.
+
+For every forwarded route include { serverBuild, approval } in forwards, using
+the exact approval returned by reviewForward(source, current, action). All
+approvals are rechecked, including those outside the selected matrix. A forwarded
+path requires 200, 303, 422 with a field error and, for keyed or patch actions,
+409. Keyed replay requires verified receipts.
+
+Supply a trusted JSON array of typehtml-evidence/2 records from collectEvidence
+with the same package version, environment, build IDs, fixture digest and scenarios.
+Collect forwarded observations in isolated fixtures. The system clock and TTL
+determine freshness. A manifest or a verify checkpoint cannot replace observations.
+See test/v3/transition.test.ts for an isolated four-pair example.
+
 ## Edit repeated rows
 
 For a text action with patch enabled, use `createEditSession(plan, initial)` with a matching
@@ -160,7 +206,7 @@ npm run verify
 npm run dev
 ```
 
-For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.8.0.tgz` to init after running `bun run pack`.
+For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.9.0.tgz` to init after running `bun run pack`.
 
 For a v1 project, select `--profile contract`. The same declaration drives the
 runtime, the native form, generated browser action identities, and Doctor. Add

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.9.0
+
+- Added offline release v3 with fleet and evidence files. CI passes only when both rollout and rollback are READY.
+
 ## 3.8.0
 
 - Added verify v3 for isolated native, structured and patch requests, HTML checks, parallel jobs and per-project v3 checkpoints.

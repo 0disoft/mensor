@@ -12,6 +12,7 @@ export async function run(args: string[]) {
     impact: ['from', 'to'],
     rename: ['contract', 'changes', 'apply', 'reverse', 'to'],
     doctor: ['contract', 'html', 'explain'],
+    release: ['fleet', 'evidence'],
     verify: ['config', 'environment', 'jobs', 'previous', 'checkpoint'],
     manifest: ['contract', 'build', 'to', 'inventory', 'enforce'],
   };
@@ -36,6 +37,12 @@ export async function run(args: string[]) {
     const value = args[index + 1];
     if (index < 0 || !value || value.startsWith('--')) throw new TypeError('expected --' + name);
     return value;
+  }
+  if (args[0] === 'release') {
+    const { inspectFleet } = await import('./fleet.ts');
+    const report = await inspectFleet(option('fleet'), option('evidence'));
+    if (report.decision !== 'READY') process.exitCode = 2;
+    return report;
   }
   if (args[0] === 'verify') {
     const { inspectWorkspace } = await import('./workspace.ts');
