@@ -69,7 +69,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   }
   const archive = options.packageSource === undefined ? undefined : await readPackageSource(options.packageSource);
   const files: Readonly<Record<string, string | Uint8Array>> = {
-    ...profile === 'v3' ? (await import('./v3/starter.ts')).starter(runtime, packageManager, archive !== undefined)
+    ...profile === 'v3' ? (await import('./v3/starter.ts')).starter(runtime, packageManager, archive !== undefined, withVerify)
       : profile === 'v2' ? (await import('./v2/starter.ts')).starter(runtime,archive!==undefined,withVerify) : starterFiles(directory, packageManager, runtime, archive !== undefined, options.profile === 'rich' || canonical, withVerify, withScenarios, withBrowser, canonical, shared),
     ...(archive === undefined ? {} : { [VENDORED_PACKAGE]: archive }),
   };

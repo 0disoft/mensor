@@ -18,7 +18,7 @@ const definition = {
   actions: { save: { path: '/purchase', output: 'opaque', executionVersion: '1' } },
 } satisfies Definition;
 
-export function starter(runtime: StarterRuntime, manager: PackageManager, vendored: boolean) {
+export function starter(runtime: StarterRuntime, manager: PackageManager, vendored: boolean, verify = false) {
   const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
   return {
     'package.json': json({
@@ -27,6 +27,7 @@ export function starter(runtime: StarterRuntime, manager: PackageManager, vendor
         start: runtime + ' server.mjs',
         dev: runtime + ' server.mjs',
         generate: runtime + ' generate.mjs',
+        ...(verify && { verify: runtime + ' generate.mjs && typehtml verify v3 --config generated/verify.json --environment ' + runtime }),
         check: 'typehtml doctor v3 --contract form.v3.json --html generated/index.html',
       },
       dependencies: { '@0disoft/typehtml': vendored ? 'file:./vendor/typehtml.tgz' : '^' + VERSION },
@@ -45,7 +46,7 @@ console.log(origin);`}
 import { page } from './app.mjs';
 await mkdir('generated', { recursive: true });
 await writeFile('generated/index.html', page('fixture'));
-`,
+${verify ? checks : ''}`,
     'README.md': `# Purchase request
 
 Run these commands with ${runtime === 'node' ? 'Node.js 22+' : 'Bun 1.4+'} installed.
@@ -54,10 +55,10 @@ Run these commands with ${runtime === 'node' ? 'Node.js 22+' : 'Bun 1.4+'} insta
 ${manager} install
 ${manager} run generate
 ${manager} run check
-${manager} run dev
+${verify ? manager + ' run verify\n' : ''}${manager} run dev
 \`\`\`
 
-Open http://127.0.0.1:3000/ and submit both quantities without JavaScript.
+${verify ? 'Verify runs isolated HTML and request checks, including a synthetic patch action for revision conflicts. No live endpoint is contacted.\n\n' : ''}Open http://127.0.0.1:3000/ and submit both quantities without JavaScript.
 Set PORT before starting to change the loopback port. The generated HTML is a
 Doctor fixture with a dummy token. Use the running server for submissions.
 
@@ -141,4 +142,38 @@ export async function handle(request) {
   }
   return response;
 }
+`;
+
+const checks = `import { readFile } from 'node:fs/promises';
+import { defineForm, rowProps } from '@0disoft/typehtml';
+const definition = JSON.parse(await readFile('form.v3.json', 'utf8'));
+const graph = await defineForm(definition);
+const lines = ['pens', 'paper'].map(sku => rowProps(graph.plans.save.fields, [], 'items', sku));
+const entries = lines.flatMap(row => [
+  { key: row.identity.name, value: row.identity.value },
+  { key: row.name('q'), value: '2' },
+]);
+const invalid = entries.map(e => e.key === lines[1].name('q') ? { ...e, value: '0' } : e);
+const issues = [{ address: [{ field: 'items' }, { row: 'paper' }, { field: 'q' }], code: 'MINIMUM' }];
+const purchase = {
+  id: 'purchase', definition, checks: [
+    { id: 'page', kind: 'template', action: 'save', html: page('fixture') },
+    { id: 'redirect', kind: 'request', action: 'save', html: true, entries, expect: { status: 303 } },
+    { id: 'html-invalid', kind: 'request', action: 'save', html: true, entries: invalid, expect: { status: 422, issues } },
+    { id: 'success', kind: 'request', action: 'save', entries, expect: { status: 200 } },
+    { id: 'invalid', kind: 'request', action: 'save', entries: invalid, expect: { status: 422, issues } },
+  ],
+};
+// This synthetic patch plan is never mounted on the purchase server.
+const patch = {
+  id: 'patch-example',
+  definition: { ...definition, actions: { save: { ...definition.actions.save, patch: true } } },
+  checks: ['1', '2'].map(revision => ({
+    id: revision === '1' ? 'stale' : 'current', kind: 'request', action: 'save',
+    snapshot: { revision: '2', entries }, revision,
+    changes: [{ op: 'set', name: lines[0].name('q'), values: ['4'] }],
+    expect: { status: revision === '1' ? 409 : 200 },
+  })),
+};
+await writeFile('generated/verify.json', JSON.stringify({ format: 'typehtml-verify/7', projects: [purchase, patch] }, null, 2));
 `;

@@ -5,7 +5,7 @@ const profiles = {
   rich: ['verify', 'scenarios', 'browser'],
   contract: ['verify', 'verification-plan', 'browser'],
   v2: ['verify'],
-  v3: [],
+  v3: ['verify'],
 } satisfies Record<string, Feature[]>;
 
 export type StarterProfile = keyof typeof profiles;

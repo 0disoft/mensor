@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.8.0
+
+- Added verify v3 for isolated native, structured and patch requests, HTML checks, parallel jobs and per-project v3 checkpoints.
+- Enabled --with-verify on the v3 starter. Its generated purchase and patch fixtures run without a live server.
+- Kept verify v2 and its existing workspace and checkpoint formats.
+
 ## 3.7.0
 
 - Reuse frozen session entries for single scalar replacements and v3 draft projection. Row operations, repeated fields and batches keep the general patch path.

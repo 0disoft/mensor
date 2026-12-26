@@ -82,11 +82,11 @@ try {
     const manager = runtime === 'node' ? 'npm' : 'bun';
     const cwd = join(root, runtime);
     const init = JSON.parse(run(root, runtime, cli, 'init', cwd, '--profile', 'v3', '--runtime', runtime,
-      '--package-manager', manager, '--package-source', archive));
+      '--package-manager', manager, '--package-source', archive, '--with-verify'));
     const execute = ([tool, ...args]) => tool === 'npm' && process.platform === 'win32'
       ? run(cwd, process.execPath, join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'), ...args)
       : run(cwd, tool, ...args);
-    const [install, generate, check, dev] = init.nextCommands;
+    const [install, generate, check, verify, dev] = init.nextCommands;
     assert.deepEqual(dev, [manager, 'run', 'dev']);
     execute([...install, '--ignore-scripts', ...(manager === 'npm' ? ['--no-audit', '--no-fund'] : [])]);
     const contract = join(cwd, 'form.v3.json');
@@ -112,15 +112,29 @@ try {
         assert.equal(item.alias, alias);
       }
     };
+    assert.deepEqual(verify, [manager, 'run', 'verify']);
+    execute(verify);
+    const command = [cli, 'verify', 'v3', '--config', 'generated/verify.json', '--environment', 'ci'];
+    const serial = JSON.parse(run(cwd, runtime, ...command, '--checkpoint', 'checkpoint.json'));
+    const parallel = JSON.parse(run(cwd, runtime, ...command, '--jobs', '4'));
+    assert.deepEqual(serial, parallel);
+    assert.equal(serial.passed, true);
+    assert.deepEqual(serial.projects.flatMap(p => p.executed),
+      ['page', 'redirect', 'html-invalid', 'success', 'invalid', 'stale', 'current']);
+    const repeat = JSON.parse(run(cwd, runtime, ...command, '--previous', 'checkpoint.json'));
+    assert.deepEqual(repeat.projects.map(p => p.reused), serial.projects.map(p => p.executed));
     await checkAlias('qty');
     const names = await exercise(cwd, runtime);
     form.fields.items.fields.q.name = 'amount';
     await writeFile(contract, JSON.stringify(form));
     execute(generate);
     execute(check);
+    execute(verify);
+    const renamed = JSON.parse(run(cwd, runtime, ...command, '--previous', 'checkpoint.json'));
+    assert.deepEqual(renamed.projects.flatMap(p => p.reused), []);
     await checkAlias('amount');
     assert.deepEqual(await exercise(cwd, runtime), names);
-    console.log(runtime, 'passed installed starter, Doctor, 422 restoration, 303 save, CSRF and rename');
+    console.log(runtime, 'passed installed starter, serial/parallel verification, checkpoint reuse, Doctor, 422 restoration, 303 save, CSRF and rename');
   }
 } finally {
   await rm(root, { recursive: true, force: true });

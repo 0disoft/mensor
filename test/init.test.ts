@@ -11,7 +11,7 @@ describe('standalone starter creation', () => {
     const parent = await mkdtemp(join(tmpdir(), 'typehtml-init-v3-'));
     try {
       const directory = join(parent, 'purchase');
-      for (const option of ['withBrowser', 'withScenarios', 'withVerificationPlan', 'withVerify'] as const) {
+      for (const option of ['withBrowser', 'withScenarios', 'withVerificationPlan'] as const) {
         await expect(initProject({ directory, profile: 'v3', [option]: true })).rejects.toThrow('requires --profile');
       }
       expect(await readdir(parent)).toEqual([]);

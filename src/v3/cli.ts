@@ -12,6 +12,7 @@ export async function run(args: string[]) {
     impact: ['from', 'to'],
     rename: ['contract', 'changes', 'apply', 'reverse', 'to'],
     doctor: ['contract', 'html', 'explain'],
+    verify: ['config', 'environment', 'jobs', 'previous', 'checkpoint'],
     manifest: ['contract', 'build', 'to', 'inventory', 'enforce'],
   };
   const allowed = flags[args[0]!];
@@ -35,6 +36,23 @@ export async function run(args: string[]) {
     const value = args[index + 1];
     if (index < 0 || !value || value.startsWith('--')) throw new TypeError('expected --' + name);
     return value;
+  }
+  if (args[0] === 'verify') {
+    const { inspectWorkspace } = await import('./workspace.ts');
+    const environment = option('environment');
+    if (!environment.trim()) throw new TypeError('expected a nonempty --environment');
+    const jobs = seen.has('--jobs') ? option('jobs') : '1';
+    if (!/^(?:[1-9]|[12][0-9]|3[0-2])$/.test(jobs)) throw new TypeError('expected --jobs 1..32');
+    const report = await inspectWorkspace(
+      await load(option('config')),
+      [process.version, process.versions.bun ?? 'node', process.platform, process.arch, environment].join('/'),
+      seen.has('--previous') ? await load(option('previous')) : {},
+      Number(jobs),
+    );
+    if (seen.has('--checkpoint'))
+      await writeFile(option('checkpoint'), JSON.stringify(report.checkpoints) + '\n', { flag: 'wx' });
+    if (!report.passed) process.exitCode = 2;
+    return report;
   }
   const graph = async (path: string) => defineForm((await load(path)) as unknown as Definition);
   if (args[0] === 'migrate') {

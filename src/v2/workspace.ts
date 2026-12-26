@@ -17,6 +17,22 @@ export interface Workspace {
   format: 'typehtml-verify/6';
   projects: readonly { id: string; definition: Definition; checks: readonly Fixture[] }[];
 }
+export function workspaceProjects<T extends { projects: readonly { id: string; definition: unknown; checks: readonly unknown[] }[]; format: string }>(
+  workspace: T, format: string,
+): T['projects'] {
+  keys(workspace, ['format', 'projects']);
+  if (workspace.format !== format || !Array.isArray(workspace.projects) || !workspace.projects.length)
+    throw new TypeError('expected nonempty ' + format);
+  const ids = new Set<string>();
+  for (const project of workspace.projects) {
+    keys(project, ['id', 'definition', 'checks']);
+    if (!project.id || ids.has(project.id) || !Array.isArray(project.checks) || !project.checks.length)
+      throw new TypeError('invalid workspace project');
+    ids.add(project.id);
+  }
+  return workspace.projects;
+}
+
 export async function inspectWorkspace(
   workspace: Workspace,
   environment: string,
@@ -24,16 +40,10 @@ export async function inspectWorkspace(
   bindings: FixtureBindings = {},
   options: import('./verify.ts').VerifyOptions = {},
 ) {
-  keys(workspace, ['format', 'projects']);
-  if (workspace.format !== 'typehtml-verify/6' || !Array.isArray(workspace.projects) || !workspace.projects.length)
-    throw new TypeError('expected nonempty typehtml-verify/6');
   const compile = createCompiler();
   const projects = [];
   const checkpoints: Record<string, Checkpoint> = Object.create(null);
-  for (const project of workspace.projects as Workspace['projects']) {
-    keys(project, ['id', 'definition', 'checks']);
-    if (!project.id || Object.hasOwn(checkpoints, project.id) || !project.checks.length)
-      throw new TypeError('invalid workspace project');
+  for (const project of workspaceProjects(workspace, 'typehtml-verify/6')) {
     const graph = await compile(project.definition);
     const fixtures = new Map(project.checks.map((f) => [f.id, f]));
     const diagnostics: Record<

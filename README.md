@@ -4,7 +4,7 @@ Typed contracts for native HTML forms and server boundaries.
 
 `@0disoft/typehtml` connects typed input schemas, native forms, and server handlers. Use a flat JSON contract or a Standard Schema validator with explicit transport fields. It provides bounded URL-encoded and opt-in multipart parsing, typed decoded input, public output validation, and a Doctor CLI that finds form/contract mismatches. It uses ordinary HTML and standard `Request`/`Response` routes.
 
-This checkout contains **3.7.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
+This checkout contains **3.8.0**. The package root and `@0disoft/typehtml/v3` now use stable field IDs. See the [v3 migration and rollback guide](docs/MIGRATING_V3.md). Keep existing applications on [v2](docs/MIGRATING_V2.md) via `@0disoft/typehtml/v2` or on `@0disoft/typehtml/v1` while migrating.
 
 ```ts
 import { defineForm, bindFields } from '@0disoft/typehtml';
@@ -21,7 +21,7 @@ Use the [migration guide](docs/MIGRATING_V3.md) to review ID history, move draft
 
 ## Start a v3 purchase form
 
-With the 3.7.0 CLI, create a two-line purchase request that works without browser JavaScript.
+With the 3.8.0 CLI, create a two-line purchase request that works without browser JavaScript.
 
 ```sh
 typehtml init purchase --profile v3 --runtime node --package-manager npm
@@ -34,17 +34,72 @@ npm run dev
 
 Open http://127.0.0.1:3000/. For Bun, omit both runtime and package manager flags and use Bun for the commands above.
 When working from source, run `bun run pack` first, then use
-`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-3.7.0.tgz`.
+`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-3.8.0.tgz`.
 Run `node scripts/v3-starter-smoke.mjs` from the repository after packing to check both runtimes.
 
 The server renders the form from `form.v3.json`. Successful submissions redirect with 303.
 For an invalid quantity, the server returns 422 with the submitted values. Browsers may catch
 invalid values before submitting. Change the application name at `fields.items.fields.q.name`
 from `qty` to `amount`, restart and regenerate. Both rows still use the same wire field ID `q`.
-The check script runs Doctor against generated HTML. The v3 starter does not accept `--with-verify`.
+The check script runs Doctor against generated HTML. Add `--with-verify` during init for isolated request checks.
 
 This local demo shares one identity, one CSRF token and the most recent request in memory.
 Supply real session, authorization and persistence hooks before deployment.
+
+## Verify v3 in CI
+
+Use the same generated configuration locally and in CI. From a checkout with the CLI
+installed, create the project once and commit its source files.
+
+```sh
+typehtml init purchase --profile v3 --with-verify
+cd purchase
+bun install
+bun run verify
+```
+
+The verify script regenerates the fixtures before running them. For Node use
+`--runtime node --package-manager npm` during init and run `npm install` and
+`npm run verify`. To run with explicit environment and cache settings, use the
+project-local CLI after generation, for example via npm:
+
+```sh
+npm run generate
+npx --no-install typehtml verify v3 --config generated/verify.json --environment ci --jobs 4 --checkpoint first.json
+npx --no-install typehtml verify v3 --config generated/verify.json --environment ci --previous first.json --checkpoint second.json
+```
+
+Use a new output path for each checkpoint. Use only trusted prior checkpoints.
+Jobs range from 1 (default) to 32 per project. Only passed checks are cached.
+Changing runtime, platform, environment, package version or contract invalidates
+the affected project. Changing one fixture invalidates that check.
+A checkpoint maps project IDs to typehtml-verify-checkpoint/3 records.
+Inspect projects[].statuses, diagnostics, executed and reused in the JSON report.
+Exit 0 means all checks passed. Failed, unsupported or invalid input exits 2.
+Configuration errors go to stderr.
+
+The generated typehtml-verify/7 file contains a nonempty projects array.
+Each project has an id, a typehtml-form/4 definition and nonempty checks.
+Give each check a unique id within its project and an action ID.
+
+- A template check supplies kind "template" and an html string. Doctor must find
+  the requested action alone and no problems. Warnings keep their usual semantics.
+- A request check supplies kind "request", entries as key/value strings and
+  expect.status. Set html to true for a native 303 or 422. By default the runner
+  reads a structured 200 or 422 with the v3 browser parser. For 422, expect.issues
+  can assert exact codes and addresses using wire field IDs and row keys.
+  HTML checks capture these issues in the router's invalid callback. Optionally set
+  expect.kind, expect.executions and a synthetic output for the action.
+- Patch actions take snapshot (revision and entries), revision and changes in place
+  of entries. For 409, supply an older revision and valid operations. The runner
+  checks the revision conflict header and expects no execution.
+
+The starter checks the purchase template, both submission modes and both invalid
+responses. A separate synthetic patch project exercises a current and a stale
+revision. The runner calls an isolated router with fixture credentials and a fresh
+in-memory receipt store per request. It never sends a network POST or loads your
+application handlers. Multipart requests, step state and external rules or validators
+are unsupported and cannot pass. A local result is not deployment evidence.
 
 ## Edit repeated rows
 
@@ -105,7 +160,7 @@ npm run verify
 npm run dev
 ```
 
-For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.7.0.tgz` to init after running `bun run pack`.
+For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-3.8.0.tgz` to init after running `bun run pack`.
 
 For a v1 project, select `--profile contract`. The same declaration drives the
 runtime, the native form, generated browser action identities, and Doctor. Add
