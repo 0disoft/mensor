@@ -15,13 +15,17 @@ export function isStarterProfile(value: unknown): value is StarterProfile {
   return typeof value === 'string' && Object.hasOwn(profiles, value);
 }
 
-export function requireFeature(profile: StarterProfile, feature: Feature) {
+export function profilesFor(feature: Feature) {
   const supports = (name: StarterProfile) => {
     const enabled: readonly Feature[] = profiles[name];
     return enabled.includes(feature);
   };
-  if (!supports(profile)) {
-    const allowed = profileNames.filter(isStarterProfile).filter(supports);
+  return profileNames.filter(isStarterProfile).filter(supports);
+}
+
+export function requireFeature(profile: StarterProfile, feature: Feature) {
+  const allowed = profilesFor(feature);
+  if (!allowed.includes(profile)) {
     throw new TypeError('--with-' + feature + ' requires --profile ' + allowed.join(' or '));
   }
 }

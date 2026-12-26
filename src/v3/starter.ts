@@ -77,12 +77,20 @@ and durable storage with your own transaction and retry policy.
 const app = `import { readFile } from 'node:fs/promises';
 import { bindFields, defineActions, defineForm, escapeHtml, formProps } from '@0disoft/typehtml';
 
-const definition = JSON.parse(await readFile(new URL('./form.v3.json', import.meta.url), 'utf8'));
+export const definition = JSON.parse(await readFile(new URL('./form.v3.json', import.meta.url), 'utf8'));
 const graph = await defineForm(definition);
 const fields = bindFields(graph, 'save');
-const quantity = definition.fields.items.fields.q.name;
+const { name: collection, fields: members } = definition.fields.items;
+const quantity = members.q.name;
+const productId = members.id.name;
 const products = new Map([['pens', 'Pens'], ['paper', 'Paper']]);
+export const lines = Array.from(products, ([sku, label]) => ({
+  sku, label,
+  identity: fields[collection].identity(sku),
+  control: fields[collection].row(sku)[quantity].props(),
+}));
 export const port = Number(process.env.PORT ?? 3000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
 export const origin = 'http://127.0.0.1:' + port;
 const csrf = crypto.randomUUID();
 
@@ -94,9 +102,7 @@ function attributes(props) {
 }
 
 export function page(token, previous) {
-  const rows = Array.from(products, ([sku, label]) => {
-    const identity = fields.lines.identity(sku);
-    const control = fields.lines.row(sku)[quantity].props();
+  const rows = lines.map(({ label, identity, control }) => {
     const value = previous ? previous.get(control.name) ?? '' : '1';
     return '<p><input ' + attributes(identity) + '><label>' + label +
       ' <input ' + attributes({ ...control, value }) + '></label></p>';
@@ -117,9 +123,9 @@ const route = defineActions(graph, {
   csrfToken: () => csrf,
 }, {
   save: {
-    authorize: ({ input }) => input.lines.every(line => products.has(line.sku)),
+    authorize: ({ input }) => input[collection].every(line => products.has(line[productId])),
     execute: ({ input }) => {
-      lastRequest = input.lines.map(line => products.get(line.sku) + ': ' + line[quantity]).join(', ');
+      lastRequest = input[collection].map(line => products.get(line[productId]) + ': ' + line[quantity]).join(', ');
       return lastRequest;
     },
     success: () => ({ location: '/received' }),
@@ -144,17 +150,13 @@ export async function handle(request) {
 }
 `;
 
-const checks = `import { readFile } from 'node:fs/promises';
-import { defineForm, rowProps } from '@0disoft/typehtml';
-const definition = JSON.parse(await readFile('form.v3.json', 'utf8'));
-const graph = await defineForm(definition);
-const lines = ['pens', 'paper'].map(sku => rowProps(graph.plans.save.fields, [], 'items', sku));
+const checks = `import { definition, lines } from './app.mjs';
 const entries = lines.flatMap(row => [
   { key: row.identity.name, value: row.identity.value },
-  { key: row.name('q'), value: '2' },
+  { key: row.control.name, value: '2' },
 ]);
-const invalid = entries.map(e => e.key === lines[1].name('q') ? { ...e, value: '0' } : e);
-const issues = [{ address: [{ field: 'items' }, { row: 'paper' }, { field: 'q' }], code: 'MINIMUM' }];
+const invalid = entries.map(e => e.key === lines[1].control.name ? { ...e, value: '0' } : e);
+const issues = [{ address: [{ field: 'items' }, { row: lines[1].sku }, { field: 'q' }], code: 'MINIMUM' }];
 const purchase = {
   id: 'purchase', definition, checks: [
     { id: 'page', kind: 'template', action: 'save', html: page('fixture') },
@@ -171,7 +173,7 @@ const patch = {
   checks: ['1', '2'].map(revision => ({
     id: revision === '1' ? 'stale' : 'current', kind: 'request', action: 'save',
     snapshot: { revision: '2', entries }, revision,
-    changes: [{ op: 'set', name: lines[0].name('q'), values: ['4'] }],
+    changes: [{ op: 'set', name: lines[0].control.name, values: ['4'] }],
     expect: { status: revision === '1' ? 409 : 200 },
   })),
 };

@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 import { runDoctor, runDoctorEvidence, configErrorReport } from './doctor/analyze.ts';
 import { comparisonNames, comparisonProfiles, isComparisonProfile } from './contract/comparison-profiles.ts';
-import { isStarterProfile, profileNames, type StarterProfile } from './init-profiles.ts';
+import { isStarterProfile, profileNames, profilesFor, type StarterProfile } from './init-profiles.ts';
 import { VERSION } from './version.ts';
 import { formatDoctorReport, type DoctorOutputFormat } from './doctor/format.ts';
 
+const INIT_USAGE = `typehtml init <directory> [--profile ${profileNames.join('|')}] [--with-verify] [--with-verification-plan] [--with-scenarios] [--with-browser] [--runtime bun|node] [--package-manager bun|npm] [--package-source <local.tgz>]`;
 const HELP = `TypeHTML ${VERSION}
 
 Usage:
-  typehtml init <directory> [--profile ${profileNames.join('|')}] [--with-verify] [--with-verification-plan] [--with-scenarios] [--with-browser] [--runtime bun|node] [--package-manager bun|npm] [--package-source <local.tgz>]
+  ${INIT_USAGE}
   typehtml doctor --config <file> [--format json|text|sarif|json-v2] [--watch]
   typehtml capture --config <file> --out-dir <new-directory>
   typehtml catalog --config <file> --out-dir <new-directory>
@@ -43,13 +44,14 @@ Usage:
 
 The CLI runs on Node.js 22+ or Bun 1.4+. Select the starter server with --runtime bun|node.
 init writes files only; it does not install dependencies or start a server.
---with-verify adds an in-process verification command to rich, contract and v2 starters.
---with-scenarios adds named primary and secondary submission scenarios to the rich starter.
---with-browser adds JavaScript submission and paired browser verification to rich and contract starters.
+--with-verify adds an in-process verification command to ${profilesFor('verify').join(', ')} starters.
+--with-scenarios adds named primary and secondary submission scenarios to ${profilesFor('scenarios').join(', ')} starters.
+--with-browser adds JavaScript submission and paired browser verification to ${profilesFor('browser').join(', ')} starters.
+--with-verification-plan shares a verification plan for ${profilesFor('verification-plan').join(', ')} starters.
 `;
 
 function usage(): never {
-  const report = configErrorReport('<cli>', 'usage: typehtml init <directory> [--runtime bun|node] [--package-manager bun|npm] [--package-source <local.tgz>] | typehtml doctor --config <file> | typehtml generate --form <file> --out-dir <directory> [--root <directory>] [--with-fetch] [--check]');
+  const report = configErrorReport('<cli>', 'usage: ' + INIT_USAGE + ' | typehtml doctor --config <file> | typehtml generate --form <file> --out-dir <directory> [--root <directory>] [--with-fetch] [--check]');
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   process.exit(2);
 }
