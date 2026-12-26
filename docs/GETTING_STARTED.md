@@ -10,11 +10,36 @@ TypeHTML is a server-side form boundary library and a static form checker. Start
 | Starter server | Node.js 22+ (compiled ESM) or Bun 1.4+ |
 | SQLite order reference | Bun 1.4+ |
 
-Use npm or Bun to install dependencies. Choose --runtime node or --runtime bun independently from --package-manager npm or --package-manager bun. The installed CLI defaults to Bun for compatibility; the standalone kit defaults to Node/npm. Node starters compile TypeScript into ESM before starting, including on Node 22.0 without native TypeScript support. The public handler still returns a standard Response for existing servers.
+Use npm or Bun to install dependencies. Choose --runtime node or --runtime bun independently from --package-manager npm or --package-manager bun. The installed CLI defaults to Bun and the standalone kit defaults to Node/npm. The v2 and v3 starters run ESM directly. The plain, rich and contract Node starters compile TypeScript before starting.
+
+## Start with v3.9.0
+
+From the source checkout, use the packed library even before publication.
+
+```sh
+bun run pack
+node dist/cli.js init purchase --profile v3 --with-verify --runtime node --package-manager npm --package-source artifacts/0disoft-typehtml-3.9.0.tgz
+cd purchase
+npm install
+npm run generate
+npm run check
+npm run verify
+npm run dev
+```
+
+Open http://127.0.0.1:3000/ to submit the form. The HTML in generated/ is
+a static Doctor fixture. For Bun use --runtime bun --package-manager bun
+and use bun install and bun run for the project commands. Keep the local starter
+on loopback. Its identity, token and last saved request are shared in memory.
+
+See [diagnostics](../README.md#explain-v3-form-diagnostics), [CI checks](../README.md#verify-v3-in-ci)
+and [release gates](../README.md#gate-rollout-and-rollback-offline) for the v3 workflow.
+The examples below keep the plain profile. The standalone starter kit supports
+plain and rich profiles.
 
 ## Install from npm
 
-The package is `@0disoft/typehtml`, with prereleases on the `alpha` channel. Do not install the unrelated unscoped `typehtml` package.
+Check the published version with `npm view @0disoft/typehtml version` before using the default tag. Do not install the unrelated unscoped `typehtml` package.
 
 ```sh
 # Existing project:
@@ -45,7 +70,7 @@ bun run check
 bun run dev
 ```
 
-Open `http://127.0.0.1:3000/`. Choose a new or empty target directory. Runtime and package-manager flags are explicit because the installed CLI defaults to Bun. Use an exact published version in place of `@alpha` to pin a registry install.
+Open `http://127.0.0.1:3000/`. Choose a new or empty target directory. Runtime and package-manager flags are explicit because the installed CLI defaults to Bun. Append the exact published version to the package name to pin a registry install.
 
 ## Install from a local archive
 

@@ -41,6 +41,7 @@ The server renders the form from `form.v3.json`. Successful submissions redirect
 For an invalid quantity, the server returns 422 with the submitted values. Browsers may catch
 invalid values before submitting. Change the application name at `fields.items.fields.q.name`
 from `qty` to `amount`, restart and regenerate. Both rows still use the same wire field ID `q`.
+The collection and row identity also follow their current aliases.
 The check script runs Doctor against generated HTML. Add `--with-verify` during init for isolated request checks.
 
 This local demo shares one identity, one CSRF token and the most recent request in memory.
@@ -141,6 +142,7 @@ approvals are rechecked, including those outside the selected matrix. A forwarde
 path requires 200, 303, 422 with a field error and, for keyed or patch actions,
 409. Keyed replay requires verified receipts.
 
+The --evidence file accepts up to 64 MiB. The fleet and each separate form definition retain the 2 MiB JSON limit.
 Supply a trusted JSON array of typehtml-evidence/2 records from collectEvidence
 with the same package version, environment, build IDs, fixture digest and scenarios.
 Collect forwarded observations in isolated fixtures. The system clock and TTL
@@ -165,7 +167,7 @@ session.change(
 session.undo();
 ```
 
-See [edit benchmark and validation](docs/acceptance/V370.md) for the measured workload.
+The source checkout includes the measured workload in `docs/acceptance/V370.md`.
 
 ## Explain v3 form diagnostics
 
@@ -241,7 +243,7 @@ generate a shared [verification plan](docs/DEVELOPER_TOOLS.md#shared-contract-ve
 Add `--with-browser` for paired browser evidence. After installation and
 generation, run `npm run verify:fast` or `bun run verify:fast`.
 
-## Start a project
+## Historical v1.29.0 plain starter
 
 Requirements: Node.js 22+ or Bun 1.4+ for the package and CLI. Choose a Node.js 22+ compiled ESM or Bun 1.4+ starter with --runtime node|bun, independently of the package manager.
 

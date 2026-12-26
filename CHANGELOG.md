@@ -2,6 +2,8 @@
 
 ## 3.9.0
 
+- Follow collection and row identity aliases in the purchase starter, including during verification. Keep CLI help synchronized with supported starter options.
+- Reject invalid verification expectations with check context. Read large offline evidence arrays with a dedicated 64 MiB limit.
 - Added offline release v3 with fleet and evidence files. CI passes only when both rollout and rollback are READY.
 - Index route approvals per matrix call and reuse review calculations for shared graphs. Preserve full evidence qualification while emitting only selected paths.
 
