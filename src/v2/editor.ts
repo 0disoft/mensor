@@ -9,6 +9,7 @@ import { HtmlIndex, renameField } from './html-index.ts';
 import { definitionPath, sourceIndex } from './editor-index.ts';
 import { defineForm as compileV3, fieldIndex, type Definition as V3Definition } from '../v3/graph.ts';
 import { applyRename, previewRename, type FieldRename, type RenameHistory } from '../v3/rename.ts';
+import { explainHtml } from '../v3/doctor.ts';
 import { nodes } from './impact.ts';
 
 export async function editorGraph(text: string) {
@@ -62,13 +63,27 @@ export async function runV2Editor(
   const docs = new Map<string, string>();
   const modern = path.endsWith('.v3.json');
   const compile = (text: string) => compileV3(decodeStrictJson(text, { integerOnly: true }) as unknown as V3Definition);
-  const readGraph = async (text: string) => modern ? (await compile(text)).wire : editorGraph(text);
-  let source = await readFile(path, 'utf8'),
-    graph = await readGraph(source);
+  let source = await readFile(path, 'utf8');
+  let current = modern ? await compile(source) : undefined;
+  let graph = current?.wire ?? await editorGraph(source);
   const indexFiles = new HtmlIndex(graph);
   await indexFiles.refresh(root, docs, graph);
   let stopped = false;
   const publish = async (uri: string, text: string) => {
+    if (current) {
+      const { diagnostics } = await explainHtml(current, text);
+      const items = diagnostics.map(data => ({
+        range: data.scope === 'control' && data.source
+          ? range(data.source.line - 1, data.source.column - 1)
+          : range(0, 0, 0),
+        severity: data.severity === 'error' ? 1 : 2,
+        code: data.code,
+        message: data.message,
+        source: 'TypeHTML',
+        data,
+      }));
+      return send({ method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: items } });
+    }
     const report = await inspectHtml(graph, text);
     const diagnostics = report.findings.map((f) => ({
       range: range(f.line - 1, f.column - 1),
@@ -153,7 +168,12 @@ export async function runV2Editor(
     } else if (method === 'workspace/didChangeWatchedFiles') {
       try {
         const next = await readFile(path, 'utf8');
-        if (next !== source) graph = await readGraph(next);
+        if (next !== source) {
+          if (modern) {
+            current = await compile(next);
+            graph = current.wire;
+          } else graph = await editorGraph(next);
+        }
         source = next;
       } catch {
         await send({

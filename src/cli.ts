@@ -23,7 +23,7 @@ Usage:
   typehtml rename v3 --contract <file> (--apply | --reverse) <history.json> --to <new.json>
   typehtml impact v3 --from <before.json> --to <after.json>
   typehtml manifest v3 --contract <file> --build <id> [--to <file> | --inventory <file> --enforce]
-  typehtml doctor v3 --contract <file> --html <file>
+  typehtml doctor v3 --contract <file> --html <file> [--explain]
   typehtml manifest v2 --contract <file> --build <id> [--to <file> | --inventory <file> --enforce]
   typehtml generate --form <file> --out-dir <directory> [--root <directory>] [--with-fetch] [--check]
   typehtml generate --contract <file> --out-dir <directory> [--root <directory>] [--with-fetch] [--check]

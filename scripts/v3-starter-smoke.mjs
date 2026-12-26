@@ -94,11 +94,31 @@ try {
     assert.equal(form.fields.items.fields.q.name, 'qty');
     execute(generate);
     execute(check);
+    const checkAlias = async alias => {
+      const fixture = await readFile(join(cwd, 'generated/index.html'), 'utf8');
+      const loose = fixture.replaceAll(' min="1"', '');
+      assert.notEqual(loose, fixture);
+      await writeFile(join(cwd, 'loose.html'), loose);
+      const args = [cli, 'doctor', 'v3', '--contract', contract, '--html', 'loose.html'];
+      const plain = JSON.parse(run(cwd, runtime, ...args));
+      const { diagnostics, ...report } = JSON.parse(run(cwd, runtime, ...args, '--explain'));
+      assert.deepEqual(report, plain);
+      assert.ok(diagnostics.length >= 2);
+      for (const item of diagnostics) {
+        assert.equal(item.kind, 'INTEGER_MIN');
+        assert.equal(item.actionId, 'save');
+        assert.equal(item.fieldId, 'q');
+        assert.equal(item.owner, 'shared/items');
+        assert.equal(item.alias, alias);
+      }
+    };
+    await checkAlias('qty');
     const names = await exercise(cwd, runtime);
     form.fields.items.fields.q.name = 'amount';
     await writeFile(contract, JSON.stringify(form));
     execute(generate);
     execute(check);
+    await checkAlias('amount');
     assert.deepEqual(await exercise(cwd, runtime), names);
     console.log(runtime, 'passed installed starter, Doctor, 422 restoration, 303 save, CSRF and rename');
   }

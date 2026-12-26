@@ -38,9 +38,33 @@ function alwaysSubmitsText(control: ControlFact) {
   return !control.multiple && /^0*[01]$/.test(size.trim()) && !readSelectChoices(control.element).disabledSelected;
 }
 
-export async function inspectHtml(graph: Graph, html: string) {
+type Position = Pick<ControlFact['location'], 'line' | 'column'>;
+export type HtmlIssue = {
+  severity: 'error' | 'warning';
+  kind: string;
+  code: string;
+  actionId?: string;
+  name?: string;
+  location?: Position;
+};
+
+export function inspectHtml(graph: Graph, html: string) {
+  return inspectControls(graph, html);
+}
+
+export async function inspectControls(graph: Graph, html: string, onIssue?: (issue: HtmlIssue) => void) {
   const findings: { code: string; line: number; column: number }[] = [];
   const problems: string[] = [];
+  function problemAt(kind: string, actionId?: string, name?: string, location?: Position) {
+    const code = name === undefined ? kind : kind + ':' + name;
+    problems.push(code);
+    onIssue?.({ severity: 'error', kind, code, actionId, name, location });
+  }
+  function warningAt(kind: string, actionId: string, name: string, location: Position) {
+    const code = kind + ':' + name;
+    findings.push({ code, line: location.line, column: location.column });
+    onIssue?.({ severity: 'warning', kind, code, actionId, name, location });
+  }
   const actions = new Set<string>();
   const document = parseHtmlDocument(html, 'https://form.invalid/');
   for (const form of document.forms) {
@@ -56,7 +80,7 @@ export async function inspectHtml(graph: Graph, html: string) {
         target.method.toLowerCase() !== 'post' ||
         target.encoding !== (plan.multipart ? 'multipart/form-data' : 'application/x-www-form-urlencoded')
       ) {
-        problems.push('TARGET_MISMATCH');
+        problemAt('TARGET_MISMATCH', undefined, undefined, (submitter ?? form).location);
         continue;
       }
       actions.add(plan.digest);
@@ -77,15 +101,15 @@ export async function inspectHtml(graph: Graph, html: string) {
           (protocol || (resolved && resolved.node.type !== 'array' && resolved.node.type !== 'file')) &&
           alwaysSubmitsText(c)
         ) {
-          if (scalars.has(c.name)) problems.push('DUPLICATE_KEY:' + c.name);
+          if (scalars.has(c.name)) problemAt('DUPLICATE_KEY', plan.id, c.name, c.location);
           scalars.add(c.name);
         }
         if (protocol) {
-          if (plan.multipart && c.type === 'file') problems.push('CONTROL:' + c.name);
+          if (plan.multipart && c.type === 'file') problemAt('CONTROL', plan.id, c.name, c.location);
           continue;
         }
         const warn = (code: string) =>
-          findings.push({ code: code + ':' + c.name, line: c.location.line, column: c.location.column });
+          warningAt(code, plan.id, c.name, c.location);
         if (resolved) {
           const node = resolved.node;
           if (plan.action.patch) warn('PATCH_BUSINESS_FIELD');
@@ -118,25 +142,25 @@ export async function inspectHtml(graph: Graph, html: string) {
             fields = group.fields;
           }
         }
-        if (!resolved || (resolved.node.type === 'file') !== (c.type === 'file')) problems.push('CONTROL:' + c.name);
+        if (!resolved || (resolved.node.type === 'file') !== (c.type === 'file')) problemAt('CONTROL', plan.id, c.name, c.location);
       }
       for (const name of identities)
         if (!supplied.has(name))
-          findings.push({ code: 'ROW_KEY:' + name, line: form.location.line, column: form.location.column });
+          warningAt('ROW_KEY', plan.id, name, form.location);
       for (const name of [
         '_bc_csrf',
         ...(plan.action.patch ? ['_bc_patch', '_bc_revision'] : []),
         ...(plan.action.requestKey ? ['_bc_request'] : []),
       ])
-        if (!supplied.has(name)) problems.push('MISSING:' + name);
+        if (!supplied.has(name)) problemAt('MISSING', plan.id, name);
       for (const [name, node] of Object.entries(plan.fields)) {
         if (plan.action.patch || node.type === 'collection' || supplied.has(name)) continue;
         if (node.required || (node.type === 'array' && node.minItems) || (node.type === 'file' && node.minFiles))
-          problems.push('MISSING:' + name);
+          problemAt('MISSING', plan.id, name);
       }
     }
   }
-  if (!actions.size) problems.push('NO_ACTION');
+  if (!actions.size) problemAt('NO_ACTION');
   return {
     format: 'typehtml-evidence/1',
     contract: graph.digest,

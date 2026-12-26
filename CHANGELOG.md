@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.0
+
+- Added optional --explain diagnostics to doctor v3 and shared them with the language server for .v3.json contracts.
+- Resolve current aliases by action and stable field ID. Keep unresolved diagnostics at document scope and preserve default CLI reports.
+
 ## 3.5.0
 
 - Added an opt-in v3 purchase starter for Node and Bun with stable row fields, native submission, HTML error recovery and Doctor checks.

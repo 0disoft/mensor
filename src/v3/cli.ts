@@ -4,13 +4,14 @@ import { defineForm, compareForms, type Definition } from './graph.ts';
 import { migrateV2 } from './migration.ts';
 import { buildManifest, compareManifest } from './release.ts';
 import { previewRename, applyRename, type FieldRename, type RenameHistory } from './rename.ts';
+import { explainHtml } from './doctor.ts';
 import { inspectHtml } from '../v2/doctor.ts';
 export async function run(args: string[]) {
   const flags: Record<string, string[]> = {
     migrate: ['from', 'execution-version', 'validation-version', 'to'],
     impact: ['from', 'to'],
     rename: ['contract', 'changes', 'apply', 'reverse', 'to'],
-    doctor: ['contract', 'html'],
+    doctor: ['contract', 'html', 'explain'],
     manifest: ['contract', 'build', 'to', 'inventory', 'enforce'],
   };
   const allowed = flags[args[0]!];
@@ -21,7 +22,7 @@ export async function run(args: string[]) {
     if (!flag.startsWith('--') || !allowed.includes(flag.slice(2))) throw new TypeError('unexpected option: ' + flag);
     if (seen.has(flag)) throw new TypeError('duplicate option: ' + flag);
     seen.add(flag);
-    if (flag !== '--enforce') {
+    if (flag !== '--enforce' && flag !== '--explain') {
       const value = args[++i];
       if (!value || value.startsWith('--')) throw new TypeError('expected a value for ' + flag);
     }
@@ -66,7 +67,8 @@ export async function run(args: string[]) {
     return { formId: next.definition.id, before: current.digest, after: next.digest };
   }
   if (args[0] === 'doctor') {
-    const report = await inspectHtml(current.wire, await readFile(option('html'), 'utf8'));
+    const html = await readFile(option('html'), 'utf8');
+    const report = seen.has('--explain') ? await explainHtml(current, html) : await inspectHtml(current.wire, html);
     if (report.problems.length) process.exitCode = 2;
     return { ...report, format: 'typehtml-html-check/4' };
   }
