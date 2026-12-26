@@ -134,11 +134,18 @@ function releasePage(report: ReturnType<typeof release>) {
     ['Candidate', 'Baseline', matrix.rollback],
     ['Candidate', 'Candidate', matrix.candidate],
   ] as const;
+  const labels = ['Baseline', 'Forward', 'Rollback', 'Candidate'];
+  const summary = (['block', 'unknown'] as const).map(status => {
+    const affected = directions.flatMap(([, , row], i) => row.status === status ? [labels[i]] : []);
+    if (!affected.length) return '';
+    const heading = status === 'block' ? 'Blocked' : 'Missing evidence';
+    return `<p data-state="${status}">${heading}: ${affected.join(', ')}</p>`;
+  }).join('');
   const rows = directions.map(([client, server, row], index) => {
     const issues = row.actions.filter(action => action.status !== 'pass').map(action =>
       `<p><strong>${escapeHtml(action.action)}</strong> &middot; ${escapeHtml(action.reason)}<br>${escapeHtml(action.remediation).replace(/^retain (\/.*)$/, 'Keep this route available<br><code>$1</code>')}</p>`
     );
-    return `<tr><th scope="row">${['Baseline','Forward','Rollback','Candidate'][index]}</th>
+    return `<tr><th scope="row">${labels[index]}</th>
       <td>${client} &rarr; ${server}</td><td><strong data-state="${escapeHtml(row.status)}">${escapeHtml(row.status)}</strong>${issues.join('')}</td></tr>`;
   });
   const changes = diff.changes.map(change =>
@@ -149,6 +156,7 @@ function releasePage(report: ReturnType<typeof release>) {
 <body><header><strong>TypeHTML</strong>Release verification</header><main>
 <h1 data-state="${state}">${escapeHtml(decision.replaceAll('-', ' '))}</h1>
 ${deployment ? `<p>${escapeHtml(deployment.environment)} &middot; <code>${escapeHtml(deployment.baseline.build)} &rarr; ${escapeHtml(deployment.candidate.build)}</code></p>` : ''}
+${summary ? `<div class="summary">${summary}</div>` : ''}
 <table><caption>Compatibility</caption><thead><tr><th scope="col">Direction</th><th scope="col">Client &rarr; server</th><th scope="col">Result and next steps</th></tr></thead><tbody>${rows.join('')}</tbody></table>
 ${changes.length ? `<table><caption>Contract changes</caption><thead><tr><th scope="col">Action</th><th scope="col">Node</th><th scope="col">Risk and reason</th></tr></thead><tbody>${changes.join('')}</tbody></table>` : '<h2>Contract changes</h2><p>No changes detected.</p>'}
 </main><footer>This decision covers declared routes and supplied observations only.</footer></body></html>`;

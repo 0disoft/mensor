@@ -214,8 +214,12 @@ export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): strin
       html.text(schema.length < 110 ? schema.replace(/\n */g, ' ') : schema);
       html.append('</pre></td></tr>');
     }
-    html.append('</tbody></table>\n<h3>Transport limits</h3><pre>');
-    html.text(JSON.stringify(form.limits, null, 2)); html.append('</pre>');
+    html.append('</tbody></table>\n<h3>Transport limits</h3><dl class="limits">');
+    for (const [key, value] of Object.entries(form.limits)) {
+      html.append('<div><dt><code>'); html.text(key);
+      html.append('</code></dt><dd>'); html.text(String(value)); html.append('</dd></div>');
+    }
+    html.append('</dl>');
     for (const [label, value] of [
       ['Collections', 'collections' in form ? form.collections : undefined],
       ['File fields', 'uploads' in form ? form.uploads : undefined],

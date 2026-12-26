@@ -111,6 +111,9 @@ async function exercise(cwd, runtime) {
     const restored = await invalid.text();
     assert.equal(invalid.status, 422, restored);
     assert.match(restored, /role="alert"/);
+    assert.ok(restored.includes('href="#quantity-paper"'));
+    assert.ok(!restored.includes('href="#quantity-pens"'));
+    assert.ok(restored.includes('aria-describedby="quantity-paper-error"'));
     assert.ok(restored.includes('action="' + path + '"'));
     const retry = controls(restored);
     assert.deepEqual([...retry], [...body]);
@@ -120,6 +123,12 @@ async function exercise(cwd, runtime) {
     assert.equal(saved.status, 303, await saved.text());
     assert.equal(new URL(saved.headers.get('location'), origin).pathname, '/received');
     assert.equal(await get('/received'), 'Request saved. Pens: 7, Paper: 3');
+    const receipt = await fetch(origin + '/received', { headers: { accept: 'text/html' } });
+    assert.match(receipt.headers.get('content-type'), /^text\/html/);
+    const confirmation = await receipt.text();
+    assert.ok(confirmation.includes('<dt>Pens</dt><dd>7</dd>'));
+    assert.ok(confirmation.includes('<dt>Paper</dt><dd>3</dd>'));
+    assert.ok(confirmation.includes('href="/">New request</a>'));
     body.delete('_bc_csrf');
     assert.equal((await post()).status, 403);
     return names;

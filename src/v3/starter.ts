@@ -1,3 +1,4 @@
+import { purchaseHead, stationery } from '../render/purchase.ts';
 import type { PackageManager, StarterRuntime } from '../init.ts';
 import { VERSION } from '../version.ts';
 import type { Definition } from './graph.ts';
@@ -75,7 +76,7 @@ and durable storage with your own transaction and retry policy.
 }
 
 const app = `import { readFile } from 'node:fs/promises';
-import { bindFields, defineActions, defineForm, escapeHtml, formProps } from '@0disoft/typehtml';
+import { bindFields, controlName, decode, defineActions, defineForm, escapeHtml, formProps } from '@0disoft/typehtml';
 
 export const definition = JSON.parse(await readFile(new URL('./form.v3.json', import.meta.url), 'utf8'));
 const graph = await defineForm(definition);
@@ -101,18 +102,50 @@ function attributes(props) {
     .join(' ');
 }
 
+const columns = '<div class="columns" aria-hidden="true"><span>Item</span><span>Quantity</span></div>';
+function documentPage(title, content) {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' + title + '</title>' +
+    ${JSON.stringify(purchaseHead)} + '</head><body><main><header><strong>TypeHTML</strong>Office supplies</header>' +
+    content + '</main></body></html>';
+}
+
 export function page(token, previous) {
-  const rows = lines.map(({ label, identity, control }) => {
+  const errors = new Set();
+  if (previous) {
+    const entries = Array.from(previous, ([key, value]) => ({ key, value })).filter(e => e.key !== '_bc_csrf');
+    for (const issue of decode(graph.plans.save, entries).issues) errors.add(controlName(issue.address));
+  }
+  const links = [];
+  const rows = lines.map(({ sku, label, identity, control }) => {
+    const id = 'quantity-' + sku;
     const value = previous ? previous.get(control.name) ?? '' : '1';
-    return '<p><input ' + attributes(identity) + '><label>' + label +
-      ' <input ' + attributes({ ...control, value }) + '></label></p>';
+    const invalid = errors.has(control.name);
+    const hint = 'Enter a positive integer.';
+    if (invalid) links.push('<a href="#' + id + '">' + label + ' — ' + hint + '</a>');
+    const feedback = invalid ? '<small id="' + id + '-error">' + hint + '</small>' : '';
+    return '<div class="line"><input ' + attributes(identity) + '><label for="' + id + '">' + label + feedback +
+      '</label><input ' + attributes({ ...control, value, id, 'aria-label': label + ' quantity',
+        ...(invalid && { 'aria-invalid': 'true', 'aria-describedby': id + '-error' }) }) + '></div>';
   });
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><title>Purchase request</title>' +
-    '<h1>Purchase request</h1>' +
-    (previous ? '<p role="alert">Enter a whole number of at least 1 for each item.</p>' : '') +
+  const alert = previous ? '<div role="alert"><strong>Check your quantities</strong>' +
+    (links.join('') || '<p>Check both items and try again.</p>') + '</div>' : '';
+  return documentPage((previous ? 'Error — ' : '') + 'Purchase request',
+    '<div class="intro"><h1>Purchase request</h1><p>Enter at least 1 for each item.</p>' +
+    ${JSON.stringify(stationery)} + '</div>' + alert +
     '<form ' + attributes(formProps(graph.plans.save)) + '>' +
     '<input type="hidden" name="_bc_csrf" value="' + escapeHtml(token) + '">' +
-    rows.join('') + '<button type="submit">Save request</button></form></html>';
+    columns + rows.join('') +
+    '<footer><p>This demo keeps only the latest request until the server restarts.</p>' +
+    '<button type="submit">Save request</button></footer></form>');
+}
+
+function receipt(items) {
+  const rows = items.map(([label, amount]) => '<div class="line"><dt>' + escapeHtml(label) +
+    '</dt><dd>' + escapeHtml(String(amount)) + '</dd></div>');
+  return documentPage('Request saved', '<div class="intro"><h1>Request saved</h1>' +
+    '<p>Here are the quantities you saved.</p></div>' + columns + '<dl>' + rows.join('') +
+    '</dl><footer><p>This demo clears the saved request when the server restarts.</p>' +
+    '<a href="/">New request</a></footer>');
 }
 
 // Single-user demo. Replace the shared identity, token and storage in a real application.
@@ -125,7 +158,7 @@ const route = defineActions(graph, {
   save: {
     authorize: ({ input }) => input[collection].every(line => products.has(line[productId])),
     execute: ({ input }) => {
-      lastRequest = input[collection].map(line => products.get(line[productId]) + ': ' + line[quantity]).join(', ');
+      lastRequest = input[collection].map(line => [products.get(line[productId]), line[quantity]]);
       return lastRequest;
     },
     success: () => ({ location: '/received' }),
@@ -138,7 +171,13 @@ export async function handle(request) {
     return new Response(page(csrf), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   if (request.method === 'GET' && path === '/received' && lastRequest) {
-    return new Response('Request saved. ' + lastRequest, { headers: { 'Cache-Control': 'no-store' } });
+    const html = request.headers.get('accept')?.split(',').some(type => {
+      const [media, ...params] = type.toLowerCase().split(';').map(part => part.trim());
+      return media === 'text/html' && !params.some(p => p.startsWith('q=') && Number(p.slice(2)) === 0);
+    });
+    const headers = { 'Cache-Control': 'no-store', Vary: 'Accept' };
+    if (html) return new Response(receipt(lastRequest), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+    return new Response('Request saved. ' + lastRequest.map(row => row.join(': ')).join(', '), { headers });
   }
   if (request.method !== 'POST' || path !== graph.plans.save.url) return route(request);
   // Only restore submitted fields after the router checks transport limits and CSRF.
