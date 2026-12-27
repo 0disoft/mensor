@@ -3,6 +3,8 @@
 - Status: Active
 - Owner: Maintainer
 
+The [1.0 guide](../releasing/1.0.0.md) supersedes historical examples below.
+
 ## Runtime Target
 
 The initial implementation targets Node.js 22 or newer and ESM. The runtime
@@ -14,7 +16,9 @@ evidence.
 ## Commands
 
 ```text
-mensor check [root] [--config <path>] [--json] [--report-version <1|2>] [--sarif]
+mensor check [root] [--config <path>] [--json] [--report-version 3] [--sarif]
+mensor migrate [root] [--config <path>] [--json]
+mensor index-node-routes [root] --source <path> --receiver request [--out <path>] [--json]
 mensor compile [root] [--config <path>] [--out <path>] [--json]
 mensor index-hono-routes [root] --source <path> --receiver <name> [--out <path>] [--json]
 mensor index-ts-forms [root] --source <path> --tag <identifier> [--out <path>] [--json]
@@ -26,13 +30,13 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
 - `--json` selects the canonical machine-readable report.
 - `--sarif` selects deterministic SARIF 2.1.0 output for a completed check. It
   is mutually exclusive with `--json` and `--report-version`.
-- `--report-version` selects JSON revision `1` or `2` and is invalid without
-  `--json`. The default is revision `1`. It is valid only for `check`.
+- `--report-version` selects JSON revision `3` and is invalid without
+  `--json`. The default is revision `3`. It is valid only for `check`.
 - `--out` selects the artifact path relative to `root` and defaults to
   `.mensor/manifest.json` for `compile`, `mensor.route-index.json` for
   `index-hono-routes`, and `mensor.form-index.json` for both form index commands.
 - `--source` is repeatable for index commands. `--receiver` is
-  repeatable only for `index-hono-routes`; `--tag` is repeatable only for
+  repeatable for both route commands; `--tag` is repeatable only for
   `index-ts-forms`. Each command requires all of its named inputs.
 - `--jsx-config`, `--build-config` and `--renderer` are required only for
   `index-hono-jsx-forms` and rejected by other commands.
@@ -73,37 +77,18 @@ or wrong filesystem types. No extra filesystem reads or writes are performed.
 The existing `filesystem` failure, `path.missing` code and exit status `3`
 are preserved, as are JSON failure envelopes.
 
-The default revision-1 report envelope contains:
+Check Output v3 includes schemaVersion, producer, analysisId, deployment,
+actions, status, inspection, diagnostics and summary. Use parseCheckOutputV3.
+Only passed is a green verdict. Unverified has priority over failed.
+An external deployment requires a complete RouteIndex v2 for the declared
+source and receiver pairs. Manifest deployments use generated dispatch.
+Runtime behavior remains outside the static inspection boundary.
 
-```text
-schemaVersion
-producer
-status
-diagnostics
-summary
-```
-
-`status: "passed"` means every check enabled by the supplied project contract
-completed without an error diagnostic. It is not a coverage declaration. In
-particular, omitting `ProjectContract.routeIndex` disables application-route
-verification and the `route.missing` rule. Mensor does not execute the
-application, so runtime behavior remains the application's semantic-test
-responsibility even when diagnostics are empty.
-
-Revision 2 is opt-in and inserts a required `inspection` object between
-`status` and `diagnostics`. Its fixed domains report `checked`,
-`not-configured`, or `out-of-scope` with a closed machine-readable basis. A
-checked domain may still contain diagnostics; `status` and `summary` own the
-verdict. Invalid or stale configured evidence fails before an inspection object
-is emitted.
-
-The normative diagnostic fields are in
-`packages/contract/spec/diagnostic-report-v1.schema.json`; Check Output v2 is
-in `packages/contract/spec/check-output-v2.schema.json`. Product-level
-canonicalization and determinism rules remain in `docs/product/02-spec.md`.
+The migrate command prints a read-only v1 upgrade plan. It never chooses
+the deployment, writes a project, or promotes old evidence.
 
 On a clean `compile`, human mode names the root-relative artifact path and JSON
-mode writes the canonical RuntimeManifest v1 bytes after the same bytes have
+mode writes the canonical RuntimeManifest v2 bytes after the same bytes have
 been committed to disk. The CLI creates a temporary file in the destination
 directory, flushes it, and renames it over the target. Compilation diagnostics,
 invalid output paths, and write failures do not replace an existing artifact.
@@ -115,13 +100,13 @@ source file consumed by compilation. Such a collision is a usage failure
 the CLI does not rescan the project or reparse contracts to check it.
 
 On a clean `index-hono-routes`, human mode names the root-relative RouteIndex
-path and JSON mode writes the canonical RouteIndex v1 bytes after the same
+path and JSON mode writes the canonical RouteIndex v2 bytes after the same
 bytes are committed to disk. The command reads only explicitly listed source
 files, matches only explicitly named receiver identifiers, and never imports
 application modules. Direct and chained static `get` and `post` calls are the
 entire supported syntax. Dynamic paths, mounted/composed routers, `on`, `all`,
-optional chains, invalid UTF-8, syntax errors, unsafe paths, and empty results
-are configuration failures and preserve existing output.
+optional chains, invalid UTF-8, syntax errors, and unsafe paths
+are configuration failures and preserve existing output. Empty sources remain in the index.
 
 On a clean `index-ts-forms`, human mode names the root-relative FormIndex path
 and JSON mode writes the canonical FormIndex v1 bytes after the same bytes are
@@ -149,7 +134,7 @@ Its output must be a portable relative `.json` path distinct from every input.
 
 - `0`: checking or compilation completed with no error diagnostics
 - `1`: project contract violations were found; compile output was not replaced
-- `2`: CLI arguments or project configuration are invalid
+- `2`: invalid arguments, configuration or unverified evidence
 - `3`: an unexpected filesystem, parser, manifest-write, or internal failure
   prevented completion
 
@@ -161,34 +146,30 @@ The failure envelope is:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "0.10.2"
+    "version": "1.0.0"
   },
   "status": "error",
   "failure": {
     "kind": "configuration",
     "code": "path.invalid",
-    "message": "configFile contains an empty, current-directory, or parent-directory segment.",
-    "file": "../outside.jsonc"
+    "message": "configFile contains an empty, current-directory, or parent-directory segment."
   }
 }
 ```
 
-When revision 2 was selected successfully, pre-report failures use the same
-failure shape with `schemaVersion: 2`. Error envelopes never contain
-`inspection`. An unsupported revision cannot select its own envelope and is
-reported as a revision-1 usage failure.
+All pre-report errors use the v3 error envelope without inspection.
 
 `file` and `issues` are present only when the compiler failure owns those
-facts. Revision 2 omits `file` when the rejected value is absolute,
+facts. Revision 3 omits `file` when the rejected value is absolute,
 backslash-delimited, or root-escaping rather than copying a non-canonical path
 into the envelope. JSON failures go to stdout with one LF and no stderr output.
 Human-mode setup failures go to stderr.
 
 SARIF mode writes one SARIF 2.1.0 run for a completed report. Diagnostic
-errors still produce exit status 1. Failures before report construction use
+errors produce exit status 1 or 2 for unverified targets. Failures before report construction use
 the normal human stderr path and do not fabricate a SARIF run.
 
 ## Failure Separation

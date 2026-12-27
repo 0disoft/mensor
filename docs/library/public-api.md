@@ -10,12 +10,15 @@ The compiler's `@0disoft/mensor-compiler/hono-jsx` subpath exports
 primitive returning one FormIndex document. It does not establish renderer
 activation, read files or execute source. Use `mensor index-hono-jsx-forms`
 for the CLI-owned configuration checks and atomic artifact workflow. The
-package-root exports are unchanged. See
+root also exposes the 1.0 migration and extraction APIs. See
 [the subset contract](../architecture/hono-jsx-form-index-v1.md).
 
 `@0disoft/mensor-contract` is the publishable serializable contract package and
 exports:
 
+- `parseProjectContractV2`, `parseCheckOutputV3`, `actionRegistryKey`,
+  `parseRouteIndexV2`, `serializeRouteIndexV2`, `parseRuntimeManifestV2` and
+  `serializeRuntimeManifestV2` for 1.0, alongside legacy readers below
 - `parseJsonc(text)` for strict JSONC parsing with duplicate-key detection;
 - `parseProjectContract(text)`;
 - `parseFeatureContract(text)`;
@@ -54,16 +57,8 @@ export interface CheckProjectBaseOptions {
 }
 
 export interface CheckProjectOptions extends CheckProjectBaseOptions {
-  readonly reportVersion?: 1;
+  readonly reportVersion?: 3;
 }
-
-export interface CheckProjectV2Options extends CheckProjectBaseOptions {
-  readonly reportVersion: 2;
-}
-
-export function checkProject(
-  options: CheckProjectV2Options,
-): Promise<CheckProjectV2Result>;
 
 export function checkProject(
   options: CheckProjectOptions,
@@ -79,25 +74,24 @@ export function extractStaticHtmlFormDocument(
 ): FormIndexDocument;
 ```
 
-`CheckProjectResult` separates a completed check and its `DiagnosticReport` from
+`CheckProjectResult` separates a completed check and its `DiagnosticReportV3` from
 configuration, filesystem, and unexpected compiler failures. Project placement
 violations are diagnostics in a successful compiler result; malformed contracts
 and unreadable inputs are typed failures.
 
-Omitting `reportVersion` retains the revision-1 return type. The literal value
-`2` selects `DiagnosticReportV2`; other values fail closed at runtime for
-JavaScript callers. Inspection is derived from validated contracts and
-completed rule paths, not from an empty diagnostic list.
+Report version 3 is the only supported selection. Check report.status for
+passed, failed or unverified. Check and compile share the dispatch validation
+step. Only a clean manifest deployment can emit RuntimeManifest v2.
+The compiler exports planMigration for read-only v1 review and
+extractRouteFacts plus HonoRouteIndexError for explicit route indexers.
+See the [migration guide](../releasing/1.0.0.md).
 
-`compileProject` reuses the same validated analysis and emits RuntimeManifest
-v1 only when the diagnostic report is clean. A diagnostic result, malformed
-configuration, or I/O failure cannot produce a partial manifest.
 In the current unreleased checkout, its successful result also contains
 `inputFiles`: sorted, unique root-relative
 paths of the project/feature contracts, configured indexes, and source contents
 consumed by analysis or manifest creation. Hosts that materialize an artifact
 must keep its destination distinct from these inputs. This additive library
-result field is not included in RuntimeManifest v1 or CLI JSON reports and does
+result field is not included in RuntimeManifest v2 or CLI JSON reports and does
 not add filesystem reads, writes, or absolute paths.
 
 `extractStaticHtmlFormDocument` is the pure extraction boundary shared by the
@@ -110,7 +104,7 @@ HTML fragment is embedded in another language.
 
 `@0disoft/mensor-cli` exports `runCli`, `cliVersion`, and
 `formatDiagnosticReportSarif(report)`. The formatter accepts DiagnosticReport
-v1 or DiagnosticReport v2 and returns deterministic SARIF 2.1.0 Plus Errata 01
+v1, v2 or v3 and returns deterministic SARIF 2.1.0 Plus Errata 01
 JSON. It performs no filesystem or environment access and adds no host path,
 time, source snippet, or process metadata.
 
@@ -140,11 +134,10 @@ An optional project `formIndex` selects a canonical source-bound template fact
 artifact. The compiler verifies every document and linked template before form
 rules run. Omitting it retains the built-in static HTML provider.
 
-An optional project `routeIndex` selects a canonical source-bound route
-artifact. The compiler verifies indexed files, digests, and ranges before
-checking each action's exact `POST` route. Stale artifacts are configuration
-failures; fresh-index disagreement emits `route.missing`. The compiler does not
-run an index producer or expose a plugin lifecycle.
+External deployments must provide routeIndex and routeSources. The compiler
+re-extracts the named registrations and direct import calls before comparing
+them with feature handlers. The Node and Hono profiles are bounded. Missing
+routes, mismatches and unverified calls have separate diagnostics.
 
 ## Export Policy
 
@@ -167,11 +160,12 @@ compatibility promise.
 the action guard, handler registry, request metadata, limits, validated handler
 context, and HTML or redirect results.
 
-The constructor validates and canonicalizes RuntimeManifest v1, requires exact
-handler ids and an action guard for action-bearing manifests, and returns a
+The constructor validates and canonicalizes RuntimeManifest v2, requires exact
+JSON tuple handler ids and an action guard for action-bearing manifests, and returns a
 single `handle(request)` function. The package depends only on
 `@0disoft/mensor-contract`; source scanning and compiler APIs are forbidden.
 
+Guards and handlers receive the tuple actionKey and the serialized actionId.
 Request bodies are URL-encoded and bounded. Unknown fields, duplicate scalar
 fields, unsafe property names, decoder failures, and schema failures are
 rejected before handler invocation. Host policy, authentication, CSRF tokens,

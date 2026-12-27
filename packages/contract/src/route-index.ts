@@ -79,7 +79,7 @@ function canonicalRouteIndex(value: RouteIndex): RouteIndex {
   };
 }
 
-function routeIndexSemanticIssues(value: RouteIndex): readonly ContractIssue[] {
+export function routeIndexSemanticIssues(value: RouteIndex): readonly ContractIssue[] {
   const issues: ContractIssue[] = [];
   const routeKeys = new Set<string>();
   value.routes.forEach((route, index) => {
@@ -119,7 +119,7 @@ function portableSourcePath(value: string): boolean {
   );
 }
 
-function compareRoutes(left: IndexedRoute, right: IndexedRoute): number {
+export function compareRoutes(left: IndexedRoute, right: IndexedRoute): number {
   return compareText(left.method, right.method)
     || compareText(left.path, right.path)
     || compareText(left.source.file, right.source.file)

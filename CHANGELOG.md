@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.0] - Release candidate
+
+Project v2, RouteIndex v2, RuntimeManifest v2 and Check Output v3 share qualified action keys. See [migration](docs/releasing/1.0.0.md).
+
 All notable changes to Mensor are documented in this file.
 
 ## [0.10.2] - 2026-09-12

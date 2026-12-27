@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import {
   checkProject,
   compileProject,
+  planMigration,
   type CompilerFailure,
 } from "@0disoft/mensor-compiler";
 
@@ -30,17 +31,7 @@ import type {
   RunCliOptions,
 } from "./types.js";
 
-type CliReportVersion = 1 | 2;
-
-interface CliFailureEnvelopeV2 {
-  readonly schemaVersion: 2;
-  readonly producer: {
-    readonly name: "mensor";
-    readonly version: string;
-  };
-  readonly status: "error";
-  readonly failure: CompilerFailure;
-}
+type CliReportVersion = 3;
 
 export const cliVersion = readPackageVersion();
 
@@ -66,11 +57,13 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-ts-forms|index-hono-jsx-forms> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate> [root] [options]
 
 Commands:
+  migrate            Print a read-only v1 migration plan as JSON.
   check              Check project contracts against static source facts.
   compile            Check contracts and atomically write a runtime manifest.
+  index-node-routes  Index a bounded Node request router.
   index-hono-routes  Produce a source-bound RouteIndex from explicit Hono sources.
   index-ts-forms     Produce a FormIndex from explicit tagged HTML templates.
   index-hono-jsx-forms Produce a FormIndex from explicit HonoX TSX routes.
@@ -86,7 +79,7 @@ Options:
   --jsx-config <path> Standalone Hono JSX TypeScript configuration.
   --build-config <path> Explicit static HonoX Vite configuration.
   --renderer <path>  Explicit transparent Hono _renderer.tsx.
-  --report-version   Select check JSON output revision 1 or 2. Requires --json.
+  --report-version   Select check JSON output revision 3. Requires --json.
   --help             Show this help.
 `;
 
@@ -117,7 +110,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       options,
       errorMessage(error),
       options.argv.includes("--json"),
-      requestedReportVersion(options.argv),
+      3,
     );
   }
 
@@ -132,16 +125,16 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       options,
       "--report-version requires one value.",
       json,
-      1,
+      3,
     );
   }
   const reportVersion = parseReportVersion(reportVersionValue);
   if (reportVersion === undefined) {
     return writeUsageFailure(
       options,
-      "--report-version must be 1 or 2.",
+      "--report-version must be 3. Use the 0.x CLI to read earlier projects.",
       json,
-      1,
+      3,
     );
   }
   if (reportVersionValue !== undefined && !json && !sarif) {
@@ -175,9 +168,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   const command = parsed.positionals[0];
   if (
     (
-      command !== "check" &&
+      command !== "check" && command !== "migrate" &&
       command !== "compile" &&
-      command !== "index-hono-routes" &&
+      command !== "index-hono-routes" && command !== "index-node-routes" &&
       command !== "index-ts-forms" &&
       command !== "index-hono-jsx-forms"
     ) ||
@@ -185,7 +178,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, compile, index-hono-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, compile, migrate, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
@@ -207,7 +200,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if (command === "check" && parsed.values["out"] !== undefined) {
+  if ((command === "check" || command === "migrate") && parsed.values["out"] !== undefined) {
     return writeUsageFailure(
       options,
       "--out is available only for compile and index commands.",
@@ -216,7 +209,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
   }
   if (
-    (command === "index-hono-routes" || command === "index-ts-forms" || command === "index-hono-jsx-forms")
+    (command === "index-hono-routes" || command === "index-node-routes" || command === "index-ts-forms" || command === "index-hono-jsx-forms")
     && parsed.values["config"] !== undefined
   ) {
     return writeUsageFailure(
@@ -227,7 +220,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
   }
   if (
-    command !== "index-hono-routes" && command !== "index-ts-forms" && command !== "index-hono-jsx-forms" &&
+    command !== "index-hono-routes" && command !== "index-node-routes" && command !== "index-ts-forms" && command !== "index-hono-jsx-forms" &&
     (
       parsed.values["source"] !== undefined
       || parsed.values["receiver"] !== undefined
@@ -270,7 +263,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
     return 2;
   }
-  if (command !== "index-hono-routes" && parsed.values["receiver"] !== undefined) {
+  if (command !== "index-hono-routes" && command !== "index-node-routes" && parsed.values["receiver"] !== undefined) {
     return writeUsageFailure(
       options,
       "--receiver is available only for index-hono-routes.",
@@ -290,7 +283,16 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     typeof configValue === "string"
       ? configValue.replaceAll("\\", "/")
       : undefined;
-  if (command === "index-hono-routes") {
+  if (command === "migrate") {
+    const result = await planMigration(root, config);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(JSON.stringify(result.plan, null, 2) + "\n");
+    return 0;
+  }
+  if (command === "index-hono-routes" || command === "index-node-routes") {
     const sources = stringArray(parsed.values["source"]);
     const receivers = stringArray(parsed.values["receiver"]);
     if (sources === undefined || receivers === undefined) {
@@ -315,6 +317,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     }
     try {
       const produced = await produceHonoRouteIndex({
+        kind: command === "index-node-routes" ? "node" : "hono",
         root,
         sources,
         receivers,
@@ -324,7 +327,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         return writeUsageFailure(options, "--out must not replace an indexing input. Choose a separate artifact path.", json, reportVersion);
       }
       await writeCanonicalArtifactAtomic(root, output, produced.text);
-      options.stdout(json ? produced.text : `Wrote Hono RouteIndex to ${output}.\n`);
+      options.stdout(json ? produced.text : `Wrote ${command === "index-node-routes" ? "Node" : "Hono"} RouteIndex to ${output}.\n`);
       return 0;
     } catch (error) {
       if (error instanceof HonoRouteIndexError) {
@@ -454,7 +457,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     if (!compiled.ok) {
       if (compiled.kind === "diagnostics") {
         writeReport(options, compiled.report, json);
-        return 1;
+        return compiled.report.status === "unverified" ? 2 : 1;
       }
       const exitCode = compiled.failure.kind === "configuration" ? 2 : 3;
       writeFailure(options, compiled.failure, json, reportVersion, config ?? "mensor.project.jsonc");
@@ -483,10 +486,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     options.stdout(json ? manifestText : `Wrote runtime manifest to ${output}.\n`);
     return 0;
   }
-  const result = reportVersion === 2
-    ? await checkProject({ ...checkOptions, reportVersion: 2 })
-    : await checkProject(checkOptions);
-
+  const result = await checkProject(checkOptions);
   if (!result.ok) {
     const exitCode = result.failure.kind === "configuration" ? 2 : 3;
     writeFailure(options, result.failure, json, reportVersion, config ?? "mensor.project.jsonc");
@@ -508,6 +508,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       );
     }
   }
+  if (result.report.status === "unverified") return 2;
   return result.report.summary.errorCount === 0 ? 0 : 1;
 }
 
@@ -608,20 +609,10 @@ function writeFailure(
   projectConfig?: string,
 ): void {
   if (json) {
-    const envelope: CliFailureEnvelope | CliFailureEnvelopeV2 =
-      reportVersion === 2
-        ? {
-            schemaVersion: 2,
-            producer: { name: "mensor", version: cliVersion },
-            status: "error",
-            failure: canonicalV2Failure(failure),
-          }
-        : {
-            schemaVersion: 1,
-            producer: { name: "mensor", version: cliVersion },
-            status: "error",
-            failure,
-          };
+    const envelope: CliFailureEnvelope = {
+      schemaVersion: reportVersion, producer: { name: "mensor", version: cliVersion },
+      status: "error", failure: canonicalFailure(failure),
+    };
     options.stdout(`${JSON.stringify(envelope, null, 2)}\n`);
     return;
   }
@@ -631,7 +622,7 @@ function writeFailure(
   }
 }
 
-function canonicalV2Failure(failure: CompilerFailure): CompilerFailure {
+function canonicalFailure(failure: CompilerFailure): CompilerFailure {
   if (
     failure.file === undefined ||
     (
@@ -651,23 +642,7 @@ function canonicalV2Failure(failure: CompilerFailure): CompilerFailure {
 }
 
 function parseReportVersion(value: string | undefined): CliReportVersion | undefined {
-  if (value === undefined || value === "1") {
-    return 1;
-  }
-  return value === "2" ? 2 : undefined;
-}
-
-function requestedReportVersion(argv: readonly string[]): CliReportVersion {
-  for (let index = 0; index < argv.length; index += 1) {
-    const value = argv[index];
-    if (value === "--report-version" && argv[index + 1] === "2") {
-      return 2;
-    }
-    if (value === "--report-version=2") {
-      return 2;
-    }
-  }
-  return 1;
+  return value === undefined || value === "3" ? 3 : undefined;
 }
 
 function errorMessage(error: unknown): string {

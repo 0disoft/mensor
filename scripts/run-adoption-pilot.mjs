@@ -5,10 +5,10 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 import {
-  parseRouteIndex,
-  serializeRouteIndex,
+  parseRouteIndexV2 as parseRouteIndex,
+  serializeRouteIndexV2 as serializeRouteIndex,
 } from "../packages/contract/dist/src/index.js";
-import { checkProject } from "../packages/compiler/dist/src/index.js";
+import { checkProject, extractRouteFacts } from "../packages/compiler/dist/src/index.js";
 import { contentDigest } from "../packages/compiler/dist/src/route-index.js";
 
 const repositoryRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -220,42 +220,11 @@ async function refreshRouteIndex(root, definition) {
   const sourceFile = path.join(root, ...definition.routeSource.split("/"));
   const source = await readFile(sourceFile, "utf8");
   const digest = contentDigest(source);
-  const affectedRange = lineRangeContaining(source, definition.routeDrift.after);
-  const affectedMethods = new Set(definition.routeDrift.affectedMethods);
-  const refreshed = {
-    ...parsed.value,
-    routes: parsed.value.routes.map((route) => ({
-      ...route,
-      path: affectedMethods.has(route.method)
-        ? definition.routeDrift.newPath
-        : route.path,
-      source: route.source.file === definition.routeSource
-        ? {
-            ...route.source,
-            contentDigest: digest,
-            range: affectedMethods.has(route.method)
-              ? affectedRange
-              : route.source.range,
-          }
-        : route.source,
-    })),
-  };
-  await writeFile(routeIndexFile, serializeRouteIndex(refreshed), "utf8");
-}
-
-function lineRangeContaining(source, needle) {
-  const lines = source.split(/\r\n|\n|\r/u);
-  const indexes = lines
-    .map((line, index) => line.includes(needle) ? index : -1)
-    .filter((index) => index >= 0);
-  if (indexes.length !== 1) {
-    throw new Error(`Expected one route declaration containing ${JSON.stringify(needle)}.`);
-  }
-  const line = lines[indexes[0]];
-  return {
-    start: { line: indexes[0], character: 0 },
-    end: { line: indexes[0], character: line.length },
-  };
+  const scope = parsed.value.files[0];
+  await writeFile(routeIndexFile, serializeRouteIndex({
+    ...parsed.value, files: [{ ...scope, contentDigest: digest }],
+    routes: extractRouteFacts(scope.file, source, digest, scope),
+  }), "utf8");
 }
 
 async function measuredCheck(root) {

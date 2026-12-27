@@ -14,12 +14,12 @@ Node.js 22 or newer is required.
 
 ```js
 import {
-  parseCheckOutputV2,
-  parseProjectContract,
-  parseRouteIndex,
-  parseRuntimeManifest,
-  serializeRouteIndex,
-  serializeRuntimeManifest,
+  parseCheckOutputV3,
+  parseProjectContractV2,
+  parseRouteIndexV2,
+  parseRuntimeManifestV2,
+  serializeRouteIndexV2,
+  serializeRuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 ```
 
@@ -30,15 +30,17 @@ Published schemas are available through package export paths, including:
 
 ```js
 const projectSchema = import.meta.resolve(
-  "@0disoft/mensor-contract/schemas/project-contract-v1.schema.json",
+  "@0disoft/mensor-contract/schemas/project-contract-v2.schema.json",
 );
 const checkOutputSchema = import.meta.resolve(
   "@0disoft/mensor-contract/schemas/check-output-v2.schema.json",
 );
 const runtimeManifestSchema = import.meta.resolve(
-  "@0disoft/mensor-contract/schemas/runtime-manifest-v1.schema.json",
+  "@0disoft/mensor-contract/schemas/runtime-manifest-v2.schema.json",
 );
 ```
+
+Use schemas/check-output-v3.schema.json for current checks. The v2 reader is retained for archived checks.
 
 ## Documentation
 

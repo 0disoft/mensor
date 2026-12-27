@@ -13,6 +13,7 @@ import {
   parseFormIndex,
   parseJsonc,
   parseProjectContract,
+  parseProjectContractV2,
   parseRouteIndex,
   parseRuntimeManifest,
   serializeRouteIndex,
@@ -38,7 +39,7 @@ test("orders canonical text by code unit instead of process locale", () => {
 });
 
 test("parses the valid project, feature, and report fixtures", async () => {
-  const project = parseProjectContract(
+  const project = parseProjectContractV2(
     await fixtureText("valid/tiny-tasks/mensor.project.jsonc"),
   );
   const feature = parseFeatureContract(
@@ -178,11 +179,13 @@ test("rejects unknown project keys and root-escaping paths", () => {
 test("accepts one optional project RouteIndex path", async () => {
   const text = await fixtureText("valid/tiny-tasks/mensor.project.jsonc");
   const value = JSON.parse(text);
+  value.deployment = "external";
+  value.routeSources = [{ file: "src/server.ts", kind: "hono", receiver: "app" }];
   value.routeIndex = "mensor.route-index.json";
 
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, true);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, true);
   value.routeIndex = "../route-index.json";
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, false);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, false);
 });
 
 test("accepts one optional project FormIndex path", async () => {
@@ -190,9 +193,9 @@ test("accepts one optional project FormIndex path", async () => {
   const value = JSON.parse(text);
   value.formIndex = "mensor.form-index.json";
 
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, true);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, true);
   value.formIndex = "../form-index.json";
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, false);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, false);
 });
 
 test("canonicalizes strict source-bound FormIndex JSON", () => {

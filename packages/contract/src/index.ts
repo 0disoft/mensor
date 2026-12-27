@@ -103,3 +103,4 @@ export type {
   RepeatItemDecoder,
   TextDecoder,
 } from "./types.js";
+export * from "./next.js";

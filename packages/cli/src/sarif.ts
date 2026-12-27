@@ -1,5 +1,6 @@
 import type {
-  Diagnostic,
+  DiagnosticV3 as Diagnostic,
+  DiagnosticReportV3,
   DiagnosticReport,
   DiagnosticReportV2,
   RelatedLocation,
@@ -9,7 +10,7 @@ import type {
 const sarifSchema = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json";
 
 export function formatDiagnosticReportSarif(
-  report: DiagnosticReport | DiagnosticReportV2,
+  report: DiagnosticReport | DiagnosticReportV2 | DiagnosticReportV3,
 ): string {
   const codes = [...new Set(report.diagnostics.map((diagnostic) => diagnostic.code))]
     .sort(compareText);

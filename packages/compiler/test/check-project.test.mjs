@@ -5,13 +5,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { checkProject, compileProject } from "@0disoft/mensor-compiler";
+import { extractRouteFacts, checkProject, compileProject } from "@0disoft/mensor-compiler";
 import {
-  parseDiagnosticReport,
-  parseDiagnosticReportV2,
+  parseCheckOutputV3,
   serializeFormIndex,
-  parseRouteIndex,
-  serializeRouteIndex,
+  parseRouteIndexV2 as parseRouteIndex,
+  serializeRouteIndexV2 as serializeRouteIndex,
 } from "@0disoft/mensor-contract";
 import { contentDigest } from "../dist/src/route-index.js";
 import { extractStaticHtmlFormDocument } from "../dist/src/html-forms.js";
@@ -22,7 +21,7 @@ test("returns the canonical passing report for the valid fixture", async () => {
   const result = await checkFixture("valid/tiny-tasks");
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport("valid/tiny-tasks"));
+    assert.deepEqual(legacyFields(result.report), await expectedReport("valid/tiny-tasks"));
   }
 });
 
@@ -39,7 +38,7 @@ test("compiles a clean project into one canonical runtime manifest", async () =>
     assert.deepEqual(result.manifest.actions.map((action) => [action.method, action.path]), [
       ["POST", "/tasks"],
     ]);
-    assert.equal(result.manifest.actions[0]?.handlerId, "tasks.create");
+    assert.equal(result.manifest.actions[0]?.handlerId, JSON.stringify(["tasks","tasks.create"]));
     assert.match(result.manifest.pages[0]?.html ?? "", /<form id="create-task"/u);
     assert.equal(JSON.stringify(result.manifest).includes("server/create-task.ts"), false);
     assert.ok(result.inputFiles.includes("mensor.project.jsonc"));
@@ -70,20 +69,20 @@ test("returns the canonical passing report for the layered valid fixture", async
   const result = await checkFixture("valid/layered-tasks");
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport("valid/layered-tasks"));
+    assert.deepEqual(legacyFields(result.report), await expectedReport("valid/layered-tasks"));
   }
 });
 
-test("returns explicit revision-2 inspection without changing revision 1", async () => {
-  const v1 = await checkFixture("valid/tiny-tasks");
-  const v2 = await checkFixture("valid/tiny-tasks", { reportVersion: 2 });
+test("returns explicit revision-3 inspection matching default output", async () => {
+  const implicit = await checkFixture("valid/tiny-tasks");
+  const explicit = await checkFixture("valid/tiny-tasks", { reportVersion: 3 });
 
-  assert.equal(v1.ok, true);
-  assert.equal(v2.ok, true);
-  if (v1.ok && v2.ok) {
-    assert.equal(v1.report.schemaVersion, 1);
-    assert.equal(v2.report.schemaVersion, 2);
-    assert.deepEqual(v2.report.inspection, {
+  assert.equal(implicit.ok, true);
+  assert.equal(explicit.ok, true);
+  if (implicit.ok && explicit.ok) {
+    assert.equal(implicit.report.schemaVersion, 3);
+    assert.equal(explicit.report.schemaVersion, 3);
+    assert.deepEqual(explicit.report.inspection, {
       filePlacement: { state: "checked", basis: "file-roles" },
       forms: { state: "checked", basis: "static-html-form-index" },
       handlers: { state: "checked", basis: "static-module-facts" },
@@ -92,15 +91,15 @@ test("returns explicit revision-2 inspection without changing revision 1", async
       routes: { state: "not-configured", basis: "route-index" },
       runtimeSemantics: { state: "out-of-scope", basis: "none" },
     });
-    assert.equal(parseDiagnosticReportV2(JSON.stringify(v2.report)).ok, true);
-    assert.deepEqual(v2.report.diagnostics, v1.report.diagnostics);
-    assert.deepEqual(v2.report.summary, v1.report.summary);
+    assert.equal(parseCheckOutputV3(JSON.stringify(explicit.report)).ok, true);
+    assert.deepEqual(explicit.report.diagnostics, implicit.report.diagnostics);
+    assert.deepEqual(explicit.report.summary, implicit.report.summary);
   }
 });
 
 test("derives checked states from configured rules and validated route evidence", async () => {
-  const layered = await checkFixture("valid/layered-tasks", { reportVersion: 2 });
-  const routed = await checkFixture("valid/hono-static-tasks", { reportVersion: 2 });
+  const layered = await checkFixture("valid/layered-tasks", { reportVersion: 3 });
+  const routed = await checkFixture("valid/hono-static-tasks", { reportVersion: 3 });
 
   assert.equal(layered.ok, true);
   assert.equal(routed.ok, true);
@@ -116,7 +115,7 @@ test("derives checked states from configured rules and validated route evidence"
 
 test("keeps checked inspection independent from a failed diagnostic verdict", async () => {
   const result = await checkFixture("invalid/form-field-missing", {
-    reportVersion: 2,
+    reportVersion: 3,
   });
 
   assert.equal(result.ok, true);
@@ -133,7 +132,7 @@ test("rejects an unsupported library report revision", async () => {
   const result = await checkProject({
     root: path.join(fixtureRoot, "valid/tiny-tasks"),
     producerVersion: "0.0.0-fixture",
-    reportVersion: 3,
+    reportVersion: 4,
   });
 
   assert.equal(result.ok, false);
@@ -176,8 +175,8 @@ test("uses one source-bound external FormIndex for a non-HTML template", async (
     const featureFile = path.join(root, "src/features/tasks/feature.mensor.jsonc");
     const htmlFile = path.join(root, "src/features/tasks/views/index.html");
     const templateFile = path.join(root, "src/features/tasks/views/index.ts");
-    const source = await readFile(htmlFile, "utf8");
-    await rename(htmlFile, templateFile);
+    const source = (await readFile(htmlFile, "utf8")).replace('<form ', '<form action="/tasks" ');
+    await writeFile(templateFile, source, "utf8");
 
     const project = JSON.parse(await readFile(projectFile, "utf8"));
     project.formIndex = "mensor.form-index.json";
@@ -185,6 +184,7 @@ test("uses one source-bound external FormIndex for a non-HTML template", async (
 
     const feature = JSON.parse(await readFile(featureFile, "utf8"));
     feature.actions[0].form.template = "views/index.ts";
+    delete feature.actions[0].form.documentPath;
     await writeFile(featureFile, `${JSON.stringify(feature, null, 2)}\n`, "utf8");
 
     const document = extractStaticHtmlFormDocument(
@@ -201,7 +201,7 @@ test("uses one source-bound external FormIndex for a non-HTML template", async (
     const result = await checkProject({
       root,
       producerVersion: "0.0.0-fixture",
-      reportVersion: 2,
+      reportVersion: 3,
     });
     assert.equal(result.ok, true);
     if (result.ok) {
@@ -241,20 +241,8 @@ test("reports a missing contract route after RouteIndex regeneration", async () 
     const digest = contentDigest(source);
     const refreshed = {
       ...parsed.value,
-      routes: parsed.value.routes.map((route) => ({
-        ...route,
-        path: route.method === "POST" ? "/work-items" : route.path,
-        source: {
-          ...route.source,
-          contentDigest: digest,
-          range: route.method === "POST"
-            ? {
-                start: { line: 7, character: 0 },
-                end: { line: 7, character: 46 },
-              }
-            : route.source.range,
-        },
-      })),
+      files: parsed.value.files.map(f => ({ ...f, contentDigest: digest })),
+      routes: extractRouteFacts(parsed.value.files[0].file, source, digest, parsed.value.files[0]),
     };
     await writeFile(routeIndexFile, serializeRouteIndex(refreshed), "utf8");
 
@@ -272,13 +260,13 @@ test("reports a missing contract route after RouteIndex regeneration", async () 
         sameMethodPaths: ["/work-items"],
       });
       assert.equal(
-        parseDiagnosticReport(`${JSON.stringify(result.report)}\n`).ok,
+        parseCheckOutputV3(`${JSON.stringify(result.report)}\n`).ok,
         true,
       );
       const malformed = structuredClone(result.report);
       delete malformed.diagnostics[0].facts.sameMethodPaths;
       assert.equal(
-        parseDiagnosticReport(`${JSON.stringify(malformed)}\n`).ok,
+        parseCheckOutputV3(`${JSON.stringify(malformed)}\n`).ok,
         false,
       );
     }
@@ -353,7 +341,7 @@ test("reports a stable handler placement diagnostic without executing source", a
   const result = await checkFixture(fixture);
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
   await assertMissing(sentinel);
 });
@@ -364,7 +352,7 @@ test("reports the canonical missing form field diagnostic", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -527,7 +515,7 @@ test("reports the canonical unexpected form field diagnostic", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -537,7 +525,7 @@ test("reports the canonical form method mismatch diagnostic", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -547,7 +535,7 @@ test("reports the canonical form action mismatch diagnostic", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -655,7 +643,7 @@ test("reports the canonical control and codec mismatch diagnostic", async () => 
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -665,7 +653,7 @@ test("reports unsupported form controls instead of silently ignoring them", asyn
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -675,7 +663,7 @@ test("reports a declared handler export that is missing from source", async () =
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -706,7 +694,7 @@ test("reports a transitive browser-to-server import boundary", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -798,7 +786,7 @@ test("reports a direct route-to-database import boundary", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -808,7 +796,7 @@ test("reports non-literal dynamic imports reached by a boundary", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -818,7 +806,7 @@ test("reports a feature test outside its declared ownership slot", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -828,7 +816,7 @@ test("reports an i18n file outside every declared feature", async () => {
 
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, await expectedReport(fixture));
+    assert.deepEqual(legacyFields(result.report), await expectedReport(fixture));
   }
 });
 
@@ -1002,7 +990,7 @@ async function assertMissing(file) {
 
 function nestedFeatureFiles() {
   const project = {
-    version: 1,
+    version: 2, deployment: "manifest",
     sourceRoot: "src",
     featureContracts: [
       "src/features/feature.mensor.jsonc",
@@ -1076,4 +1064,12 @@ async function replaceFixtureFieldContract(root, options) {
     html.replace('<input name="title" type="text" required="required" />', options.control),
     "utf8",
   );
+}
+
+function legacyFields(report) {
+  assert.equal(report.schemaVersion, 3);
+  assert.ok(parseCheckOutputV3(JSON.stringify(report)).ok);
+  assert.match(report.analysisId, /^sha256:[0-9a-f]{64}$/u);
+  const { producer, status, diagnostics, summary } = report;
+  return { schemaVersion: 1, producer, status, diagnostics, summary };
 }

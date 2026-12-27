@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extractRouteFacts } from "@0disoft/mensor-compiler";
 import test from "node:test";
 
 import {
@@ -7,28 +8,18 @@ import {
 } from "../dist/src/route-index.js";
 
 test("reads, hashes, and splits each RouteIndex source only once", async () => {
-  const source = "first route\nsecond route\n";
+  const source = Array.from({ length: 1000 }, (_, i) =>
+    'app.' + (i % 2 ? "post" : "get") + '("/route-' + i + '", () => {});').join("\n");
   const digest = contentDigest(source);
   let sourceReads = 0;
+  const scope = { file: "src/routes.ts", receiver: "app", kind: "hono" };
   const routeIndex = {
-    schemaVersion: 1,
+    schemaVersion: 2, files: [{ ...scope, contentDigest: digest }],
     producer: { name: "test", version: "1.0.0" },
-    routes: Array.from({ length: 1_000 }, (_, index) => ({
-      method: index % 2 === 0 ? "GET" : "POST",
-      path: `/route-${index}`,
-      source: {
-        file: "src/routes.ts",
-        contentDigest: digest,
-        range: {
-          start: { line: index % 2, character: 0 },
-          end: { line: index % 2, character: 5 },
-        },
-      },
-    })),
+    routes: extractRouteFacts(scope.file, source, digest, scope),
   };
-
   const verified = await verifyRouteIndex({
-    routeIndex,
+    routeIndex, scopes: [scope],
     discovered: new Set(["src/routes.ts"]),
     sourceFacts: {
       async source(file) {

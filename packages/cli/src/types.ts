@@ -11,7 +11,7 @@ export interface RunCliOptions extends CliIo {
 }
 
 export interface CliFailureEnvelope {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 3;
   readonly producer: {
     readonly name: "mensor";
     readonly version: string;

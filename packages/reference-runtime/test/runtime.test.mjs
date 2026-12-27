@@ -8,11 +8,12 @@ import {
 
 function manifest() {
   return {
-    manifestVersion: 1,
+    manifestVersion: 2,
+    analysisId: "sha256:" + "a".repeat(64),
     producer: { name: "mensor", version: "0.4.0-test" },
     pages: [
       {
-        id: "tasks.form.create",
+        id: JSON.stringify(["page", "/tasks"]),
         method: "GET",
         path: "/tasks",
         html: "<!doctype html><form></form>\n",
@@ -20,10 +21,11 @@ function manifest() {
     ],
     actions: [
       {
-        id: "tasks.create",
+        key: ["tasks","create"],
+        id: '["tasks","create"]',
         method: "POST",
         path: "/tasks",
-        handlerId: "tasks.create",
+        handlerId: '["tasks","create"]',
         input: {
           schema: {
             kind: "object",
@@ -77,7 +79,7 @@ test("serves exact GET pages and reports route method boundaries", async () => {
   const runtime = createReferenceRuntime({
     manifest: manifest(),
     actionGuard: () => ({ allowed: true }),
-    handlers: { "tasks.create": () => ({ kind: "redirect", location: "/tasks" }) },
+    handlers: { '["tasks","create"]': () => ({ kind: "redirect", location: "/tasks" }) },
   });
 
   const page = await runtime.handle(new Request("https://example.test/tasks"));
@@ -101,7 +103,7 @@ test("decodes every codec and separates the guard from the handler", async () =>
       return { allowed: true, securityContext: { subject: "maintainer" } };
     },
     handlers: {
-      "tasks.create": (context) => {
+      '["tasks","create"]': (context) => {
         observed = context;
         return { kind: "redirect", location: "/tasks" };
       },
@@ -131,7 +133,7 @@ test("uses the checkbox missing value", async () => {
     manifest: manifest(),
     actionGuard: () => ({ allowed: true }),
     handlers: {
-      "tasks.create": (context) => {
+      '["tasks","create"]': (context) => {
         input = context.input;
         return { kind: "html", body: "ok" };
       },
@@ -150,7 +152,7 @@ test("fails closed on media type, unknown fields, duplicates, and schema violati
     manifest: manifest(),
     actionGuard: () => ({ allowed: true }),
     handlers: {
-      "tasks.create": () => {
+      '["tasks","create"]': () => {
         calls += 1;
         return { kind: "html", body: "ok" };
       },
@@ -177,7 +179,7 @@ test("enforces body and field limits before handler execution", async () => {
   const runtime = createReferenceRuntime({
     manifest: manifest(),
     actionGuard: () => ({ allowed: true }),
-    handlers: { "tasks.create": () => ({ kind: "html", body: "ok" }) },
+    handlers: { '["tasks","create"]': () => ({ kind: "html", body: "ok" }) },
     limits: { maxBodyBytes: 16, maxFields: 2, maxFieldBytes: 8 },
   });
   assert.equal((await runtime.handle(request("title=abcdefghijklmnop"))).status, 413);
@@ -193,7 +195,7 @@ test("reports oversized bodies without waiting for source cancellation", async (
     manifest: manifest(),
     actionGuard: () => { guardCalls += 1; return { allowed: true }; },
     handlers: {
-      "tasks.create": () => { handlerCalls += 1; return { kind: "html", body: "ok" }; },
+      '["tasks","create"]': () => { handlerCalls += 1; return { kind: "html", body: "ok" }; },
     },
     limits: { maxBodyBytes: 16 },
   });
@@ -239,7 +241,7 @@ test("retains oversized-body rejection when source cancellation fails", async ()
     manifest: manifest(),
     actionGuard: () => { guardCalls += 1; return { allowed: true }; },
     handlers: {
-      "tasks.create": () => { handlerCalls += 1; return { kind: "html", body: "ok" }; },
+      '["tasks","create"]': () => { handlerCalls += 1; return { kind: "html", body: "ok" }; },
     },
     limits: { maxBodyBytes: 16 },
   });
@@ -271,7 +273,7 @@ test("requires an exact registry and an action guard", () => {
       manifest: manifest(),
       actionGuard: () => ({ allowed: true }),
       handlers: {
-        "tasks.create": () => ({ kind: "html", body: "ok" }),
+        '["tasks","create"]': () => ({ kind: "html", body: "ok" }),
         extra: () => ({ kind: "html", body: "extra" }),
       },
     }),
@@ -293,7 +295,7 @@ test("rejects redirects that URL parsing could turn into another origin", async 
     const runtime = createReferenceRuntime({
       manifest: manifest(),
       actionGuard: () => ({ allowed: true }),
-      handlers: { "tasks.create": () => ({ kind: "redirect", location }) },
+      handlers: { '["tasks","create"]': () => ({ kind: "redirect", location }) },
     });
     const response = await runtime.handle(request(
       "title=Ship&count=2&ratio=0.5&priority=low&tag=x&_csrf=token",
@@ -308,7 +310,7 @@ test("keeps local redirect paths, queries, and fragments intact", async () => {
     const runtime = createReferenceRuntime({
       manifest: manifest(),
       actionGuard: () => ({ allowed: true }),
-      handlers: { "tasks.create": () => ({ kind: "redirect", location }) },
+      handlers: { '["tasks","create"]': () => ({ kind: "redirect", location }) },
     });
     const response = await runtime.handle(request(
       "title=Ship&count=2&ratio=0.5&priority=low&tag=x&_csrf=token",
@@ -323,7 +325,7 @@ test("keeps guard, handler, redirect, and header failures generic", async () => 
   const denied = createReferenceRuntime({
     manifest: manifest(),
     actionGuard: () => ({ allowed: false, status: 403 }),
-    handlers: { "tasks.create": () => ({ kind: "html", body: "not called" }) },
+    handlers: { '["tasks","create"]': () => ({ kind: "html", body: "not called" }) },
   });
   assert.equal((await denied.handle(request(
     "title=Ship&count=2&ratio=0.5&priority=low&tag=x&_csrf=token",
@@ -337,7 +339,7 @@ test("keeps guard, handler, redirect, and header failures generic", async () => 
     const runtime = createReferenceRuntime({
       manifest: manifest(),
       actionGuard: () => ({ allowed: true }),
-      handlers: { "tasks.create": handler },
+      handlers: { '["tasks","create"]': handler },
     });
     const response = await runtime.handle(request(
       "title=Ship&count=2&ratio=0.5&priority=low&tag=x&_csrf=token",

@@ -70,7 +70,7 @@ export function parseDiagnosticReportV2(
   return { ok: true, value: result.value };
 }
 
-function parseAndValidate<T>(
+export function parseAndValidate<T>(
   text: string,
   validate: ValidateFunction<T>,
 ): ContractResult<T> {
@@ -245,8 +245,8 @@ function escapeJsonPointer(value: string): string {
   return value.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
-function reportSemanticIssues(
-  report: DiagnosticReport | DiagnosticReportV2,
+export function reportSemanticIssues(
+  report: DiagnosticReport | DiagnosticReportV2 | import("./next.js").DiagnosticReportV3,
 ): readonly ContractIssue[] {
   const issues: ContractIssue[] = [];
   const severities = report.diagnostics.map((item): string => item.severity);

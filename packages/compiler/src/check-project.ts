@@ -2,23 +2,25 @@ import * as path from "node:path";
 import { performance } from "node:perf_hooks";
 
 import {
+  actionRegistryKey,
+  type ActionEvidence,
+  type ContentDigest,
   parseFeatureContract,
   parseFormIndex,
+  parseProjectContractV2,
   parseProjectContract,
-  parseRouteIndex,
-  parseRuntimeManifest,
-  serializeRuntimeManifest,
+  parseRouteIndexV2,
+  parseRuntimeManifestV2,
+  serializeRuntimeManifestV2,
   type ContractIssue,
-  type Diagnostic,
-  type DiagnosticReport,
-  type DiagnosticReportV2,
+  type DiagnosticV3 as Diagnostic,
+  type DiagnosticReportV3,
   type FeatureContract,
   type FormIndex,
   type FileRoleContract,
   type InspectionReport,
-  type ProjectContract,
-  type RuntimeAction,
-  type RuntimeManifest,
+  type ProjectContractV2,
+  type RuntimeManifestV2,
   type RuntimePage,
 } from "@0disoft/mensor-contract";
 
@@ -32,8 +34,9 @@ import {
   type CompilerPerformanceMetrics,
   type CompilerPhase,
 } from "./compiler-timing.js";
+import { collectEvidence } from "./action-evidence.js";
 import { checkFeatureForms } from "./form-rule.js";
-import { FormIndexFailure, verifyExternalFormIndex } from "./form-index.js";
+import { FormIndexFailure, createContentDigest, verifyExternalFormIndex } from "./form-index.js";
 import { checkFeatureHandlers } from "./handler-rule.js";
 import { createStaticHtmlFormIndexProvider } from "./html-forms.js";
 import { handlerFileRange } from "./locations.js";
@@ -52,8 +55,6 @@ import type {
   CheckProjectFailure,
   CheckProjectOptions,
   CheckProjectResult,
-  CheckProjectV2Options,
-  CheckProjectV2Result,
   CompileProjectOptions,
   CompileProjectResult,
   CompilerFailure,
@@ -64,14 +65,12 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "0.0.0";
+const defaultProducerVersion = "1.0.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
-  readonly report: DiagnosticReport | DiagnosticReportV2;
-  readonly features: readonly ParsedFeature[];
-  readonly producerVersion: string;
-  readonly readSource: (file: string) => Promise<string>;
+  readonly report: DiagnosticReportV3;
+  readonly manifest?: RuntimeManifestV2;
   readonly inputFiles: () => readonly string[];
 }
 
@@ -82,23 +81,8 @@ interface ParsedFeature {
 }
 
 type ProjectAnalysisResult = ProjectAnalysisSuccess | CheckProjectFailure;
-type CheckProjectAnyResult =
-  | { readonly ok: true; readonly report: DiagnosticReport | DiagnosticReportV2 }
-  | CheckProjectFailure;
-
-export async function checkProject(
-  options: CheckProjectV2Options,
-): Promise<CheckProjectV2Result>;
-export async function checkProject(
-  options: CheckProjectOptions,
-): Promise<CheckProjectResult>;
-export async function checkProject(
-  options: CheckProjectOptions | CheckProjectV2Options,
-): Promise<CheckProjectResult | CheckProjectV2Result> {
-  const result = publicCheckResult(await checkProjectInternal(options));
-  return options.reportVersion === 2
-    ? result as CheckProjectV2Result
-    : result as CheckProjectResult;
+export async function checkProject(options: CheckProjectOptions): Promise<CheckProjectResult> {
+  return publicCheckResult(await checkProjectInternal(options));
 }
 
 export interface MeasuredCheckProjectResult {
@@ -106,87 +90,41 @@ export interface MeasuredCheckProjectResult {
   readonly metrics: CompilerPerformanceMetrics;
 }
 
-export interface MeasuredCheckProjectV2Result {
-  readonly result: CheckProjectV2Result;
-  readonly metrics: CompilerPerformanceMetrics;
-}
-
 export async function checkProjectWithMetrics(
-  options: CheckProjectV2Options,
-  readConcurrency?: number,
-): Promise<MeasuredCheckProjectV2Result>;
-export async function checkProjectWithMetrics(
-  options: CheckProjectOptions,
-  readConcurrency?: number,
-): Promise<MeasuredCheckProjectResult>;
-export async function checkProjectWithMetrics(
-  options: CheckProjectOptions | CheckProjectV2Options,
-  readConcurrency = 8,
-): Promise<MeasuredCheckProjectResult | MeasuredCheckProjectV2Result> {
+  options: CheckProjectOptions, readConcurrency = 8,
+): Promise<MeasuredCheckProjectResult> {
   const timing = new CompilerTiming();
   const startedAt = performance.now();
   const result = publicCheckResult(await checkProjectInternal(options, timing, readConcurrency));
-  const metrics = timing.snapshot(performance.now() - startedAt);
-  return options.reportVersion === 2
-    ? { result: result as CheckProjectV2Result, metrics }
-    : { result: result as CheckProjectResult, metrics };
+  return { result, metrics: timing.snapshot(performance.now() - startedAt) };
 }
 
-export async function compileProject(
-  options: CompileProjectOptions,
-): Promise<CompileProjectResult> {
+export async function compileProject(options: CompileProjectOptions): Promise<CompileProjectResult> {
   const analysis = await checkProjectInternal(options);
-  if (!analysis.ok) {
-    return { ok: false, kind: "failure", failure: analysis.failure };
-  }
-  const report = analysis.report as DiagnosticReport;
-  if (report.diagnostics.length > 0) {
-    return { ok: false, kind: "diagnostics", report };
-  }
-  try {
-    const manifest = await createRuntimeManifest(
-      analysis.features,
-      analysis.readSource,
-      analysis.producerVersion,
-    );
-    return { ok: true, report, manifest, inputFiles: analysis.inputFiles() };
-  } catch (error) {
-    if (error instanceof InputFailure) {
-      return {
-        ok: false,
-        kind: "failure",
-        failure: {
-          kind: error.kind,
-          code: error.code,
-          message: error.message,
-          ...(error.file === undefined ? {} : { file: error.file }),
-        },
-      };
-    }
-    return {
-      ok: false,
-      kind: "failure",
-      failure: {
-        kind: "internal",
-        code: "compiler.manifest_failure",
-        message: "The compiler could not emit a runtime manifest.",
-      },
-    };
-  }
+  if (!analysis.ok) return { ok: false, kind: "failure", failure: analysis.failure };
+  const { report, manifest } = analysis;
+  if (report.status !== "passed") return { ok: false, kind: "diagnostics", report };
+  if (!manifest) return {
+    ok: false, kind: "failure", failure: {
+      kind: "configuration", code: "runtime_manifest.external",
+      message: "External deployments are check-only. No runtime manifest can be emitted.",
+    },
+  };
+  return { ok: true, report, manifest, inputFiles: analysis.inputFiles() };
 }
 
 async function checkProjectInternal(
-  options: CheckProjectOptions | CheckProjectV2Options,
+  options: CheckProjectOptions,
   timing?: CompilerTiming,
   readConcurrency = 8,
 ): Promise<ProjectAnalysisResult> {
   try {
-    const reportVersion = options.reportVersion ?? 1;
-    if (reportVersion !== 1 && reportVersion !== 2) {
+    const reportVersion = options.reportVersion ?? 3;
+    if (reportVersion !== 3) {
       return failure({
         kind: "configuration",
         code: "report.version_unsupported",
-        message: "reportVersion must be 1 or 2.",
+        message: "Use reportVersion 3. Earlier revisions are read-only.",
       });
     }
     const producerVersion = options.producerVersion ?? defaultProducerVersion;
@@ -235,8 +173,13 @@ async function checkProjectInternal(
       "configFile",
     );
     const projectText = await readProjectFile(root, configFile, maxFileBytes);
-    const projectResult = parseProjectContract(projectText);
+    const inputs = new Map([[configFile, createContentDigest(projectText)]]);
+    const projectResult = parseProjectContractV2(projectText);
     if (!projectResult.ok) {
+      if (parseProjectContract(projectText).ok) {
+        throw new InputFailure("configuration", "project.migration_required",
+          "Project v1 requires migration. Run mensor migrate . --json and review deployment.", configFile);
+      }
       return contractFailure(configFile, projectResult.issues);
     }
 
@@ -257,6 +200,7 @@ async function checkProjectInternal(
     const discoveredFiles = snapshot.files;
     const discovered = new Set(discoveredFiles);
     const diagnostics: Diagnostic[] = [];
+    const actions: ActionEvidence[] = [];
     const featureOwners: FeatureOwnerFact[] = [];
     const sourceTextCache = new Map<string, Promise<string>>();
     const explicitInputs = new Set([configFile]);
@@ -292,12 +236,14 @@ async function checkProjectInternal(
         routeIndexPath,
         maxFileBytes,
       );
-      const routeIndexResult = parseRouteIndex(routeIndexText);
+      inputs.set(routeIndexPath, createContentDigest(routeIndexText));
+      const routeIndexResult = parseRouteIndexV2(routeIndexText);
       if (!routeIndexResult.ok) {
         return contractFailure(routeIndexPath, routeIndexResult.issues);
       }
       routeIndex = await verifyRouteIndex({
         routeIndex: routeIndexResult.value,
+        scopes: project.routeSources,
         discovered,
         sourceFacts,
       });
@@ -351,6 +297,7 @@ async function checkProjectInternal(
       );
       explicitInputs.add(formIndexPath);
       const formIndexText = await readProjectFile(root, formIndexPath, maxFileBytes);
+      inputs.set(formIndexPath, createContentDigest(formIndexText));
       const formIndexResult = parseFormIndex(formIndexText);
       if (!formIndexResult.ok) {
         return contractFailure(formIndexPath, formIndexResult.issues);
@@ -381,6 +328,7 @@ async function checkProjectInternal(
     }
 
     for (const parsedFeature of parsedFeatures) {
+      const start = diagnostics.length;
       diagnostics.push(
         ...measureSync(
           timing,
@@ -436,6 +384,9 @@ async function checkProjectInternal(
           }),
         ),
       );
+      const local = diagnostics.splice(start);
+      actions.push(...await collectEvidence(parsedFeature.feature, parsedFeature.path, formIndex, routeIndex, discovered, sourceFacts, local));
+      diagnostics.push(...local);
     }
 
     diagnostics.push(
@@ -468,17 +419,24 @@ async function checkProjectInternal(
     );
 
     diagnostics.sort(compareDiagnostics);
+    actions.sort((a,b) => compareText(actionRegistryKey(a.key), actionRegistryKey(b.key)));
+    for (const [file, text] of sourceTextCache) inputs.set(file, createContentDigest(await text));
+    const analysisId = createContentDigest(JSON.stringify({
+      compilerVersion: defaultProducerVersion, producerVersion, files: [...discovered].sort(compareText),
+      inputs: [...inputs].sort(([a],[b]) => compareText(a,b)), actions, diagnostics,
+    }));
+    const report: DiagnosticReportV3 = {
+      schemaVersion: 3, producer: { name: "mensor", version: producerVersion },
+      analysisId, deployment: project.deployment, actions,
+      status: actions.some(a => a.state === "unverified") ? "unverified" : diagnostics.length ? "failed" : "passed",
+      inspection: createInspection(project), diagnostics,
+      summary: { errorCount: diagnostics.length, warningCount: 0 },
+    };
+    const manifest = project.deployment === "manifest" && report.status === "passed"
+      ? await createRuntimeManifestV2(parsedFeatures, readSource, producerVersion, analysisId, project.emitPages !== false, formIndex)
+      : undefined;
     return {
-      ok: true,
-      report: createReport(
-        producerVersion,
-        diagnostics,
-        reportVersion,
-        project,
-      ),
-      features: parsedFeatures,
-      producerVersion,
-      readSource,
+      ok: true, report, ...(manifest ? { manifest } : {}),
       inputFiles: () => [...new Set([...explicitInputs, ...sourceTextCache.keys()])].sort(compareText),
     };
   } catch (error) {
@@ -505,36 +463,31 @@ async function checkProjectInternal(
   }
 }
 
-function publicCheckResult(result: ProjectAnalysisResult): CheckProjectAnyResult {
+function publicCheckResult(result: ProjectAnalysisResult): CheckProjectResult {
   return result.ok
     ? { ok: true, report: result.report }
     : result;
 }
 
-async function createRuntimeManifest(
+async function createRuntimeManifestV2(
   features: readonly ParsedFeature[],
   readSource: (file: string) => Promise<string>,
   producerVersion: string,
-): Promise<RuntimeManifest> {
+  analysisId: ContentDigest,
+  emitPages: boolean,
+  formIndex: FormIndex,
+): Promise<RuntimeManifestV2> {
   const pagesByRoute = new Map<string, RuntimePage>();
-  const actionIds = new Set<string>();
   const actionRoutes = new Set<string>();
-  const actions: RuntimeAction[] = [];
+  const actions: RuntimeManifestV2["actions"][number][] = [];
 
   for (const parsed of features) {
     const featureRoot = path.posix.dirname(parsed.path);
     for (const action of [...parsed.feature.actions].sort((left, right) =>
       compareText(left.id, right.id)
     )) {
-      if (actionIds.has(action.id)) {
-        throw new InputFailure(
-          "configuration",
-          "runtime_manifest.duplicate_handler_id",
-          `Runtime handler id ${JSON.stringify(action.id)} is declared more than once.`,
-          parsed.path,
-        );
-      }
-      actionIds.add(action.id);
+      const key = [parsed.feature.feature.id, action.id] as const;
+      const id = actionRegistryKey(key);
       const routeKey = `${action.route.method}\u0000${action.route.path}`;
       if (actionRoutes.has(routeKey)) {
         throw new InputFailure(
@@ -546,18 +499,22 @@ async function createRuntimeManifest(
       }
       actionRoutes.add(routeKey);
       actions.push({
-        id: action.id,
+        id, key,
         method: "POST",
         path: action.route.path,
-        handlerId: action.id,
+        handlerId: id,
         input: action.input,
       });
 
-      if (action.form.documentPath !== undefined) {
+      if (emitPages && action.form.documentPath !== undefined) {
         const template = joinProjectPath(featureRoot, action.form.template);
+        if (!template.endsWith(".html") || formIndex.documents.find(d => d.path === template)?.sourceKind !== "mensor/static-html") {
+          throw new InputFailure("configuration", "runtime_manifest.non_static_page",
+            "A runtime page must use a static HTML template.", template);
+        }
         const html = await readSource(template);
         const page: RuntimePage = {
-          id: `${parsed.feature.feature.id}.form.${action.form.id}`,
+          id: JSON.stringify(["page", action.form.documentPath]),
           method: "GET",
           path: action.form.documentPath,
           html,
@@ -578,16 +535,16 @@ async function createRuntimeManifest(
     }
   }
 
-  const candidate: RuntimeManifest = {
-    manifestVersion: 1,
+  const candidate: RuntimeManifestV2 = {
+    manifestVersion: 2, analysisId,
     producer: { name: "mensor", version: producerVersion },
     pages: [...pagesByRoute.values()],
     actions,
   };
-  const serialized = serializeRuntimeManifest(candidate);
-  const parsed = parseRuntimeManifest(serialized);
+  const serialized = serializeRuntimeManifestV2(candidate);
+  const parsed = parseRuntimeManifestV2(serialized);
   if (!parsed.ok) {
-    throw new Error("Serialized RuntimeManifest did not parse.");
+    throw new Error("Serialized RuntimeManifestV2 did not parse.");
   }
   return parsed.value;
 }
@@ -796,37 +753,7 @@ function classifyRole(
   )?.role;
 }
 
-function createReport(
-  producerVersion: string,
-  diagnostics: readonly Diagnostic[],
-  reportVersion: 1 | 2,
-  project: ProjectContract,
-): DiagnosticReport | DiagnosticReportV2 {
-  const status = diagnostics.length === 0 ? "passed" : "failed";
-  const summary = {
-    errorCount: diagnostics.length,
-    warningCount: 0,
-  };
-  if (reportVersion === 2) {
-    return {
-      schemaVersion: 2,
-      producer: { name: "mensor", version: producerVersion },
-      status,
-      inspection: createInspection(project),
-      diagnostics,
-      summary,
-    };
-  }
-  return {
-    schemaVersion: 1,
-    producer: { name: "mensor", version: producerVersion },
-    status,
-    diagnostics,
-    summary,
-  };
-}
-
-function createInspection(project: ProjectContract): InspectionReport {
+function createInspection(project: ProjectContractV2): InspectionReport {
   return {
     filePlacement: {
       state: "checked",

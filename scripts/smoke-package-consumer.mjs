@@ -190,7 +190,7 @@ if (compiled.ok) {
     manifest: compiled.manifest,
     actionGuard: () => ({ allowed: true }),
     handlers: {
-      "tasks.create": ({ input }) => ({ kind: "html", body: String(input.title) })
+      [compiled.manifest.actions[0].handlerId]: ({ input }) => ({ kind: "html", body: String(input.title) })
     }
   });
   const page = await runtime.handle(new Request("https://example.test/tasks"));
@@ -210,7 +210,7 @@ if (compiled.ok) {
       manifest: compiled.manifest,
       actionGuard: () => { dispatchCalls += 1; return { allowed: true }; },
       handlers: {
-        "tasks.create": () => { dispatchCalls += 1; return { kind: "html", body: "ok" }; }
+        [compiled.manifest.actions[0].handlerId]: () => { dispatchCalls += 1; return { kind: "html", body: "ok" }; }
       },
       limits: { maxBodyBytes: 16 }
     });
@@ -298,7 +298,7 @@ if (compiled.ok) {
       "pnpm exec mensor compile . --out .mensor/manifest.json",
       "pnpm exec mensor index-hono-routes . --source src/routes.ts --receiver app",
       "pnpm exec mensor index-ts-forms . --source src/views.ts --tag html",
-      "--report-version 2",
+      "--report-version 3",
     ],
     "reference-runtime": [
       "# @0disoft/mensor-reference-runtime",
@@ -343,15 +343,15 @@ if (compiled.ok) {
   assert.equal(valid.code, 0, valid.stderr);
   assert.equal(JSON.parse(valid.stdout).status, "passed");
 
-  const validV2 = await runMensor(consumerRoot, "valid", [
+  const validV3 = await runMensor(consumerRoot, "valid", [
     "--report-version",
-    "2",
+    "3",
   ]);
-  assert.equal(validV2.code, 0, validV2.stderr);
-  const validV2Report = JSON.parse(validV2.stdout);
-  assert.equal(validV2Report.schemaVersion, 2);
-  assert.equal(validV2Report.status, "passed");
-  assert.equal(validV2Report.inspection.routes.state, "not-configured");
+  assert.equal(validV3.code, 0, validV3.stderr);
+  const validV3Report = JSON.parse(validV3.stdout);
+  assert.equal(validV3Report.schemaVersion, 3);
+  assert.equal(validV3Report.status, "passed");
+  assert.equal(validV3Report.inspection.routes.state, "not-configured");
 
   const compiledByCli = await runMensorCompile(consumerRoot, "valid");
   assert.equal(compiledByCli.code, 0, compiledByCli.stderr);
@@ -360,7 +360,7 @@ if (compiled.ok) {
     "utf8",
   );
   assert.equal(compiledManifestText, compiledByCli.stdout);
-  assert.equal(JSON.parse(compiledManifestText).manifestVersion, 1);
+  assert.equal(JSON.parse(compiledManifestText).manifestVersion, 2);
 
   const honoIndex = await runMensorHonoIndex(consumerRoot);
   assert.equal(honoIndex.code, 0, honoIndex.stderr);
@@ -376,7 +376,7 @@ if (compiled.ok) {
   assert.equal(JSON.parse(formIndex.stdout).producer.name, "mensor-typescript-template-form-indexer");
   const typedProject = await runMensor(consumerRoot, "valid-ts", [
     "--report-version",
-    "2",
+    "3",
   ]);
   assert.equal(typedProject.code, 0, typedProject.stderr);
   assert.equal(JSON.parse(typedProject.stdout).inspection.forms.basis, "form-index");
@@ -404,7 +404,7 @@ if (compiled.ok) {
   assert.equal(jsxIndex.code, 0, jsxIndex.stdout || jsxIndex.stderr);
   assert.equal(JSON.parse(jsxIndex.stdout).producer.name, "mensor/hono-jsx");
   assert.equal(await readFile(path.join(consumerRoot, "valid-jsx/mensor.form-index.json"), "utf8"), jsxIndex.stdout);
-  const jsxChecked = await runMensor(consumerRoot, "valid-jsx", ["--report-version", "2"]);
+  const jsxChecked = await runMensor(consumerRoot, "valid-jsx", ["--report-version", "3"]);
   assert.equal(jsxChecked.code, 0, jsxChecked.stdout || jsxChecked.stderr);
   assert.equal(JSON.parse(jsxChecked.stdout).inspection.forms.basis, "form-index");
   const jsxConfig = path.join(consumerRoot, "valid-jsx/tsconfig.json");
@@ -420,7 +420,7 @@ if (compiled.ok) {
   assert.ok(JSON.parse(driftedJsx.stdout).diagnostics.some((item) => item.code === "form.field_missing"));
   const guardedIndex = await runMensorJsxIndex(consumerRoot, "guarded-rsvp", "app/routes/rsvp.tsx");
   assert.equal(guardedIndex.code, 0, guardedIndex.stdout);
-  const guardedCheck = await runMensor(consumerRoot, "guarded-rsvp", ["--report-version", "2"]);
+  const guardedCheck = await runMensor(consumerRoot, "guarded-rsvp", ["--report-version", "3"]);
   assert.equal(guardedCheck.code, 0, guardedCheck.stdout);
   assert.deepEqual(JSON.parse(guardedCheck.stdout).inspection.forms, { state: "checked", basis: "form-index" });
   const guardedSource = path.join(guardedRoot, "app/routes/rsvp.tsx");
@@ -456,14 +456,14 @@ if (compiled.ok) {
     ["form.field_missing"],
   );
 
-  const invalidV2 = await runMensor(consumerRoot, "invalid", [
-    "--report-version=2",
+  const invalidV3 = await runMensor(consumerRoot, "invalid", [
+    "--report-version=3",
   ]);
-  assert.equal(invalidV2.code, 1, invalidV2.stderr);
-  const invalidV2Report = JSON.parse(invalidV2.stdout);
-  assert.equal(invalidV2Report.schemaVersion, 2);
-  assert.equal(invalidV2Report.status, "failed");
-  assert.equal(invalidV2Report.inspection.forms.state, "checked");
+  assert.equal(invalidV3.code, 1, invalidV3.stderr);
+  const invalidV3Report = JSON.parse(invalidV3.stdout);
+  assert.equal(invalidV3Report.schemaVersion, 3);
+  assert.equal(invalidV3Report.status, "failed");
+  assert.equal(invalidV3Report.inspection.forms.state, "checked");
 } finally {
   await rm(temporaryRoot, { recursive: true, force: true });
 }
@@ -534,7 +534,7 @@ async function assertInstalledEnumHints(cwd) {
   const metadata = JSON.parse(await readFile(
     path.join(cwd, "node_modules/@0disoft/mensor-cli/package.json"), "utf8"));
   let originalFailure;
-  for (const schemaVersion of [1, 2]) {
+  for (const schemaVersion of [3]) {
     const result = await runMensor(cwd, "invalid-enum", ["--report-version", String(schemaVersion)]);
     assert.equal(result.code, 2, result.stdout || result.stderr);
     assert.equal(result.stderr, "");
@@ -551,7 +551,7 @@ async function assertInstalledEnumHints(cwd) {
     assert.equal(result.stdout, `${JSON.stringify(envelope, null, 2)}\n`);
     assert.equal(result.stdout.includes("hint:"), false);
   }
-  process.stdout.write(`Installed CLI ${metadata.version}: enum human hint and JSON v1/v2 passed.\n`);
+  process.stdout.write(`Installed CLI ${metadata.version}: enum human hint and JSON v3 passed.\n`);
 }
 
 async function assertInstalledMissingConfigHints(cwd) {
@@ -563,7 +563,7 @@ async function assertInstalledMissingConfigHints(cwd) {
   for (const config of [undefined, "custom.jsonc", "settings/custom.jsonc"]) {
     const flags = config === undefined ? [] : ["--config", config];
     let originalFailure;
-    for (const schemaVersion of [1, 2]) {
+    for (const schemaVersion of [3]) {
       const result = await runMensor(cwd, fixture, [...flags, "--report-version", String(schemaVersion)]);
       assert.equal(result.code, 3, result.stdout || result.stderr);
       assert.equal(result.stderr, "");
@@ -592,7 +592,7 @@ async function assertInstalledMissingConfigHints(cwd) {
       assert.deepEqual(await readdir(root), []);
     }
   }
-  process.stdout.write(`Installed CLI ${metadata.version}: missing config hints, JSON v1/v2 and no writes passed.\n`);
+  process.stdout.write(`Installed CLI ${metadata.version}: missing config hints, JSON v3 and no writes passed.\n`);
 }
 
 async function runMensor(cwd, fixture, extraArgs = []) {
@@ -688,7 +688,7 @@ async function prepareTypeScriptFormFixture(root) {
   const featurePath = path.join(root, "src", "features", "tasks", "feature.mensor.jsonc");
   const htmlPath = path.join(root, "src", "features", "tasks", "views", "index.html");
   const sourcePath = path.join(root, "src", "features", "tasks", "views", "index.ts");
-  const html = await readFile(htmlPath, "utf8");
+  const html = (await readFile(htmlPath, "utf8")).replace('<form ', '<form action="/tasks" ');
   await rename(htmlPath, sourcePath);
   await writeFile(sourcePath, `export const view = html\`${html}\`;\n`, "utf8");
   const project = JSON.parse(await readFile(projectPath, "utf8"));
@@ -696,6 +696,7 @@ async function prepareTypeScriptFormFixture(root) {
   await writeFile(projectPath, `${JSON.stringify(project, null, 2)}\n`, "utf8");
   const feature = JSON.parse(await readFile(featurePath, "utf8"));
   feature.actions[0].form.template = "views/index.ts";
+  delete feature.actions[0].form.documentPath;
   await writeFile(featurePath, `${JSON.stringify(feature, null, 2)}\n`, "utf8");
 }
 

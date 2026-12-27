@@ -14,17 +14,17 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `0.10.2` is the current public preview. It adds human guidance for
-missing project contracts while preserving JSON failures and exit codes.
-All four packages are published to npm through the OIDC release workflow
-and passed isolated registry installation checks.
+Version `1.0.0` is the current release candidate. The last published preview
+documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
+A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-Install the CLI in your application's existing package directory:
+After 1.0.0 is published, use the following command. For local evaluation use
+the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@0.10.2
+pnpm add --save-dev @0disoft/mensor-cli@1.0.0
 ```
 
 Before the first check, create `mensor.project.jsonc` at the application root
@@ -45,10 +45,10 @@ From the directory containing `mensor.project.jsonc`, run:
 
 ```text
 pnpm exec mensor check . --json
-pnpm exec mensor check . --json --report-version 2
+pnpm exec mensor check . --json --report-version 3
 ```
 
-Exit `0` means the configured checks passed; revision 2 also reports which
+Exit `0` means the configured checks passed; revision 3 also reports which
 checks ran in `inspection`. Exit `1` reports source/contract mismatches in
 `diagnostics`. Exit `2` reports configuration problems in `failure`; correct
 those before interpreting a check as a pass. For a concrete correction, see
@@ -68,7 +68,7 @@ pnpm exec mensor index-hono-routes . --source src/routes.ts --receiver app
 pnpm exec mensor index-ts-forms . --source src/views.ts --tag html
 ```
 
-See the [`0.10.2` release note](docs/releasing/0.10.2.md), the
+See the [1.0 migration](docs/releasing/1.0.0.md), [`0.10.2` release note](docs/releasing/0.10.2.md), the
 [`0.10.1` release note](docs/releasing/0.10.1.md), the
 [release runbook](docs/releasing/runbook.md), the [`0.10.0` migration
 note](docs/releasing/0.10.0.md), and the prior
@@ -104,13 +104,12 @@ pnpm 12:
 pnpm install --frozen-lockfile
 pnpm build
 pnpm mensor check fixtures/valid/tiny-tasks --json
-pnpm mensor check fixtures/valid/tiny-tasks --json --report-version 2
+pnpm mensor check fixtures/valid/tiny-tasks --json --report-version 3
 pnpm mensor compile fixtures/valid/tiny-tasks --out .mensor/manifest.json
 pnpm mensor index-hono-routes fixtures/valid/hono-static-tasks --source src/features/tasks/routes/tasks.mjs --receiver app
 ```
 
-Both check commands exit `0`. The first preserves DiagnosticReport v1; the
-second adds compiler-derived inspection states through Check Output v2. To
+Both checks emit Check Output v3 with inspection and action evidence. To
 inspect a deterministic contract failure, run:
 
 ```text
@@ -132,7 +131,7 @@ The current proof:
 3. detects form, route, handler, import-boundary, placement, and ownership
    violations;
 4. emits byte-stable diagnostics through `mensor check --json`;
-5. atomically writes RuntimeManifest v1 only after a clean compile; and
+5. atomically writes RuntimeManifest v2 only after a clean compile; and
 6. rejects checker-clean repairs that weaken a protected contract or delete
    feature semantics.
 
@@ -150,16 +149,16 @@ producer is run by the compiler. The CLI can explicitly index caller-selected
 TypeScript or JavaScript files containing no-substitution templates tagged by
 caller-selected identifiers. Interpolation marks a document incomplete, and
 the producer never imports or executes the source.
-An optional canonical RouteIndex lets an explicit producer supply static route
+For external deployments, a required canonical RouteIndex v2 lets an explicit producer supply static route
 facts without granting the compiler code-execution authority. The CLI includes
-one narrow Hono producer for explicitly listed source files and receiver names.
+bounded Node and Hono producers for explicitly listed source files and receivers.
 It accepts only static direct or chained `get` and `post` calls; dynamic paths,
 mounted routers, `on`, `all`, and optional chaining fail closed.
-When `routeIndex` is omitted, Mensor does not inspect application route
+In manifest mode, Mensor does not inspect application route
 declarations and does not run the `route.missing` rule. A passing check means
 only that every configured static contract check passed; it never proves
 runtime application semantics.
-RuntimeManifest v1 and a bounded Request/Response reference consumer are
+RuntimeManifest v2 and a bounded Request/Response reference consumer are
 implemented. General dynamic-template adapters, production framework integration,
 autofix, arbitrary plugins, cloud processing, and telemetry remain deferred.
 

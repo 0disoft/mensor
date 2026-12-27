@@ -52,7 +52,7 @@ test("missing default and explicit project contracts get human guidance without 
       assert.match(human.stderr, /select the correct root or --config path/u);
       assert.match(human.stderr, /Installing Mensor does not create contract files/u);
     }
-    for (const schemaVersion of [1, 2]) {
+    for (const schemaVersion of [3]) {
       const json = await invoke(root, ["check", ...flags, "--json", "--report-version", String(schemaVersion)]);
       assert.equal(json.code, 3);
       assert.equal(json.stderr, "");
@@ -100,7 +100,7 @@ test("enum guidance leaves JSON revisions and compiler failures unchanged", asyn
   const before = structuredClone(failure);
   assert.deepEqual(humanFailureHints(failure), [hint]);
   assert.deepEqual(failure, before);
-  for (const schemaVersion of [1, 2]) {
+  for (const schemaVersion of [3]) {
     const result = await invoke(root, ["check", "--json", "--report-version", String(schemaVersion)]);
     assert.equal(result.code, 2);
     assert.equal(result.stderr, "");

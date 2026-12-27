@@ -4,6 +4,10 @@ import {
   type ValidateFunction,
 } from "ajv/dist/2020.js";
 
+import ProjectContractV2Schema from "../spec/project-contract-v2.schema.json" with { type: "json" };
+import RouteIndexV2Schema from "../spec/route-index-v2.schema.json" with { type: "json" };
+import RuntimeManifestV2Schema from "../spec/runtime-manifest-v2.schema.json" with { type: "json" };
+import CheckOutputV3Schema from "../spec/check-output-v3.schema.json" with { type: "json" };
 import diagnosticReportSchema from "../spec/diagnostic-report-v1.schema.json" with { type: "json" };
 import checkOutputV2Schema from "../spec/check-output-v2.schema.json" with { type: "json" };
 import featureContractSchema from "../spec/feature-contract-v1.schema.json" with { type: "json" };
@@ -85,3 +89,11 @@ function schemaErrorMessage(error: ErrorObject): string {
   const location = error.instancePath === "" ? "/" : error.instancePath;
   return `${location} ${error.message ?? "does not satisfy the schema"}.`;
 }
+
+export const validateProjectContractV2 = ajv.compile<import("./next.js").ProjectContractV2>(ProjectContractV2Schema);
+
+export const validateRouteIndexV2 = ajv.compile<import("./next.js").RouteIndexV2>(RouteIndexV2Schema);
+
+export const validateRuntimeManifestV2 = ajv.compile<import("./next.js").RuntimeManifestV2>(RuntimeManifestV2Schema);
+
+export const validateCheckOutputV3 = ajv.compile<import("./next.js").CheckOutputV3>(CheckOutputV3Schema);

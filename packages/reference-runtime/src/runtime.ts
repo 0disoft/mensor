@@ -1,8 +1,7 @@
 import {
-  parseRuntimeManifest,
-  serializeRuntimeManifest,
-  type RuntimeAction,
-  type RuntimeManifest,
+  parseRuntimeManifestV2,
+  serializeRuntimeManifestV2,
+  type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 
 import { ReferenceRuntimeConfigurationError, RequestFailure } from "./errors.js";
@@ -80,7 +79,7 @@ export function createReferenceRuntime(
 async function handleAction(options: {
   readonly request: Request;
   readonly url: URL;
-  readonly action: RuntimeAction;
+  readonly action: RuntimeManifestV2["actions"][number];
   readonly options: ReferenceRuntimeOptions;
   readonly limits: ReferenceRuntimeLimits;
 }): Promise<Response> {
@@ -93,7 +92,7 @@ async function handleAction(options: {
       throw new ReferenceRuntimeConfigurationError("Action guard is unavailable.");
     }
     const guardResult = await guardResultFor(
-      guard({ actionId: options.action.id, request: requestMetadata, fields }),
+      guard({ actionKey: [...options.action.key], actionId: options.action.id, request: requestMetadata, fields }),
     );
     if (!guardResult.allowed) {
       return response(
@@ -108,7 +107,7 @@ async function handleAction(options: {
       throw new ReferenceRuntimeConfigurationError("Action handler is unavailable.");
     }
     const result = await handler({
-      actionId: options.action.id,
+      actionKey: [...options.action.key], actionId: options.action.id,
       path: options.action.path,
       input,
       request: requestMetadata,
@@ -163,16 +162,16 @@ function handlerResponse(result: HandlerResult): Response {
   return new Response(result.body, { status, headers });
 }
 
-function canonicalManifest(manifest: RuntimeManifest): RuntimeManifest {
+function canonicalManifest(manifest: RuntimeManifestV2): RuntimeManifestV2 {
   let serialized: string;
   try {
-    serialized = serializeRuntimeManifest(manifest);
+    serialized = serializeRuntimeManifestV2(manifest);
   } catch (error) {
     throw new ReferenceRuntimeConfigurationError(
       error instanceof Error ? error.message : "Runtime manifest is invalid.",
     );
   }
-  const parsed = parseRuntimeManifest(serialized);
+  const parsed = parseRuntimeManifestV2(serialized);
   if (!parsed.ok) {
     throw new ReferenceRuntimeConfigurationError("Runtime manifest is invalid.");
   }
@@ -180,7 +179,7 @@ function canonicalManifest(manifest: RuntimeManifest): RuntimeManifest {
 }
 
 function validateRegistry(
-  manifest: RuntimeManifest,
+  manifest: RuntimeManifestV2,
   handlers: ReferenceRuntimeOptions["handlers"],
 ): void {
   const expected = [...manifest.actions.map((action) => action.handlerId)].sort();

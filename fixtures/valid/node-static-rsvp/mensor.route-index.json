@@ -1,45 +1,72 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "producer": {
-    "name": "mensor-fixture-route-index",
+    "name": "mensor-node-route-indexer",
     "version": "1.0.0"
   },
+  "files": [
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "kind": "node",
+      "receiver": "request",
+      "contentDigest": "sha256:7a085b9e13e485c82e4f94e321b0ac3b589a60fa4213d10a0ac78b3c9d26e28d"
+    }
+  ],
   "routes": [
     {
       "method": "GET",
       "path": "/rsvp",
+      "receiver": "request",
       "source": {
         "file": "src/features/rsvp/routes/rsvp.mjs",
         "contentDigest": "sha256:7a085b9e13e485c82e4f94e321b0ac3b589a60fa4213d10a0ac78b3c9d26e28d",
         "range": {
           "start": {
-            "line": 10,
-            "character": 0
+            "line": 13,
+            "character": 4
           },
           "end": {
-            "line": 10,
-            "character": 35
+            "line": 15,
+            "character": 5
           }
         }
-      }
+      },
+      "target": null,
+      "reason": "no-single-direct-import"
     },
     {
       "method": "POST",
       "path": "/rsvp",
+      "receiver": "request",
       "source": {
         "file": "src/features/rsvp/routes/rsvp.mjs",
         "contentDigest": "sha256:7a085b9e13e485c82e4f94e321b0ac3b589a60fa4213d10a0ac78b3c9d26e28d",
         "range": {
           "start": {
-            "line": 10,
-            "character": 0
+            "line": 16,
+            "character": 4
           },
           "end": {
-            "line": 10,
-            "character": 35
+            "line": 21,
+            "character": 5
           }
         }
-      }
+      },
+      "target": {
+        "specifier": "../server/create-rsvp.mjs",
+        "name": "createRsvp",
+        "range": {
+          "start": {
+            "line": 30,
+            "character": 4
+          },
+          "end": {
+            "line": 30,
+            "character": 49
+          }
+        }
+      },
+      "reason": null
     }
   ]
 }

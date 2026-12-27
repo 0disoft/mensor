@@ -1,6 +1,8 @@
 {
-  "$schema": "../../../packages/contract/spec/project-contract-v1.schema.json",
-  "version": 1,
+  "$schema": "../../../packages/contract/spec/project-contract-v2.schema.json",
+  "version": 2,
+  "deployment": "external",
+  "routeSources": [{"file":"src/features/tasks/routes/tasks.mjs","receiver":"app","kind":"hono"}],
   "sourceRoot": "src",
   "featureContracts": ["src/features/tasks/feature.mensor.jsonc"],
   "routeIndex": "mensor.route-index.json",

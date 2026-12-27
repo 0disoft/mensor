@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 
 import { checkProject } from "@0disoft/mensor-compiler";
-import type { DiagnosticReport } from "@0disoft/mensor-contract";
+import { parseDiagnosticReport, type DiagnosticReport } from "@0disoft/mensor-contract";
 import { withWorkspaceLease } from "./workspace-lease.js";
 
 export type MutationId =
@@ -183,6 +183,11 @@ export async function runMutationCheckInLeasedWorkspace(
     root,
     producerVersion: "0.0.0-mutation-benchmark",
   });
+  // This private trial protocol still consumes the frozen diagnostic v1 subset.
+  const legacy = result.ok ? parseDiagnosticReport(JSON.stringify({
+    schemaVersion: 1, producer: result.report.producer, status: result.report.status,
+    diagnostics: result.report.diagnostics, summary: result.report.summary,
+  })) : undefined;
   const actualDiagnosticCodes = result.ok
     ? result.report.diagnostics.map((diagnostic) => diagnostic.code)
     : [result.failure.code];
@@ -195,7 +200,7 @@ export async function runMutationCheckInLeasedWorkspace(
         actualDiagnosticCodes,
       ),
     },
-    diagnosticReport: result.ok ? result.report : null,
+    diagnosticReport: legacy?.ok ? legacy.value : null,
   };
 }
 

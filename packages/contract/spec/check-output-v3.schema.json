@@ -1,0 +1,488 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "check-output-v3.schema.json",
+  "title": "Mensor Check Output v3",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/diagnosticReport"
+    },
+    {
+      "$ref": "#/$defs/failureEnvelope"
+    }
+  ],
+  "$defs": {
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "const": "mensor"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "errorCount",
+        "warningCount"
+      ],
+      "properties": {
+        "errorCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warningCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "inspectionDomain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "basis"
+      ],
+      "properties": {
+        "state": {},
+        "basis": {}
+      }
+    },
+    "inspection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filePlacement",
+        "forms",
+        "handlers",
+        "moduleBoundaries",
+        "ownership",
+        "routes",
+        "runtimeSemantics"
+      ],
+      "properties": {
+        "filePlacement": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inspectionDomain"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "checked"
+                },
+                "basis": {
+                  "const": "file-roles"
+                }
+              }
+            }
+          ]
+        },
+        "forms": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inspectionDomain"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "checked"
+                },
+                "basis": {
+                  "enum": [
+                    "form-index",
+                    "static-html-form-index"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "handlers": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inspectionDomain"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "checked"
+                },
+                "basis": {
+                  "const": "static-module-facts"
+                }
+              }
+            }
+          ]
+        },
+        "moduleBoundaries": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inspectionDomain"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "enum": [
+                    "checked",
+                    "not-configured"
+                  ]
+                },
+                "basis": {
+                  "const": "module-graph"
+                }
+              }
+            }
+          ]
+        },
+        "ownership": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inspectionDomain"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "enum": [
+                    "checked",
+                    "not-configured"
+                  ]
+                },
+                "basis": {
+                  "const": "ownership-rules"
+                }
+              }
+            }
+          ]
+        },
+        "routes": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inspectionDomain"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "enum": [
+                    "checked",
+                    "not-configured"
+                  ]
+                },
+                "basis": {
+                  "const": "route-index"
+                }
+              }
+            }
+          ]
+        },
+        "runtimeSemantics": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/inspectionDomain"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "out-of-scope"
+                },
+                "basis": {
+                  "const": "none"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "diagnosticReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "producer",
+        "status",
+        "inspection",
+        "diagnostics",
+        "summary",
+        "analysisId",
+        "deployment",
+        "actions"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 3
+        },
+        "producer": {
+          "$ref": "#/$defs/producer"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unverified"
+          ]
+        },
+        "inspection": {
+          "$ref": "#/$defs/inspection"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "diagnostic-report-v1.schema.json#/$defs/diagnostic"
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "diagnostic-report-v1.schema.json#/$defs/diagnosticBase"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "severity": {
+                        "const": "error"
+                      },
+                      "category": {
+                        "const": "route-contract"
+                      },
+                      "code": {
+                        "enum": [
+                          "route.target_mismatch",
+                          "route.target_unverified"
+                        ]
+                      },
+                      "facts": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "actionId",
+                          "expected",
+                          "actual"
+                        ],
+                        "properties": {
+                          "actionId": {
+                            "type": "string"
+                          },
+                          "expected": {
+                            "type": "string"
+                          },
+                          "actual": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "analysisId": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "deployment": {
+          "enum": [
+            "manifest",
+            "external"
+          ]
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "path",
+              "form",
+              "handler",
+              "registration",
+              "call",
+              "state",
+              "reasons"
+            ],
+            "properties": {
+              "key": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "form": {
+                "$ref": "route-index-v1.schema.json#/$defs/source"
+              },
+              "handler": {
+                "$ref": "route-index-v1.schema.json#/$defs/source"
+              },
+              "registration": {
+                "anyOf": [
+                  {
+                    "$ref": "route-index-v1.schema.json#/$defs/source"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "call": {
+                "anyOf": [
+                  {
+                    "$ref": "route-index-v1.schema.json#/$defs/range"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "enum": [
+                  "verified",
+                  "mismatch",
+                  "unverified"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "contractIssue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "jsonc.empty",
+            "jsonc.syntax",
+            "jsonc.duplicate_key",
+            "schema.violation"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "instancePath": {
+          "type": "string"
+        },
+        "schemaPath": {
+          "type": "string"
+        },
+        "keyword": {
+          "type": "string"
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "code",
+        "message"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "configuration",
+            "filesystem",
+            "internal"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?![A-Za-z]:/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contractIssue"
+          }
+        }
+      }
+    },
+    "failureEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "producer",
+        "status",
+        "failure"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 3
+        },
+        "producer": {
+          "$ref": "#/$defs/producer"
+        },
+        "status": {
+          "const": "error"
+        },
+        "failure": {
+          "$ref": "#/$defs/failure"
+        }
+      }
+    }
+  }
+}

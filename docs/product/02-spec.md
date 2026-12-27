@@ -1,5 +1,9 @@
 # Product Specification
 
+## 1.0 release candidate
+
+[The 1.0 contract and migration guide](../releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
+
 - Status: Active
 - Owner: Maintainer
 
@@ -374,12 +378,11 @@ required `inspection` object with closed `checked`, `not-configured`, and
 `out-of-scope` states. It distinguishes missing optional RouteIndex, boundary,
 and ownership evidence from runtime semantics that Mensor never executes.
 
-Version `0.2.0` implements the accepted design. The CLI still emits revision 1
-by default and selects revision 2 only with
-`--json --report-version 2`. The contract schema, types, parsers, compiler
-derivation, exact v1 compatibility fixtures, v2 success and error fixtures,
-package exports, migration note, and consumer smokes are synchronized through
-`docs/architecture/check-output-v2.md`.
+The 1.0 candidate requires Check Output v3. A passed check covers all declared
+actions in its deployment mode. External delivery requires explicit v2 route
+coverage and direct-target evidence. Manifest delivery checks generated
+dispatch and page conflicts before success. A missing target proof yields
+unverified and exit 2. Keep runtime application tests independent.
 
 ## Next Product Validation Gate
 

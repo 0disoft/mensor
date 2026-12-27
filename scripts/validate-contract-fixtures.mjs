@@ -5,8 +5,8 @@ import {
   parseDiagnosticReport,
   parseFeatureContract,
   parseFormIndex,
-  parseProjectContract,
-  parseRouteIndex,
+  parseProjectContractV2,
+  parseRouteIndexV2,
 } from "../packages/contract/dist/src/index.js";
 
 const fixtures = [
@@ -37,7 +37,7 @@ const fixtureRoot = new URL("../fixtures/", import.meta.url);
 
 for (const entry of fixtures) {
   assertSuccess(
-    parseProjectContract(await text(`${entry.root}/mensor.project.jsonc`)),
+    parseProjectContractV2(await text(`${entry.root}/mensor.project.jsonc`)),
     `${entry.root}/mensor.project.jsonc`,
   );
   assertSuccess(
@@ -50,14 +50,14 @@ for (const entry of fixtures) {
   );
   if (entry.routeIndex !== undefined) {
     assertSuccess(
-      parseRouteIndex(await text(`${entry.root}/${entry.routeIndex}`)),
+      parseRouteIndexV2(await text(`${entry.root}/${entry.routeIndex}`)),
       `${entry.root}/${entry.routeIndex}`,
     );
   }
 }
 
 assertSuccess(
-  parseProjectContract(await readFile(new URL(
+  parseProjectContractV2(await readFile(new URL(
     "../examples/dogfood-tasks/mensor.project.jsonc",
     import.meta.url,
   ), "utf8")),

@@ -1,5 +1,9 @@
 # Validation
 
+## 1.0 release candidate
+
+[The 1.0 contract and migration guide](docs/releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
+
 - Status: Active
 
 ## Validation Source of Truth
@@ -71,13 +75,13 @@ cleanup behavior is inferred from these in-process Web API checks.
 
 The same isolated consumer checks an invalid enum decoder through the installed
 CLI: human stderr must contain the decoder path and allowed properties, while
-JSON revisions 1 and 2 preserve the configuration failure without hints. Both
+JSON revision 3 preserves the configuration failure without hints. Both
 modes must exit 2, and producer metadata must match the installed CLI version.
 
 Missing-project-contract controls exercise the default filename, an explicit
 config filename and a missing parent directory through the installed CLI.
 Human check and compile output must name the selected config and recovery
-options, JSON v1/v2 must retain the same filesystem failure and exit status 3,
+options, JSON v3 must retain the same filesystem failure and exit status 3,
 and the empty target project must remain empty after execution.
 
 The installed-consumer gate also imports the compiler's `hono-jsx` subpath,
@@ -111,10 +115,10 @@ registry operation. `release:pack` is a release operation rather than a
 validation name; it writes content-addressed tarball metadata under
 `dist/release/` and is not part of the aggregate local gate.
 
-`migration-check` currently validates immutable revision-1 schema identifiers
-and runs every maintained contract and report fixture through its exact parser.
-No revision-to-revision migration exists yet; the name is the stable scaffold
-gate, not a claim that a migration engine has shipped.
+`migration-check` validates schema identifiers and fixture parsers across
+revisions. The compiler transition tests exercise the read-only migration
+plan, qualified dispatch, preserved legacy diagnostics, coverage and rollback
+boundaries. Check the guarded RSVP example separately.
 
 `benchmark` emits the deterministic mutation-detection report. It does not run
 an agent and must not be reported as repair-rate evidence.

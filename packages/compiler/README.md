@@ -18,10 +18,13 @@ import { checkProject } from "@0disoft/mensor-compiler";
 const result = await checkProject({ root: process.cwd() });
 
 if (!result.ok) {
-  process.exitCode = 1;
+  process.exitCode = result.failure.kind === "configuration" ? 2 : 3;
+  console.error(result.failure);
+} else {
+  const { report } = result;
+  process.exitCode = report.status === "passed" ? 0 : report.status === "unverified" ? 2 : 1;
+  console.log(JSON.stringify(report, null, 2));
 }
-
-process.stdout.write(`${JSON.stringify(result.report, null, 2)}\n`);
 ```
 
 ## Compile A Runtime Manifest
@@ -35,6 +38,7 @@ if (result.ok) {
 }
 ```
 
+Project v2 requires a deployment choice. Only manifest deployments can compile.
 The compiler emits a manifest only after every configured diagnostic passes.
 The artifact contains static GET page HTML, POST routes, handler ids, and form
 decode contracts; it contains no source path, AST node, or executable handler.
@@ -49,13 +53,12 @@ provider. The helper does not read files or execute source; producers still
 own source binding, digests, embedded-fragment range offsets, and FormIndex
 serialization.
 
-The default result contains DiagnosticReport v1. Select Check Output v2
-explicitly when inspection coverage is required:
+The default result contains DiagnosticReportV3. A CI consumer can pin it explicitly.
 
 ```js
 const result = await checkProject({
   root: process.cwd(),
-  reportVersion: 2,
+  reportVersion: 3,
 });
 ```
 
@@ -68,7 +71,7 @@ dependencies, or access the network.
 
 - [Library API](https://github.com/0disoft/mensor/blob/main/docs/library/public-api.md)
 - [System boundary](https://github.com/0disoft/mensor/blob/main/docs/architecture/00-system-boundary.md)
-- [Check Output v2](https://github.com/0disoft/mensor/blob/main/docs/architecture/check-output-v2.md)
-- [RuntimeManifest v1](https://github.com/0disoft/mensor/blob/main/docs/architecture/runtime-manifest-v1.md)
+- [Archived Check Output v2](https://github.com/0disoft/mensor/blob/main/docs/architecture/check-output-v2.md)
+- [Archived RuntimeManifest v1](https://github.com/0disoft/mensor/blob/main/docs/architecture/runtime-manifest-v1.md)
 
 Mensor is licensed under Apache-2.0.

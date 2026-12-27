@@ -12,21 +12,23 @@ Node.js 22 or newer is required.
 
 ## Check A Project
 
-Run the default DiagnosticReport v1 output:
+Run the default Check Output v3 output:
 
 ```text
 pnpm exec mensor check . --json
 ```
 
-Select Check Output v2 when the consumer needs explicit inspection coverage:
+Explicitly select the same version for CI:
 
 ```text
-pnpm exec mensor check . --json --report-version 2
+pnpm exec mensor check . --json --report-version 3
 ```
 
 Exit status `0` means every configured static contract check passed. It does
-not prove runtime application behavior. When a project omits RouteIndex,
-application route declarations are not inspected.
+not prove runtime application behavior. External projects require a v2 RouteIndex and routeSources.
+Use `mensor index-node-routes . --source src/router.mjs --receiver request`
+for the bounded Node profile. Unverified targets exit 2. Only manifest
+projects can compile. Use `mensor migrate . --json` for a read-only v1 plan.
 
 Mensor does not execute project source or configuration while checking it.
 

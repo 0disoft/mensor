@@ -21,9 +21,9 @@ import {
   formatDiagnosticReportSarif,
 } from "@0disoft/mensor-cli";
 import {
-  parseCheckOutputV2,
+  parseCheckOutputV3,
   parseFormIndex,
-  parseRouteIndex,
+  parseRouteIndexV2 as parseRouteIndex,
 } from "../../contract/dist/src/index.js";
 
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -53,16 +53,24 @@ test("writes one canonical JSON report and exits zero for a valid project", asyn
 
   assert.equal(result.code, 0);
   assert.equal(result.stderr, "");
-  assert.equal(result.stdout, `${JSON.stringify(expected, null, 2)}\n`);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.schemaVersion, 3);
+  assert.deepEqual(output.actions[0].key, ["tasks", "tasks.create"]);
+  assert.equal(output.actions[0].state, "verified");
+  assert.equal(output.deployment, "manifest");
+  assert.match(output.analysisId, /^sha256:[0-9a-f]{64}$/u);
+  const { actions, analysisId, inspection, deployment, ...base } = output;
+  assert.deepEqual({ ...base, schemaVersion: expected.schemaVersion, ...(expected.inspection ? { inspection } : {}) }, expected);
+  assert.equal(result.stdout, JSON.stringify(output, null, 2) + "\n");
 });
 
-test("writes canonical revision-2 inspection for a valid project", async () => {
+test("writes canonical revision-3 inspection for a valid project", async () => {
   const result = await runCli([
     "check",
     path.join(fixtureRoot, "valid/tiny-tasks"),
     "--json",
     "--report-version",
-    "2",
+    "3",
   ]);
   const v1 = JSON.parse(
     await readFile(
@@ -71,7 +79,7 @@ test("writes canonical revision-2 inspection for a valid project", async () => {
     ),
   );
   const expected = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     producer: { name: "mensor", version: cliVersion },
     status: v1.status,
     inspection: {
@@ -89,8 +97,16 @@ test("writes canonical revision-2 inspection for a valid project", async () => {
 
   assert.equal(result.code, 0);
   assert.equal(result.stderr, "");
-  assert.equal(result.stdout, `${JSON.stringify(expected, null, 2)}\n`);
-  assert.equal(parseCheckOutputV2(result.stdout).ok, true);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.schemaVersion, 3);
+  assert.deepEqual(output.actions[0].key, ["tasks", "tasks.create"]);
+  assert.equal(output.actions[0].state, "verified");
+  assert.equal(output.deployment, "manifest");
+  assert.match(output.analysisId, /^sha256:[0-9a-f]{64}$/u);
+  const { actions, analysisId, inspection, deployment, ...base } = output;
+  assert.deepEqual({ ...base, schemaVersion: expected.schemaVersion, ...(expected.inspection ? { inspection } : {}) }, expected);
+  assert.equal(result.stdout, JSON.stringify(output, null, 2) + "\n");
+  assert.equal(parseCheckOutputV3(result.stdout).ok, true);
 });
 
 test("writes deterministic SARIF with stable rules and one-based locations", async () => {
@@ -145,7 +161,7 @@ test("rejects incompatible SARIF output options", async () => {
     root,
     "--sarif",
     "--report-version",
-    "2",
+    "3",
   ]);
   const withCompile = await runCli(["compile", root, "--sarif"]);
 
@@ -173,21 +189,21 @@ test("exits one and keeps JSON stdout clean for contract diagnostics", async () 
   ]);
 });
 
-test("keeps revision-2 inspection when diagnostics fail", async () => {
+test("keeps revision-3 inspection when diagnostics fail", async () => {
   const result = await runCli([
     "check",
     path.join(fixtureRoot, "invalid/form-field-missing"),
     "--json",
-    "--report-version=2",
+    "--report-version=3",
   ]);
   const report = JSON.parse(result.stdout);
 
   assert.equal(result.code, 1);
   assert.equal(result.stderr, "");
-  assert.equal(report.schemaVersion, 2);
+  assert.equal(report.schemaVersion, 3);
   assert.equal(report.status, "failed");
   assert.equal(report.inspection.forms.state, "checked");
-  assert.equal(parseCheckOutputV2(result.stdout).ok, true);
+  assert.equal(parseCheckOutputV3(result.stdout).ok, true);
   assert.deepEqual(report.diagnostics.map((diagnostic) => diagnostic.code), [
     "form.field_missing",
   ]);
@@ -203,23 +219,23 @@ test("returns a JSON usage failure without stderr contamination", async () => {
   assert.equal(envelope.failure.code, "cli.usage_invalid");
 });
 
-test("returns a revision-2 error envelope for a selected revision", async () => {
+test("returns a revision-3 error envelope for a selected revision", async () => {
   const result = await runCli([
     "check",
     "--unknown",
     "--json",
     "--report-version",
-    "2",
+    "3",
   ]);
   const envelope = JSON.parse(result.stdout);
 
   assert.equal(result.code, 2);
   assert.equal(result.stderr, "");
-  assert.equal(envelope.schemaVersion, 2);
+  assert.equal(envelope.schemaVersion, 3);
   assert.equal(envelope.status, "error");
   assert.equal(envelope.failure.code, "cli.usage_invalid");
   assert.equal("inspection" in envelope, false);
-  assert.equal(parseCheckOutputV2(result.stdout).ok, true);
+  assert.equal(parseCheckOutputV3(result.stdout).ok, true);
 });
 
 test("rejects report revision selection outside JSON mode", async () => {
@@ -227,7 +243,7 @@ test("rejects report revision selection outside JSON mode", async () => {
     "check",
     path.join(fixtureRoot, "valid/tiny-tasks"),
     "--report-version",
-    "2",
+    "3",
   ]);
 
   assert.equal(result.code, 2);
@@ -240,15 +256,15 @@ test("rejects an unknown report revision without inventing its envelope", async 
     "check",
     "--json",
     "--report-version",
-    "3",
+    "4",
   ]);
   const envelope = JSON.parse(result.stdout);
 
   assert.equal(result.code, 2);
   assert.equal(result.stderr, "");
-  assert.equal(envelope.schemaVersion, 1);
+  assert.equal(envelope.schemaVersion, 3);
   assert.equal(envelope.failure.code, "cli.usage_invalid");
-  assert.match(envelope.failure.message, /must be 1 or 2/u);
+  assert.match(envelope.failure.message, /must be 3/u);
 });
 
 test("rejects a config path that escapes the selected root", async () => {
@@ -267,7 +283,7 @@ test("rejects a config path that escapes the selected root", async () => {
   assert.equal(envelope.failure.code, "path.invalid");
 });
 
-test("keeps revision-2 path failures schema-valid without leaking invalid paths", async () => {
+test("keeps revision-3 path failures schema-valid without leaking invalid paths", async () => {
   for (const config of [
     "../outside.jsonc",
     "C:\\outside\\mensor.project.jsonc",
@@ -279,15 +295,15 @@ test("keeps revision-2 path failures schema-valid without leaking invalid paths"
       config,
       "--json",
       "--report-version",
-      "2",
+      "3",
     ]);
     const envelope = JSON.parse(result.stdout);
 
     assert.equal(result.code, 2);
     assert.equal(result.stderr, "");
-    assert.equal(envelope.schemaVersion, 2);
+    assert.equal(envelope.schemaVersion, 3);
     assert.equal("file" in envelope.failure, false);
-    assert.equal(parseCheckOutputV2(result.stdout).ok, true);
+    assert.equal(parseCheckOutputV3(result.stdout).ok, true);
   }
 });
 
@@ -353,7 +369,7 @@ test("compiles one canonical runtime manifest with an atomic output replacement"
   assert.equal(result.code, 0);
   assert.equal(result.stderr, "");
   assert.equal(await readFile(output, "utf8"), result.stdout);
-  assert.equal(JSON.parse(result.stdout).manifestVersion, 1);
+  assert.equal(JSON.parse(result.stdout).manifestVersion, 2);
   assert.equal((await lstat(output)).isFile(), true);
 });
 
@@ -369,14 +385,14 @@ test("uses the default compile path and reports it in human mode", async (contex
   );
   assert.equal(
     manifest.manifestVersion,
-    1,
+    2,
   );
 });
 
 test("lists check, compile, and explicit indexers without requiring a command", async () => {
   const result = await runCli(["--help"]);
   assert.equal(result.code, 0);
-  assert.match(result.stdout, /check\|compile\|index-hono-routes\|index-ts-forms/u);
+  assert.match(result.stdout, /check\|compile\|index-hono-routes\|index-node-routes\|index-ts-forms/u);
   assert.match(result.stdout, /--source/u);
   assert.match(result.stdout, /--receiver/u);
   assert.match(result.stdout, /--tag/u);
@@ -391,7 +407,7 @@ test("keeps command-specific flags out of the other command", async () => {
     "compile",
     root,
     "--report-version",
-    "2",
+    "3",
     "--json",
   ]);
 
@@ -580,7 +596,7 @@ test("produces and consumes a source-bound FormIndex from tagged TypeScript", as
   const featureFile = path.join(root, "src/features/tasks/feature.mensor.jsonc");
   const htmlFile = path.join(root, "src/features/tasks/views/index.html");
   const sourceFile = path.join(root, "src/features/tasks/views/index.ts");
-  const html = await readFile(htmlFile, "utf8");
+  const html = (await readFile(htmlFile, "utf8")).replace('<form ', '<form action="/tasks" ');
   await rename(htmlFile, sourceFile);
   await writeFile(sourceFile, `export const view = html\`${html}\`;\n`, "utf8");
 
@@ -589,6 +605,7 @@ test("produces and consumes a source-bound FormIndex from tagged TypeScript", as
   await writeFile(projectFile, `${JSON.stringify(project, null, 2)}\n`, "utf8");
   const feature = JSON.parse(await readFile(featureFile, "utf8"));
   feature.actions[0].form.template = "views/index.ts";
+  delete feature.actions[0].form.documentPath;
   await writeFile(featureFile, `${JSON.stringify(feature, null, 2)}\n`, "utf8");
 
   const produced = await runCli([
@@ -614,7 +631,7 @@ test("produces and consumes a source-bound FormIndex from tagged TypeScript", as
     assert.equal(parsed.value.documents[0]?.forms[0]?.identity.value, "create-task");
   }
 
-  const checked = await runCli(["check", root, "--json", "--report-version", "2"]);
+  const checked = await runCli(["check", root, "--json", "--report-version", "3"]);
   assert.equal(checked.code, 0);
   assert.deepEqual(JSON.parse(checked.stdout).inspection.forms, {
     state: "checked",
@@ -751,17 +768,19 @@ test("compile cannot replace the project contract or discovered inputs", async (
   }
 });
 
-test("compile preserves its configured RouteIndex and permits normal repeat output", async (context) => {
+test("compile refuses external deployments and permits repeated manifest output", async (context) => {
   const root = await temporaryFixture(context, "valid/hono-static-tasks");
   const index = "mensor.route-index.json";
   const original = await readFile(path.join(root, index));
   const refused = await runCli(["compile", root, "--out", index, "--json"]);
   assert.equal(refused.code, 2);
   assert.deepEqual(await readFile(path.join(root, index)), original);
+  assert.equal(JSON.parse(refused.stdout).failure.code, "runtime_manifest.external");
+  const local = await temporaryFixture(context, "valid/tiny-tasks");
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const result = await runCli(["compile", root, "--json"]);
+    const result = await runCli(["compile", local, "--json"]);
     assert.equal(result.code, 0);
-    assert.equal(JSON.parse(result.stdout).manifestVersion, 1);
+    assert.equal(JSON.parse(result.stdout).manifestVersion, 2);
   }
 });
 

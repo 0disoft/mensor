@@ -1,5 +1,9 @@
 # System Boundary
 
+## 1.0 release candidate
+
+[The 1.0 contract and migration guide](../releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
+
 - Status: Active
 
 ## Owned Components
@@ -45,16 +49,16 @@ JSONC contract       TypeScript/JavaScript       static HTML       RouteIndex
                                |
                          pure rule execution
                                |
-                  canonical DiagnosticReport
+                  Check Output v3
                                |
-                    clean checks only
+                    clean manifest projects
                                |
-                     RuntimeManifest v1
+                     RuntimeManifest v2
 ```
 
 Parsing libraries may produce ASTs, but parser-specific objects stop at the
 extraction boundary. Rules receive only Mensor-owned serializable facts.
-TypeScript source is parsed at most once and only when a handler or configured
+Module facts are extracted at most once per source and only when a handler or configured
 boundary reaches it. File roles are classified before parsing. Direct
 boundaries load only their from-role roots; transitive boundaries use one
 deterministic multi-source traversal and retain parent pointers until a
@@ -101,16 +105,15 @@ produce an index outside the compiler, but CLI ingestion, process launching,
 package loading, and freshness validation require separate decisions. Arbitrary
 lifecycle hooks remain prohibited.
 
-ADR-0033 adds `RouteIndex v1` as a public source-bound artifact. The compiler
-accepts only a project-selected canonical JSON file, verifies every indexed
-source digest and range through the shared source cache, and checks exact
-action-route presence. It does not launch the producer or infer trust from the
-producer name. Malformed or stale indexes are configuration failures;
-fresh-index contract disagreement is a deterministic diagnostic.
+RouteIndex v2 replaces the v1 presence check for external deployments.
+The compiler re-extracts typed route facts from declared source/receiver pairs,
+including zero registrations. Route syntax is parsed separately from module
+facts. No producer is executed. The action evidence links form, route, call
+and handler ranges. Its ordered snapshot identity also binds the manifest.
 
 ## Runtime Boundary
 
-RuntimeManifest v1 is an optional compiled artifact emitted only after a clean
+RuntimeManifest v2 is an optional compiled artifact emitted only after a clean
 diagnostic report. It contains static GET page HTML, POST action routes, handler
 ids, and serializable input contracts. Source paths, parser objects, module
 exports, and executable handlers do not cross this boundary.

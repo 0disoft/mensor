@@ -6,9 +6,6 @@ export type {
   CheckProjectOptions,
   CheckProjectResult,
   CheckProjectSuccess,
-  CheckProjectV2Options,
-  CheckProjectV2Result,
-  CheckProjectV2Success,
   CompilerFailure,
   CompileProjectDiagnostics,
   CompileProjectFailure,
@@ -16,3 +13,5 @@ export type {
   CompileProjectResult,
   CompileProjectSuccess,
 } from "./types.js";
+export { extractRouteFacts, HonoRouteIndexError } from "./route-facts.js";
+export { planMigration } from "./migration.js";
