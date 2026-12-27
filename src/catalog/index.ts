@@ -1,4 +1,4 @@
-import { reportStyle } from '../render/document-style.ts';
+import { catalogStyle, reportStyle } from '../render/document-style.ts';
 import type { DefinedForm } from '../form/definition.ts';
 import type { DefinedSchemaForm } from '../form/schema-form.ts';
 import type { FormField } from '../form/fields.ts';
@@ -182,16 +182,16 @@ export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): strin
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>`);
   html.text(catalog.title);
-  html.append(`</title><style>${reportStyle}</style></head>
+  html.append(`</title><style>${reportStyle}${catalogStyle}</style></head>
 <body><header><strong>TypeHTML</strong>${catalog.forms.length} registered form${catalog.forms.length === 1 ? "" : "s"}</header><main><h1>`);
   html.text(catalog.title);
   html.append('</h1><p>Only explicitly registered declarations are shown. Native submissions normally return HTML 422 for invalid input or a 303 redirect after success.</p>');
   if (catalog.forms.length > 1) {
-    html.append('<nav aria-label="Jump to form">');
+    html.append('<div class="directory"><nav id="forms" aria-label="Jump to form"><strong>Forms</strong>');
     catalog.forms.forEach((form, index) => {
       html.append('<a href="#form-' + index + '">'); html.text(form.id); html.append('</a>');
     });
-    html.append('</nav>');
+    html.append('</nav><div>');
   }
   for (const [index, form] of catalog.forms.entries()) {
     if (index > 0) html.append('\n');
@@ -229,8 +229,10 @@ export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): strin
       html.append('<h3>'); html.text(label); html.append('</h3><pre>');
       html.text(JSON.stringify(value, null, 2)); html.append('</pre>');
     }
+    if (catalog.forms.length > 1) html.append('<a class="back" href="#forms">Back to index</a>');
     html.append('</section>');
   }
+  if (catalog.forms.length > 1) html.append('</div></div>');
   html.append('</main><footer>The catalog does not run application code or check completeness. Token values are omitted. The host handles authentication, authorization, CSRF tokens, persistence and redirected GET pages. Required keys, empty values and browser selections can differ by codec. Standard Schema refinements, transforms and output types are not inferred.</footer></body></html>\n');
   return html.finish();
 }

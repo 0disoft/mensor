@@ -366,7 +366,13 @@ test('deployment requires exact environment, client and server builds, routes an
   expect(records).toHaveLength(8);
   const report = release(a, b, records, deployment);
   expect(report.decision).toBe('ready');
-  expect(formatRelease(report, 'html')).toContain('&lt;test&gt;');
+  const html = formatRelease(report, 'html');
+  expect(html).toContain('&lt;test&gt;');
+  expect(html).toContain('<table id="matrix"');
+  for (const index of [0, 1, 2, 3]) {
+    expect(html).toContain(`href="#pair-${index}" data-state="pass"`);
+    expect(html).toContain(`id="pair-${index}"`);
+  }
   expect(release(a, b, records.slice(1), deployment).decision).toBe('insufficient-evidence');
   expect(release(a, b, records, { ...deployment, environment: 'other' }).decision).toBe('insufficient-evidence');
   expect(release(a, b, records, { ...deployment, candidate: { build: 'b', routes: urls.slice(1) } }).decision).toBe(

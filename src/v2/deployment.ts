@@ -1,4 +1,4 @@
-import { reportStyle } from '../render/document-style.ts';
+import { reportStyle, releaseStyle } from '../render/document-style.ts';
 import { escapeHtml } from '../render/html-escape.ts';
 import type { Graph } from './graph.ts';
 import type { Observation, release } from './release.ts';
@@ -141,23 +141,59 @@ function releasePage(report: ReturnType<typeof release>) {
     const heading = status === 'block' ? 'Blocked' : 'Missing evidence';
     return `<p data-state="${status}">${heading}: ${affected.join(', ')}</p>`;
   }).join('');
+  const blocked = directions.findIndex(([, , row]) => row.status === 'block');
+  const first = blocked >= 0 ? blocked : Math.max(0, directions.findIndex(([, , row]) => row.status === 'unknown'));
+  const cells = directions.map(([, , row], index) =>
+    `<td><a href="#pair-${index}" data-state="${escapeHtml(row.status)}"><strong>${labels[index]}</strong>${escapeHtml(row.status)}</a></td>`
+  );
   const rows = directions.map(([client, server, row], index) => {
     const issues = row.actions.filter(action => action.status !== 'pass').map(action =>
-      `<p><strong>${escapeHtml(action.action)}</strong> &middot; ${escapeHtml(action.reason)}<br>${escapeHtml(action.remediation).replace(/^retain (\/.*)$/, 'Keep this route available<br><code>$1</code>')}</p>`
+      `<p><strong>${escapeHtml(action.action)}</strong> · ${escapeHtml(action.reason)}<br>${escapeHtml(action.remediation).replace(/^retain (\/.*)$/, 'Keep this route available<code class="route">$1</code>')}</p>`
     );
-    return `<tr><th scope="row">${labels[index]}</th>
-      <td>${client} &rarr; ${server}</td><td><strong data-state="${escapeHtml(row.status)}">${escapeHtml(row.status)}</strong>${issues.join('')}</td></tr>`;
+    return `<section tabindex="-1" id="pair-${index}"${index === first ? ' class="initial"' : ''}>
+      <h2>${labels[index]} <strong data-state="${escapeHtml(row.status)}">${escapeHtml(row.status)}</strong></h2>
+      <p>${client} client &rarr; ${server} server</p>
+      ${issues.join('') || '<p>No failing actions reported.</p>'}
+      <nav aria-label="${labels[index]} navigation"><a href="#pair-${(index+3)%4}">Previous</a><a href="#matrix">Matrix</a><a href="#pair-${(index+1)%4}">Next</a></nav>
+    </section>`;
   });
   const changes = diff.changes.map(change =>
     `<tr><th scope="row"><code>${escapeHtml(change.action)}</code></th><td><code>${escapeHtml(change.node)}</code></td><td><strong>${escapeHtml(change.risk)}</strong> &middot; ${escapeHtml(change.reason)}</td></tr>`
   );
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TypeHTML release decision ${escapeHtml(decision)}</title><style>${reportStyle}</style></head>
+<title>TypeHTML release decision ${escapeHtml(decision)}</title><style>${reportStyle}${releaseStyle}</style></head>
 <body><header><strong>TypeHTML</strong>Release verification</header><main>
-<h1 data-state="${state}">${escapeHtml(decision.replaceAll('-', ' '))}</h1>
+<div id="decision"><h1 data-state="${state}">${escapeHtml(decision.replaceAll('-', ' '))}</h1>
 ${deployment ? `<p>${escapeHtml(deployment.environment)} &middot; <code>${escapeHtml(deployment.baseline.build)} &rarr; ${escapeHtml(deployment.candidate.build)}</code></p>` : ''}
 ${summary ? `<div class="summary">${summary}</div>` : ''}
-<table><caption>Compatibility</caption><thead><tr><th scope="col">Direction</th><th scope="col">Client &rarr; server</th><th scope="col">Result and next steps</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+</div>
+<div class="comparison"><table id="matrix" tabindex="-1"><caption>Compatibility · choose a direction</caption>
+<thead><tr><th scope="col">Client ↓</th><th scope="col">Baseline server</th><th scope="col">Candidate server</th></tr></thead>
+<tbody><tr><th scope="row">Baseline</th>${cells[0]}${cells[1]}</tr><tr><th scope="row">Candidate</th>${cells[2]}${cells[3]}</tr></tbody></table>
+<div class="pairs">${rows.join('')}</div></div>
 ${changes.length ? `<table><caption>Contract changes</caption><thead><tr><th scope="col">Action</th><th scope="col">Node</th><th scope="col">Risk and reason</th></tr></thead><tbody>${changes.join('')}</tbody></table>` : '<h2>Contract changes</h2><p>No changes detected.</p>'}
-</main><footer>This decision covers declared routes and supplied observations only.</footer></body></html>`;
+</main><footer>This decision covers declared routes and supplied observations only.</footer>
+<script>
+if (navigator.clipboard?.writeText) {
+  for (const target of document.querySelectorAll('#decision,code.route')) {
+    const button = document.createElement('button');
+    const label = target.id ? 'Copy decision' : 'Copy route';
+    button.textContent = label;
+    button.setAttribute('aria-live', 'polite');
+    let reset;
+    button.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(target.innerText);
+        button.textContent = 'Copied';
+      } catch {
+        window.getSelection()?.selectAllChildren(target);
+        button.textContent = 'Use your device’s copy command';
+      }
+      clearTimeout(reset);
+      reset = setTimeout(() => button.textContent = label, 2200);
+    };
+    target.after(button);
+  }
+}
+</script></body></html>`;
 }
