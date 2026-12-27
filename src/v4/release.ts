@@ -83,6 +83,8 @@ export async function verify(graph: Graph, config: Verification, previous?: Chec
   const manifest = buildManifest(graph, config.build);
   const covered = new Set<string>();
   const batches = new Set<string>();
+  const commits = new Map<string, { base: Snapshot; saved: Snapshot }>();
+  const operations = new Set<string>();
   for (const e of config.evidence) {
     if (
       e.format !== 'typehtml-evidence/3' ||
@@ -116,6 +118,22 @@ export async function verify(graph: Graph, config: Verification, previous?: Chec
       const key = canonicalJson([plan.id, receipt.patch.documentId, receipt.patch.epoch, receipt.patch.batchId]);
       if (batches.has(key)) throw new TypeError('duplicate commit evidence');
       batches.add(key);
+      const position = (commit: number) =>
+        canonicalJson([plan.id, receipt.patch.documentId, receipt.patch.epoch, commit]);
+      if (commits.has(position(receipt.commit))) throw new TypeError('conflicting commit evidence');
+      const previousState = commits.get(position(receipt.commit - 1))?.saved;
+      const nextBase = commits.get(position(receipt.commit + 1))?.base;
+      if (
+        (previousState && canonicalJson(previousState) !== canonicalJson(e.base)) ||
+        (nextBase && canonicalJson(nextBase) !== canonicalJson(e.saved))
+      )
+        throw new TypeError('disconnected commit evidence');
+      commits.set(position(receipt.commit), { base: e.base, saved: e.saved });
+      for (const { opId } of receipt.patch.changes) {
+        const operation = canonicalJson([plan.id, receipt.patch.documentId, receipt.patch.epoch, opId]);
+        if (operations.has(operation)) throw new TypeError('duplicate operation evidence');
+        operations.add(operation);
+      }
     } else if (e.kind === 'template' && !plan.documentScope && typeof e.html === 'string') {
       keys(e, [...common, 'html']);
       const report = await doctor(graph, e.html);
@@ -136,6 +154,7 @@ export async function verify(graph: Graph, config: Verification, previous?: Chec
   };
   if (previous !== undefined) {
     keys(previous, ['format', 'environment', 'fingerprint', 'extensions']);
+    extensions(previous.extensions);
     if (
       previous.format !== checkpoint.format ||
       previous.environment !== checkpoint.environment ||

@@ -19,9 +19,17 @@ try {
   const guide = await readFile(join(root, 'node_modules/@0disoft/typehtml/docs/MIGRATING_V4.md'), 'utf8');
   const example = guide.replaceAll('\r\n', '\n').split('```ts\n')[1]?.split('```')[0];
   assert.ok(example, 'missing TypeScript example');
+  const recovery = guide
+    .replaceAll('\r\n', '\n')
+    .split('## Verifying edit recovery (4.9)')[1]
+    ?.split('```ts\n')[1]
+    ?.split('```')[0];
+  assert.ok(recovery, 'missing recovery example');
   await writeFile(
     join(root, 'example.ts'),
     example +
+      recovery +
+      'console.log(JSON.stringify({ definition: graph.definition, config }));\n' +
       "if (saved.snapshot.commit !== 1 || saved.snapshot.entries[0]?.value !== '3') throw Error('example failed');\n",
   );
   run(
@@ -36,7 +44,26 @@ try {
     'nodenext',
     'example.ts',
   );
-  run(0, 'node', 'example.js');
+  const demo = JSON.parse(run(0, 'node', 'example.js'));
+  await writeFile(join(root, 'demo.json'), JSON.stringify(demo.definition));
+  await writeFile(join(root, 'config.json'), JSON.stringify(demo.config));
+  const observed = JSON.parse(
+    run(
+      0,
+      'node',
+      cli,
+      'verify',
+      'v4',
+      '--contract',
+      'demo.json',
+      '--config',
+      'config.json',
+      '--collect-recovery',
+      'observed.json',
+    ),
+  );
+  assert.equal(observed.recovery.status, 'verified');
+  assert.equal(observed.recovery.gate, 'observe');
   await copyFile('scripts/probes/v4-commit.mjs', join(root, 'probe.mjs'));
   await copyFile('scripts/probes/v4-queue.mjs', join(root, 'queue.mjs'));
   for (const runtime of ['node', 'bun']) {

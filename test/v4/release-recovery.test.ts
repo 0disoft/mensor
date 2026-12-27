@@ -90,6 +90,47 @@ const config: sdk.Verification = {
 const evidence = await sdk.collectRecoveryEvidence(graph, inputs);
 const required = { ...config, recovery: { mode: 'required' as const, policy, evidence } };
 
+test('structural evidence must agree within a document epoch, regardless of input order', async () => {
+  const initial = config.evidence[0]!;
+  if (initial.kind !== 'commit') throw Error('expected commit fixture');
+  const record = (base: sdk.Snapshot, opId: string) => {
+    const patch = sdk.patchEnvelope(next, base, 'second', [
+      { opId, reads: [], dependsOn: [], change: { op: 'set', name: path + '.q', values: ['3'] } },
+    ]);
+    const commit = base.commit + 1;
+    return {
+      ...initial,
+      kind: 'commit' as const,
+      base,
+      receipt: { format: 'typehtml-receipt/4' as const, patch, commit },
+      saved: { ...sdk.applyPatch(next, base, patch), commit },
+    };
+  };
+  const check = (item: sdk.Evidence) => sdk.verify(graph, { ...config, evidence: [item, initial] });
+  await expect(check(record(activeBase, 'second'))).rejects.toThrow('conflicting commit');
+  await expect(check(record(initial.saved, 'update'))).rejects.toThrow('duplicate operation');
+  await expect(check(record({ ...activeBase, commit: 1 }, 'second'))).rejects.toThrow('disconnected');
+  const valid = await check(record(initial.saved, 'second'));
+  expect(valid.actions).toBe(1);
+  await expect(
+    sdk.verify(graph, config, { ...valid.checkpoint, extensions: { required: ['future'] } }),
+  ).rejects.toThrow('unsupported required feature');
+});
+
+test('invalid recovery feature settings cannot be certified', async () => {
+  for (const invalid of [
+    JSON.parse('{"undoFields":"qty"}'),
+    JSON.parse('{"deterministic":{"check":{"mode":"typo","version":"1"}}}'),
+  ]) {
+    const result = await sdk.verify(graph, {
+      ...config,
+      recovery: { mode: 'required', policy: { ...policy, ...invalid }, evidence },
+    });
+    expect(result.recovery.gate).toBe('hold');
+    expect(result.recovery.findings[0]?.reason).toContain('invalid or incomplete');
+  }
+});
+
 test('isolated recovery exercises all four routes across five failures', async () => {
   expect(evidence).toHaveLength(20);
   for (const direction of ['baseline', 'forward', 'rollback', 'candidate']) {

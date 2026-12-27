@@ -61,7 +61,7 @@ Replace all demo identity and token hooks. Do not expose current(), storage or m
 
 Keep `submitEdit` for manual 4.0 behavior. To compare results without changing session state, call `lookupEdit(plan, patch, csrf, options)` with the original patch. The lookup sends `_bc_lookup=1` and `TypeHTML-Recovery: current`. Preserve both when forwarding requests. The server checks current `access`, the owner and the exact stored patch. Use a stable tenant and user identity for `principalScope`. Never share it across users.
 
-A confirmed lookup can include `current.commit` from the same atomic read as the receipt. Only grant `canReadCurrent(ctx)` when this principal may read **every field** of the current document. Otherwise the snapshot is omitted. Budget for both patch and snapshot within the client response limit. A 4.0 host or a document released to v3 supplies no current head. Missing head information never establishes freshness.
+After an approved rollback, an original batch resolved through its mapped receipt follows the same current-head permission check. A confirmed lookup can include `current.commit` from the same atomic read as the receipt. Only grant `canReadCurrent(ctx)` when this principal may read **every field** of the current document. Otherwise the snapshot is omitted. Budget for both patch and snapshot within the client response limit. A 4.0 host or a document released to v3 supplies no current head. Missing head information never establishes freshness.
 
 After `session.prepare`, replace the example's submit and commit calls with the following browser flow. Start with `observe`, compare with manual lookup, then enable `auto`. Set `manual` (default) to disable recovery without changing storage.
 
@@ -113,7 +113,7 @@ Supply a full change and read list for every operation in original order. For mo
 
 ## Reapplying independent edits (4.3)
 
-After a stale edit, keep the exact original patch. Use one authenticated identity throughout. Set `reapply: 'observe'` on the edit router hooks first. Record the returned decision without recording document contents. Omitting the hook disables this feature. Existing clients still receive ordinary conflicts.
+After a stale edit, keep the exact original patch. A successful reapplication reserves both batch IDs through receipt expiry. Use the prepared replacement for confirmation and never assign the original ID to a different edit. Use one authenticated identity throughout. Set `reapply: 'observe'` on the edit router hooks first. Record the returned decision without recording document contents. Omitting the hook disables this feature. Existing clients still receive ordinary conflicts.
 
 ```ts
 import { reapplyEdit, type Patch } from '@0disoft/typehtml/v4/browser';
@@ -315,7 +315,31 @@ If still staged, keep the v3 writer. After activation use pauseWrites, review th
 
 Start with the existing `typehtml-verify/8` config below. Keep its structural evidence.
 Add `recovery: { mode: 'observe', policy }`. Use synthetic documents only.
-The [installed package probe](../scripts/probes/v4-commit.mjs) builds a complete config.
+For the minimal editor above, the following example compares two builds of the same contract. Replace the build IDs and baseline graph with the actual reviewed pair. Keep the same fixture when verifying saved observations.
+
+```ts
+import { reviewEditTransition, type Verification } from '@0disoft/typehtml';
+
+if (result.status !== 'confirmed') throw new Error('The fixture edit was not confirmed');
+const baseline = { build: 'previous', graph };
+const candidate = { build: 'candidate', graph };
+const approval = await reviewEditTransition(baseline, candidate, 'save');
+const config: Verification = {
+  format: 'typehtml-verify/8', environment: 'ci', build: candidate.build,
+  extensions: {}, drafts: [],
+  evidence: [{
+    format: 'typehtml-evidence/3', environment: 'ci', build: candidate.build,
+    action: plan.id, actionDigest: plan.digest, contract: graph.digest, extensions: {},
+    kind: 'commit', base: initial, saved: saved.snapshot, receipt: result.receipt, floor: result.floor,
+  }],
+  recovery: { mode: 'observe', policy: {
+    baseline: { build: baseline.build, definition: baseline.graph.definition },
+    retention: 256, fixtures: [{ approval, base: initial, patch }],
+  } },
+};
+```
+
+Save `graph.definition` as `new.json` and `config` as `probe.json` using JSON serialization.
 
 - Set `policy.baseline` to the previous `{ build, definition }`. The top-level build and contract identify the candidate. Use distinct build IDs and the reviewed 4.8 approval for each edit action.
 - Set `retention` and match enabled features with `compaction: { every, reconnect, undo }`, `reapply`, `undoFields` and `deterministic` rule versions. Use the same values as the application. The probe advances through the longest retention window plus a rotation, so work scales with the window.
@@ -328,7 +352,7 @@ typehtml verify v4 --contract new.json --config recorded.json
 
 Collection writes a new config including fixtures and observations. Choose an unused path and protect the file in CI. Each case uses a fresh memory store and actual edit requests. For custom rules or validators use `await collectRecoveryEvidence(graph, { environment, build, policy }, buildInfo => bindingsFor(buildInfo))` with isolated, side-effect-free bindings and assign the returned array to `recovery.evidence`. The CLI does not load application callbacks.
 
-Baseline → baseline, baseline → candidate, candidate → baseline and candidate → candidate each exercise a lost save acknowledgement, row replacement (collections only), delayed duplicate, expired history and revoked access. Verification compares original batch and operation IDs, total and original commit counts, final snapshot digest, outcome, retention floor and checkpoint. Changing the environment, builds, contracts, approvals, feature settings or fixtures requires fresh evidence.
+Baseline → baseline, baseline → candidate, candidate → baseline and candidate → candidate each exercise a lost save acknowledgement, row replacement (collections only), delayed duplicate, expired history and revoked access. The row probe advances only the commit number and retains the stale generation guards. Cross-build delayed delivery checks that the inactive build refuses the original request as well as verifying the active duplicate. Regenerate observations from earlier 4.9 development builds before enforcing these checks. Verification compares original batch and operation IDs, total and original commit counts, final snapshot digest, outcome, retention floor and checkpoint. Changing the environment, builds, contracts, approvals, feature settings or fixtures requires fresh evidence.
 
 Inspect `result.recovery.status` in observation mode. Promote the recorded config to `mode: 'required'` only after review. Complete matching evidence passes. Missing, stale or duplicate cases are unverified (hold). A current observation contradicting expected state or counts is blocked even with other cases missing. Both hold and block exit 2 in required mode. To disable enforcement, return to observe or remove recovery entirely (off, unverified). Neither changes the normal structural exit behavior. A mode change updates the verification checkpoint.
 
@@ -345,6 +369,6 @@ typehtml verify v4 --contract new.json --config verify.json --checkpoint first.j
 typehtml verify v4 --contract new.json --config verify.json --previous first.json
 ```
 
-Use buildManifest for typehtml-manifest/3. Verification /8 requires environment, build, extensions, drafts and evidence. Each evidence /3 item binds environment, build, graph digest (contract), action ID, actionDigest and extensions. Use kind template with html for ordinary forms or kind commit with base, saved, floor and receipt for edits. The check reconstructs the submitted changes against the base and compares the supplied saved state. The checkpoint /4 fingerprint covers all inputs. Matching inputs still undergo validation. Extensions may list required features in required. Unknown requirements stop verification. Unknown metadata never enables a new write operation.
+Use buildManifest for typehtml-manifest/3. Verification /8 requires environment, build, extensions, drafts and evidence. Each evidence /3 item binds environment, build, graph digest (contract), action ID, actionDigest and extensions. Use kind template with html for ordinary forms or kind commit with base, saved, floor and receipt for edits. The check reconstructs the submitted changes against the base and compares the supplied saved state. For the same action, document and epoch, supply unique commit numbers, batch IDs and operation IDs. Adjacent commits must agree on the shared snapshot, in either input order. Gaps do not prove continuity. The checkpoint /4 fingerprint covers all inputs. Matching inputs still undergo validation. Extensions may list required features in required. Unknown requirements stop verification. Unknown metadata never enables a new write operation.
 
 This is structural preflight. It cannot establish who produced a fixture, validate external business logic, or certify a production fleet. See scripts/probes/v4-commit.mjs for a working fixture. Run bun run pack, bun run package:smoke, node scripts/v3-starter-smoke.mjs and node scripts/v4-smoke.mjs from the checkout.

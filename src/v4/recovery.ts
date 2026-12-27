@@ -52,6 +52,24 @@ export async function recoveryMatrix(graph: Graph, inputs: RecoveryInputs) {
     (policy.reapply !== undefined && !['observe', 'auto'].includes(policy.reapply))
   )
     throw new TypeError('invalid recovery policy');
+  if (
+    policy.undoFields !== undefined &&
+    (!Array.isArray(policy.undoFields) ||
+      policy.undoFields.some((field) => typeof field !== 'string' || !field.trim()))
+  )
+    throw new TypeError('expected an array of undo field addresses');
+  if (policy.deterministic !== undefined) {
+    keys(policy.deterministic);
+    for (const rule of Object.values(policy.deterministic)) {
+      keys(rule, ['version', 'mode']);
+      if (
+        typeof rule.version !== 'string' ||
+        !rule.version.trim() ||
+        (rule.mode !== undefined && rule.mode !== 'shadow' && rule.mode !== 'reuse')
+      )
+        throw new TypeError('expected a deterministic rule version and optional shadow or reuse mode');
+    }
+  }
   if (compaction !== undefined) {
     keys(compaction, ['every', 'reconnect', 'undo']);
     if (
@@ -65,7 +83,7 @@ export async function recoveryMatrix(graph: Graph, inputs: RecoveryInputs) {
   if (!Number.isSafeInteger(window + rotation)) throw new TypeError('invalid recovery horizon');
   const before = { build: policy.baseline.build, graph: await defineForm(policy.baseline.definition) };
   const after = { build, graph };
-  const fingerprint = await hash(['typehtml-recovery/1', environment, build, graph.digest, policy]);
+  const fingerprint = await hash(['typehtml-recovery/2', environment, build, graph.digest, policy]);
   const rows = [];
   const actions = Object.values(graph.plans).filter((p) => p.documentScope);
   if (!actions.length || policy.fixtures.length !== actions.length)

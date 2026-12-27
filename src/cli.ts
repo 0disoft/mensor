@@ -23,7 +23,7 @@ Usage:
   typehtml manifest v4 --contract <file> --build <id> [--to <file>]
   typehtml doctor v4 --contract <file> --html <file>
   typehtml draft v4 --contract <file> --from <draft.json>
-  typehtml verify v4 --contract <file> --config <file> [--previous <file>] [--checkpoint <new-file>]
+  typehtml verify v4 --contract <file> --config <file> [--previous <file>] [--checkpoint <new-file>] [--collect-recovery <new-file>]
   typehtml migrate v3 --from <v2.json> --execution-version <id> --validation-version <id> [--to <new-v3.json>]
   typehtml rename v3 --contract <file> --changes <list.json> [--to <history.json>]
   typehtml rename v3 --contract <file> (--apply | --reverse) <history.json> --to <new.json>

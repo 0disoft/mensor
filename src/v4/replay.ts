@@ -120,7 +120,8 @@ async function replay(row: Case, inputs: RecoveryInputs, bindings: (build: EditB
       if (error !== lost) throw error;
     }
     await switchBuild();
-    reason = (await lookupEdit(to, mapped, 'probe', target)).status;
+    const recoveredHead = await lookupEdit(to, mapped, 'probe', target);
+    reason = recoveredHead.current?.commit === 1 ? recoveredHead.status : 'missing-head';
     if (cross) {
       const recovered = await transfer();
       if (recovered.status !== 'confirmed' || recovered.commits[0] !== 1) reason = 'unresolved';
@@ -132,8 +133,13 @@ async function replay(row: Case, inputs: RecoveryInputs, bindings: (build: EditB
       const swap = { ...fixture.reinsert!, contractDigest: to.digest };
       const changed = await submitEdit(to, swap, 'probe', 'commit', target);
       if (changed.status !== 'confirmed') throw new Error('row replacement rejected');
-      reason = (await submitEdit(to, mapped, 'probe', 'commit', target)).status;
-      if (cross && (await transfer()).status !== 'held') reason = 'unsafe-transfer';
+      // Keep the old row guards but remove the stale commit as an alternative cause of rejection.
+      const guarded = { ...mapped, baseCommit: changed.receipt.commit };
+      reason = (await submitEdit(to, guarded, 'probe', 'commit', target)).status;
+      if (cross) {
+        const held = await transfer();
+        if (held.status !== 'held' || held.reason !== 'conflict') reason = 'unsafe-transfer';
+      }
     } else {
       if (cross && scenario === 'delayed') {
         const result = await transfer();
@@ -170,6 +176,15 @@ async function replay(row: Case, inputs: RecoveryInputs, bindings: (build: EditB
       } else {
         reason = (await submitEdit(to, submitted, 'probe', 'commit', target)).status;
         if (cross) {
+          const delayed = await router(source).send(
+            new Request(origin + from.url, {
+              method: 'POST',
+              headers: { accept: MEDIA },
+              body: editBody(from, patch, 'probe', 'commit'),
+            }),
+          );
+          if (delayed.status !== 409) reason = 'inactive-build-accepted';
+          await delayed.body?.cancel();
           const repeated = await transfer();
           if (repeated.status !== 'confirmed' || repeated.commits[0] !== 1) reason = 'unresolved';
         }
