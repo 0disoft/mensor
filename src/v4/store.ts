@@ -131,8 +131,16 @@ export function sqliteStore(db: { prepare(sql: string): Statement; exec(sql: str
         db.exec('RELEASE typehtml_history_switch');
         return true;
       } catch (error) {
-        db.exec('ROLLBACK TO typehtml_history_switch');
-        db.exec('RELEASE typehtml_history_switch');
+        try {
+          db.exec('ROLLBACK TO typehtml_history_switch');
+          db.exec('RELEASE typehtml_history_switch');
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            `SQLite history switch and rollback failed: ${String(error)}`,
+            { cause: error },
+          );
+        }
         throw error;
       }
     },

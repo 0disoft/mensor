@@ -238,6 +238,43 @@ test('SQLite failure between quarantine and active CAS rolls back both records',
   }
 });
 
+test('SQLite transaction rollback reports the original failure even when the savepoint is gone', async () => {
+  const db = new Database(':memory:');
+  try {
+    const f = await fixture(api.sqliteStore(db), 1);
+    await f.write('a');
+    await f.write('b');
+    const before = await f.state();
+    const archive = db.query('SELECT * FROM typehtml_history_v4').all();
+    const errors: unknown[] = [];
+    const route = api.createEditRouter(graph, { ...f.hooks, onError: (error) => errors.push(error) });
+    db.exec("CREATE TRIGGER fail AFTER UPDATE ON typehtml_documents_v4 BEGIN SELECT RAISE(ROLLBACK,'switch interrupted'); END");
+    const patch = await f.make('c');
+    const response = await route(new Request(origin + plan.url, {
+      method: 'POST',
+      headers: { origin, accept: api.MEDIA },
+      body: api.editBody(plan, patch, 'token', 'commit'),
+    }));
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('switch interrupted');
+    expect(await f.state()).toEqual(before);
+    expect(db.query('SELECT * FROM typehtml_history_v4').all()).toEqual(archive);
+    expect(errors).toHaveLength(1);
+    const failure = errors[0];
+    expect(String(failure)).toContain('switch interrupted');
+    expect(failure).toBeInstanceOf(AggregateError);
+    if (failure instanceof AggregateError) {
+      expect(failure.errors[0].message).toContain('switch interrupted');
+      expect(failure.errors[1].message).toContain('no such savepoint');
+    }
+    db.exec('DROP TRIGGER fail');
+    expect((await f.send(patch)).status).toBe('confirmed');
+    expect((await f.state()).snapshot.commit).toBe(before.snapshot.commit + 1);
+  } finally {
+    db.close();
+  }
+});
+
 test('rollout starts at the existing head and opt-out retires the isolated backup', async () => {
   const f = await fixture(api.memoryStore(), 0);
   await f.write('before');
