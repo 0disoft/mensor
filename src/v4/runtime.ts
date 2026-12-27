@@ -1,10 +1,7 @@
 import { createBoundaryRequestHandler, FormHttpError } from '../form/boundary.ts';
 import { bindActionHandlers, type ActionHandler } from '../form/action-handlers.ts';
-import { assertFetchCsrfToken } from '../runtime/fetch-crypto.ts';
-import { readUrlEncodedEntries, WireError } from '../runtime/wire.ts';
 import { explicitMediaQuality, htmlQuality } from '../runtime/negotiation.ts';
 import { canonicalJson } from '../contract/canonical-json.ts';
-import { decodeStrictJson } from '../contract/strict-json-data.ts';
 import { v4Protocol } from '../form/action-protocol.ts';
 import { buildRouter, type Hooks as Core, type Context as CoreContext } from '../v2/runtime.ts';
 import { compileRules } from '../v2/rules.ts';
@@ -13,10 +10,11 @@ import { respond } from '../v2/response.ts';
 import { validateRequest } from '../v2/validation.ts';
 import { freeze, hash } from '../v2/graph.ts';
 import { type Plan, type Graph, type Definition, type ActionInput, source } from './graph.ts';
-import { applyChanges, applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
+import { applyChanges, applyPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
 import { captureInverses, compensation, type UndoReference } from './undo.ts';
 import { validationProof, type ValidationReuse } from './reuse.ts';
 import { boundary, checkPolicy, publishHistory, type HistoryPolicy } from './compaction.ts';
+import { invalidPatch, readEditRequest, rejectsProtocol } from './request.ts';
 import { decide } from './reapply.ts';
 import { assertStore, current, retained, type AtomicStore, type Receipt } from './store.ts';
 
@@ -66,19 +64,7 @@ export type Hooks<P extends object> = Shared<P> & {
 function denied(): never {
   throw new FormHttpError(404, 'NOT_FOUND');
 }
-function invalid(): never {
-  throw new WireError(400, 'INVALID_PATCH');
-}
 
-function rejectsProtocol(request: Request) {
-  const accept = request.headers.get('accept');
-  return (
-    !!accept &&
-    /application\/vnd\.typehtml\.submission-/i.test(accept) &&
-    explicitMediaQuality(accept, v4Protocol.media) <= 0 &&
-    !/text\/html/i.test(accept)
-  );
-}
 export function createEditRouter<P extends object>(graph: Graph, hooks: EditHooks<P>) {
   const wire = source(graph).wire;
   const store = hooks.store;
@@ -102,57 +88,10 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
         hooks,
         async ({ request, principal, url }) => {
           if (rejectsProtocol(request)) return new Response(null, { status: 406 });
-          const names = [
-            '_bc_csrf',
-            '_bc_patch',
-            '_bc_request',
-            '_bc_lookup',
-            '_bc_undo',
-            ...(hooks.reapply ? ['_bc_reapply'] : []),
-          ];
-          const fields = await readUrlEncodedEntries(
-            request,
-            plan.limits,
-            {},
-            {
-              names,
-            },
+          const { patch: incoming, lookup, original, ref, token } = await readEditRequest(
+            plan, request, principal, hooks, !!hooks.reapply,
           );
-          if (fields.some((f) => !names.includes(f.key))) invalid();
-          const value = (name: string) => fields.find((f) => f.key === name)?.value;
-          const token = value('_bc_csrf');
-          const expected = await hooks.csrfToken({ request, principal });
-          if (!expected || !token) throw new FormHttpError(403, 'CSRF');
-          if (hooks.verifyCsrf) {
-            if ((await hooks.verifyCsrf({ request, principal, token })) !== true)
-              throw new FormHttpError(403, 'CSRF');
-          } else await assertFetchCsrfToken(token, expected);
-          const lookup = value('_bc_lookup');
-          if (lookup !== undefined && lookup !== '1') invalid();
-          const reference = value('_bc_reapply');
-          const undo = value('_bc_undo');
-          let ref: UndoReference | undefined;
-          if (undo !== undefined) {
-            const match = /^([1-9][0-9]*):([A-Za-z0-9_][A-Za-z0-9_.:-]{0,119})$/.exec(undo);
-            if (reference !== undefined || !match || !Number.isSafeInteger(Number(match[1]))) return invalid();
-            ref = freeze({ commit: Number(match[1]), opId: match[2]! });
-          }
-          let original: { batchId: string; baseCommit: number } | undefined;
-          let patch: Patch;
-          try {
-            patch = freeze(decodeStrictJson(value('_bc_patch') ?? '', { integerOnly: true }) as unknown as Patch);
-            checkPatch(plan, patch);
-            if (patch.batchId !== value('_bc_request')) invalid();
-            if (reference !== undefined) {
-              const match = /^(0|[1-9][0-9]*):([A-Za-z0-9_][A-Za-z0-9_.:-]{0,127})$/.exec(reference);
-              if (lookup || !match || match[2] === patch.batchId) return invalid();
-              original = { batchId: match[2]!, baseCommit: Number(match[1]) };
-              checkPatch(plan, { ...patch, ...original });
-            }
-          } catch {
-            return invalid();
-          }
-          const incoming = patch;
+          let patch = incoming;
           const preview = !!(ref && lookup);
           const { documentId, epoch } = patch;
           const ctx: EditAccess<P> = Object.freeze({
@@ -366,7 +305,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             next = freeze({ ...applyChanges(plan, base, patch, published.has(base)), commit: base.commit + 1 });
           } catch (error) {
             if (error instanceof FormHttpError && error.status === 409) return result('conflict');
-            return invalid();
+            return invalidPatch();
           }
           const proof =
             hooks.validationReuse && !ref
