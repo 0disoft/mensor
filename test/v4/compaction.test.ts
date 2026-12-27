@@ -214,6 +214,39 @@ test('failed replay and rejected publication leave the old active version unchan
   expect((await f.send(p)).status).toBe('confirmed');
   await expect(api.restoreHistory(f.store, plan, 'doc', before.version)).rejects.toThrow();
 });
+test('SQLite restore rejects a valid backup with a different row generation without switching history', async () => {
+  const db = new Database(':memory:');
+  try {
+    const f = await fixture(api.sqliteStore(db), 1);
+    const expired = await f.write('a');
+    const live = await f.write('b');
+    const before = await f.state();
+    const archive = db.query<{ data: string }, []>('SELECT data FROM typehtml_history_v4').get();
+    if (!archive) throw Error('expected archived history');
+    const original: api.HistorySegment = JSON.parse(archive.data);
+    const changed = { ...original.base, rows: { ...original.base.rows, [row]: 'other-generation' } };
+    api.checkSnapshot(plan, changed);
+    const damaged = JSON.stringify({ ...original, base: changed });
+    const replace = db.query('UPDATE typehtml_history_v4 SET data = ?');
+    expect(replace.run(damaged).changes).toBe(1);
+    const restore = () => api.restoreHistory(api.sqliteStore(db), plan, 'doc', before.version);
+    await expect(restore()).rejects.toMatchObject({ status: 409, code: 'HISTORY_MISMATCH' });
+    expect(await f.state()).toEqual(before);
+    expect(db.query('SELECT data FROM typehtml_history_v4').get()).toEqual({ data: damaged });
+    expect((await f.send(expired.patch, 'lookup')).status).toBe('expired');
+    expect(await f.send(live.patch, 'lookup')).toMatchObject({ status: 'confirmed', receipt: live });
+
+    expect(replace.run(archive.data).changes).toBe(1);
+    const restored = await restore();
+    expect(restored.snapshot).toEqual(before.snapshot);
+    expect(restored.floor).toBe(before.floor);
+    expect(restored.history).toEqual(before.history);
+    expect(db.query('SELECT data FROM typehtml_history_v4').get()).toBeNull();
+  } finally {
+    db.close();
+  }
+});
+
 test('SQLite failure between quarantine and active CAS rolls back both records', async () => {
   const db = new Database(':memory:');
   try {
