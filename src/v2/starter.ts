@@ -1,3 +1,4 @@
+import { formHead } from '../render/document-style.ts';
 import { VERSION } from '../version.ts';
 import type { Definition } from './graph.ts';
 
@@ -44,7 +45,7 @@ export const graph=await defineForm(definition);
 export const origin='http://127.0.0.1:3000';
 export const csrf=crypto.randomUUID();
 export function page(token,message='') {
- return '<!doctype html><html lang="en"><meta charset="utf-8"><title>Purchase</title><h1>Purchase request</h1><p role="alert">'+escapeHtml(message)+'</p><form method="post" action="'+escapeHtml(graph.plans.send.url)+'"><input type="hidden" name="_bc_csrf" value="'+escapeHtml(token)+'"><label>Quantity <input type="number" min="1" name="quantity" required></label><button>Send</button></form></html>';
+ return '<!doctype html><html lang="en"><meta charset="utf-8">'+${JSON.stringify(formHead)}+'<title>Purchase</title><main><h1>Purchase request</h1><p>Enter a whole number of 1 or more.</p><p role="alert">'+escapeHtml(message)+'</p><form method="post" action="'+escapeHtml(graph.plans.send.url)+'"><input type="hidden" name="_bc_csrf" value="'+escapeHtml(token)+'"><label>Quantity <input type="number" min="1" name="quantity" required></label><button>Send</button></form></main></html>';
 }
 // Local demonstration only. Replace this principal and token with your session implementation.
 const route=createRouter(graph,{allowedOrigins:[origin],authenticate:()=>({id:'demo'}),csrfToken:()=>csrf,authorize:()=>true,

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { formHead, formStyle } from './render/document-style.ts';
 import { mkdir, mkdtemp, open, readdir, rename, rm, rmdir, writeFile, lstat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { isStarterProfile, profileNames, requireFeature, type StarterProfile } from './init-profiles.ts';
@@ -233,9 +235,9 @@ and 422 HTML. It uses synthetic data and needs no browser or listening server.
 }
 
 const INDEX_HTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TypeHTML starter</title></head>
-<body><main><h1>TypeHTML starter</h1>
-<p>A native HTML form with server-side contract validation.</p>
+<html lang="en"><head><meta charset="utf-8">${formHead}<title>TypeHTML starter</title></head>
+<body><main><h1>Send a greeting</h1>
+<p>Enter a name and choose how many greetings to send.</p>
 {{summary}}
 <form id="greeting" method="post" action="/greet" enctype="application/x-www-form-urlencoded" accept-charset="UTF-8">
 <input type="hidden" name="_bc_csrf" value="{{csrf}}">
@@ -254,8 +256,8 @@ const RICH_MANIFEST = { format: WIRE_FORM_FORMAT, id: 'greeting.create', path: '
 const RICH_PREVIEW = { ...RICH_MANIFEST, id: 'greeting.preview', path: '/preview' } as const;
 const RICH_LABELS = { 'contact.name': { label: 'Name' }, quantity: { label: 'Quantity' } };
 const RICH_HTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TypeHTML starter</title></head>
-<body><main><h1>TypeHTML starter</h1>
+<html lang="en"><head><meta charset="utf-8">${formHead}<title>TypeHTML starter</title></head>
+<body><main><h1>Send a greeting</h1>
 <!-- typehtml:form -->
 </main></body></html>
 `;
@@ -387,11 +389,16 @@ function sessionFor(request: Request): Session | null {
   if (session === undefined || session.expiresAt <= Date.now()) { sessions.delete(id); return null; }
   return session;
 }
+const starterHead = ${JSON.stringify(formHead)};
 function html(body: string, status = 200): Response {
+  if (body.startsWith('<h1>')) {
+    body = '<!doctype html><html lang="en"><meta charset="utf-8">' + starterHead +
+      '<title>TypeHTML starter</title><main>' + body + '<a href="/">Start again</a></main></html>';
+  }
   return new Response(body, { status, headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'${withBrowser ? "; script-src 'self'; connect-src 'self'" : ''}",
+    'Content-Security-Policy': "default-src 'none'; style-src 'sha256-${createHash('sha256').update(formStyle).digest('base64')}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'${withBrowser ? "; script-src 'self'; connect-src 'self'" : ''}",
   } });
 }
 ${rich ? richRender(withScenarios, withBrowser, canonical) : PLAIN_RENDER}
@@ -435,7 +442,7 @@ return async (request: Request): Promise<Response> => {
   if (request.method === 'GET' && url.pathname === '/thanks') {
     if (sessionFor(request) === null) return html('<h1>Session expired</h1>', 401);
     const message = (url.searchParams.get('message') ?? '').slice(0, 200);
-    return html('<!doctype html><html lang="en"><meta charset="utf-8"><title>Greeting sent</title><main><h1>' + ${rich ? "(url.searchParams.get('preview') === '1' ? 'Preview: ' : '') + " : ''}escape(message) + '</h1><a href="/">Start again</a></main></html>');
+    return html('<!doctype html><html lang="en"><meta charset="utf-8">'+starterHead+'<title>Greeting sent</title><main><h1>' + ${rich ? "(url.searchParams.get('preview') === '1' ? 'Preview: ' : '') + " : ''}escape(message) + '</h1><a href="/">Start again</a></main></html>');
   }
   return html('<h1>Not found</h1>', 404);
 };

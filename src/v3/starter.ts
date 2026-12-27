@@ -120,7 +120,7 @@ export function page(token, previous) {
     const id = 'quantity-' + sku;
     const value = previous ? previous.get(control.name) ?? '' : '1';
     const invalid = errors.has(control.name);
-    const hint = 'Enter a positive integer.';
+    const hint = 'Use a positive integer.';
     if (invalid) links.push('<a href="#' + id + '">' + label + ' — ' + hint + '</a>');
     const feedback = invalid ? '<small id="' + id + '-error">' + hint + '</small>' : '';
     return '<div class="line"><input ' + attributes(identity) + '><label for="' + id + '">' + label + feedback +
@@ -143,7 +143,7 @@ function receipt(items) {
   const rows = items.map(([label, amount]) => '<div class="line"><dt>' + escapeHtml(label) +
     '</dt><dd>' + escapeHtml(String(amount)) + '</dd></div>');
   return documentPage('Request saved', '<div class="intro"><h1>Request saved</h1>' +
-    '<p>Here are the quantities you saved.</p></div>' + columns + '<dl>' + rows.join('') +
+    '<p>Check the quantities below before starting another request.</p></div>' + columns + '<dl>' + rows.join('') +
     '</dl><footer><p>This demo clears the saved request when the server restarts.</p>' +
     '<a href="/">New request</a></footer>');
 }
