@@ -206,3 +206,21 @@ test("radio group validity and submitted values account for disabled members sep
     if (canOmit) assert.equal(await submit(version, ""), 400);
   }
 });
+
+test("readonly checkboxes may be omitted despite required", async () => {
+  const html = '<form id="pick" method="post" action="/tasks">' +
+    '<input type="checkbox" name="choice" value="red" readonly required></form>';
+  const version = release({ choices: ["red"], html });
+  const ordinary = release({ choices: ["red"], html: html.replace(" readonly", "") });
+  assert.equal(compare(ordinary, ordinary).status, "compatible");
+  assert.deepEqual(compare(version, version).pairs[0].forms[0].issues,
+    [{ code: "required", field: "choice" }]);
+  assert.equal(await submit(version, ""), 400);
+  assert.equal(await submit(version, "choice=red"), 200);
+
+  const input = version.actions[0].input;
+  input.schema.properties.choice = { kind: "boolean" };
+  input.formCodec.bindings[0].decode = { kind: "checkbox", trueValues: ["red"], missing: false };
+  assert.equal(compare(version, version).status, "compatible");
+  assert.equal(await submit(version, ""), 200);
+});

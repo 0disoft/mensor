@@ -101,7 +101,7 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
       group.enabled = true;
       field.values.push(value ?? "on");
     } else if (type === "checkbox") {
-      field.min += Number(required);
+      field.min += Number(required && attribute(control, "readonly") === null);
       field.max++;
       field.values.push(value ?? "on");
     } else if (control.tagName === "select") {
