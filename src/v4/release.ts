@@ -122,7 +122,8 @@ export async function verify(graph: Graph, config: Verification, previous?: Chec
         canonicalJson([plan.id, receipt.patch.documentId, receipt.patch.epoch, commit]);
       if (commits.has(position(receipt.commit))) throw new TypeError('conflicting commit evidence');
       const previousState = commits.get(position(receipt.commit - 1))?.saved;
-      const nextBase = commits.get(position(receipt.commit + 1))?.base;
+      const nextBase =
+        receipt.commit < Number.MAX_SAFE_INTEGER ? commits.get(position(receipt.commit + 1))?.base : undefined;
       if (
         (previousState && canonicalJson(previousState) !== canonicalJson(e.base)) ||
         (nextBase && canonicalJson(nextBase) !== canonicalJson(e.saved))

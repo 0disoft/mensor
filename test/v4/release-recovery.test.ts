@@ -110,6 +110,10 @@ test('structural evidence must agree within a document epoch, regardless of inpu
   await expect(check(record(activeBase, 'second'))).rejects.toThrow('conflicting commit');
   await expect(check(record(initial.saved, 'update'))).rejects.toThrow('duplicate operation');
   await expect(check(record({ ...activeBase, commit: 1 }, 'second'))).rejects.toThrow('disconnected');
+  const last = record({ ...activeBase, commit: Number.MAX_SAFE_INTEGER - 1 }, 'last');
+  expect((await check(last)).actions).toBe(1);
+  const overflow = record({ ...activeBase, commit: Number.MAX_SAFE_INTEGER }, 'overflow');
+  await expect(check(overflow)).rejects.toThrow('invalid commit evidence');
   const valid = await check(record(initial.saved, 'second'));
   expect(valid.actions).toBe(1);
   await expect(
