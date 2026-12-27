@@ -125,6 +125,54 @@ test('restart before dispatch, after commit without reply, and after durable ack
   expect(current.snapshot.entries).toContainEqual({ key: 'b', value: 'two' });
   expect(current.snapshot.entries).toContainEqual({ key: 'privateNote', value: 'secret' });
 });
+test('failed acknowledgement persistence preserves the dispatched attempt and remaining work', async () => {
+  const f = await fixture();
+  await f.open().append(second);
+  const commits: string[] = [];
+  const options = {
+    origin,
+    send: async (request: Request) => {
+      const body = new URLSearchParams(await request.clone().text());
+      if (!body.has('_bc_lookup')) commits.push(body.get('_bc_request')!);
+      return f.send(request);
+    },
+  };
+  const failAcknowledgement = () =>
+    sdk.openEditQueue(plan, JSON.parse(f.disk()), policy, async (next) => {
+      if (!next?.extensions.queue.attempt) throw Error('acknowledgement storage full');
+      f.persist(next);
+    });
+
+  const head = failAcknowledgement();
+  await expect(head.sendNext('one', token, options)).rejects.toThrow('acknowledgement storage full');
+  expect((await f.state()).snapshot.commit).toBe(1);
+  expect(head.draft).toEqual(JSON.parse(f.disk()));
+  expect(head.draft?.extensions.queue).toMatchObject({
+    confirmed: 0, lastCommit: 0, attempt: first, following: [second],
+  });
+  head.stop();
+  expect(await f.open().resume(token, options)).toEqual({ status: 'reapply', batchId: 'two' });
+  expect(commits).toEqual(['one']);
+
+  const tail = failAcknowledgement();
+  await expect(tail.sendNext('two', token, options)).rejects.toThrow('acknowledgement storage full');
+  const saved = await f.state();
+  expect(saved.snapshot.commit).toBe(2);
+  expect(saved.history[1]?.original?.batchId).toBe('two');
+  const replacement = saved.history[1]!.receipt.patch;
+  expect(replacement.batchId).not.toBe('two');
+  expect(replacement.changes).toEqual(second.changes);
+  expect(tail.draft).toEqual(JSON.parse(f.disk()));
+  expect(tail.draft?.extensions.queue).toMatchObject({
+    confirmed: 1, lastCommit: 1, attempt: replacement, following: [],
+  });
+  tail.stop();
+  expect(await f.open().resume(token, options)).toEqual({ status: 'empty' });
+  expect(f.disk()).toBe('null');
+  expect(commits).toEqual(['one', replacement.batchId]);
+  expect(await f.state()).toEqual(saved);
+});
+
 test('lost rebased receipt resolves the replacement, never resubmits the original', async () => {
   const f = await fixture();
   const q = f.open();
