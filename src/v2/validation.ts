@@ -1,4 +1,4 @@
-import { isV3 } from '../v3/protocol.ts';
+import { hasNamedFields } from '../v4/named.ts';
 import { applicationInput, validationAddress } from '../v3/fields.ts';
 import { decode, issueAddress } from './decode.ts';
 import { validateStandard, type StandardSchemaV1 } from '../form/standard-schema.ts';
@@ -19,7 +19,7 @@ export async function validateRequest(
 ) {
   const fields = plan.fields;
   const { value, issues } = decode(plan, business, files);
-  let input: unknown = isV3(plan) ? applicationInput(plan.schema, value) : value;
+  let input: unknown = hasNamedFields(plan) ? applicationInput(plan.schema, value) : value;
   if (!issues.length && validator) {
     const result = await validateStandard(validator, input, {
       signal: request.signal,
@@ -28,7 +28,7 @@ export async function validateRequest(
     if (result.issues) {
       for (const issue of result.issues)
         issues.push({
-          address: isV3(plan) ? validationAddress(plan, value, issue.path) : issueAddress(fields, value, issue.path),
+          address: hasNamedFields(plan) ? validationAddress(plan, value, issue.path) : issueAddress(fields, value, issue.path),
           code: 'INVALID_INPUT',
         });
       if (!issues.length) issues.push({ address: [], code: 'INVALID_INPUT' });

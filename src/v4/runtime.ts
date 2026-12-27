@@ -1,0 +1,271 @@
+import { createBoundaryRequestHandler, FormHttpError } from '../form/boundary.ts';
+import { bindActionHandlers, type ActionHandler } from '../form/action-handlers.ts';
+import { assertFetchCsrfToken } from '../runtime/fetch-crypto.ts';
+import { readUrlEncodedEntries, WireError } from '../runtime/wire.ts';
+import { explicitMediaQuality, htmlQuality } from '../runtime/negotiation.ts';
+import { canonicalJson } from '../contract/canonical-json.ts';
+import { decodeStrictJson } from '../contract/strict-json-data.ts';
+import { v4Protocol } from '../form/action-protocol.ts';
+import { buildRouter, type Hooks as Core, type Context as CoreContext } from '../v2/runtime.ts';
+import { compileRules } from '../v2/rules.ts';
+import { allowsStep } from '../v2/native.ts';
+import { respond } from '../v2/response.ts';
+import { validateRequest } from '../v2/validation.ts';
+import { freeze } from '../v2/graph.ts';
+import { type Plan, type Graph, type Definition, type ActionInput, source } from './graph.ts';
+import { applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
+import { assertStore, current, replace, retained, type AtomicStore, type Receipt } from './store.ts';
+
+type Async<T> = T | Promise<T>;
+export type Context<P> = Omit<CoreContext<P>, 'plan'> & { readonly plan: Plan };
+type Shared<P extends object> = Omit<Core<P>, 'snapshot' | 'authorize' | 'execute' | 'success' | 'invalid'> & {
+  invalid?(issues: readonly import('../v2/address.ts').Issue[], plan: Plan): string;
+};
+export type EditAccess<P> = Readonly<{
+  principal: Readonly<P>;
+  request: Request;
+  plan: Plan;
+  documentId: string;
+  epoch: string;
+  mode: 'lookup' | 'commit';
+}>;
+export type EditHooks<P extends object> = Shared<P> & {
+  store: AtomicStore;
+  retention?: number;
+  principalScope(principal: Readonly<P>): string;
+  access(ctx: EditAccess<P>): Async<boolean>;
+  authorize(ctx: EditAccess<P> & { input: unknown; patch: Patch; base: Snapshot; next: Snapshot }): Async<boolean>;
+  location(ctx: EditAccess<P>, receipt: Receipt): string;
+};
+export type Hooks<P extends object> = Shared<P> & {
+  authorize(ctx: Context<P>): Async<boolean>;
+  execute(ctx: Context<P> & { signal: AbortSignal }): unknown;
+  success(output: unknown, ctx: Context<P>): Async<{ location: string; revision?: string }>;
+};
+function denied(): never {
+  throw new FormHttpError(404, 'NOT_FOUND');
+}
+function invalid(): never {
+  throw new WireError(400, 'INVALID_PATCH');
+}
+
+function rejectsProtocol(request: Request) {
+  const accept = request.headers.get('accept');
+  return (
+    !!accept &&
+    /application\/vnd\.typehtml\.submission-/i.test(accept) &&
+    explicitMediaQuality(accept, v4Protocol.media) <= 0 &&
+    !/text\/html/i.test(accept)
+  );
+}
+export function createEditRouter<P extends object>(graph: Graph, hooks: EditHooks<P>) {
+  const wire = source(graph).wire;
+  const store = hooks.store;
+  assertStore(store);
+  const limit = hooks.retention ?? 256;
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new TypeError('expected positive receipt retention');
+  const routes = new Map<string, (request: Request) => Promise<Response>>();
+  for (const plan of Object.values(graph.plans)) {
+    if (!plan.documentScope) continue;
+    const validator = plan.action.binding ? hooks.validators?.[plan.action.binding] : undefined;
+    if (plan.action.binding && !validator) throw new TypeError('missing runtime binding');
+    if (plan.action.from && !hooks.previous) throw new TypeError('step requires previous');
+    const evaluate = compileRules(plan, hooks.rules);
+    routes.set(
+      plan.url,
+      createBoundaryRequestHandler<P>(
+        { limits: plan.limits, hasPath: (path) => path === plan.url },
+        hooks,
+        async ({ request, principal, url }) => {
+          if (rejectsProtocol(request)) return new Response(null, { status: 406 });
+          const names = ['_bc_csrf', '_bc_patch', '_bc_request', '_bc_lookup'];
+          const fields = await readUrlEncodedEntries(
+            request,
+            plan.limits,
+            {},
+            {
+              names,
+            },
+          );
+          if (fields.some((f) => !names.includes(f.key))) invalid();
+          const value = (name: string) => fields.find((f) => f.key === name)?.value;
+          const token = value('_bc_csrf');
+          const expected = await hooks.csrfToken({ request, principal });
+          if (!expected || !token) throw new FormHttpError(403, 'CSRF');
+          if (hooks.verifyCsrf) {
+            if ((await hooks.verifyCsrf({ request, principal, token })) !== true)
+              throw new FormHttpError(403, 'CSRF');
+          } else await assertFetchCsrfToken(token, expected);
+          const lookup = value('_bc_lookup');
+          if (lookup !== undefined && lookup !== '1') invalid();
+          let patch: Patch;
+          try {
+            patch = freeze(decodeStrictJson(value('_bc_patch') ?? '', { integerOnly: true }) as unknown as Patch);
+            checkPatch(plan, patch);
+            if (patch.batchId !== value('_bc_request')) invalid();
+          } catch {
+            return invalid();
+          }
+          const { documentId, epoch } = patch;
+          const ctx: EditAccess<P> = Object.freeze({
+            request,
+            principal,
+            plan,
+            documentId,
+            epoch,
+            mode: lookup ? 'lookup' : 'commit',
+          });
+          if ((await hooks.access(ctx)) !== true) denied();
+          const owner = hooks.principalScope(principal);
+          if (typeof owner !== 'string' || !owner.trim()) denied();
+          const state = await current(store, plan, documentId);
+          const base = state.snapshot;
+          const reply = respond(wire, plan, request, String(base.commit), url);
+          const accept = request.headers.get('accept');
+          const quality = explicitMediaQuality(accept, v4Protocol.media);
+          const structured = quality > 0 && quality >= htmlQuality(accept);
+          function result(
+            status: 'confirmed' | 'unknown' | 'expired' | 'conflict',
+            receipt?: Receipt,
+            floor = state.floor,
+          ) {
+            if (!structured) {
+              if (receipt) return reply.success({ location: hooks.location(ctx, receipt) });
+              throw new FormHttpError(
+                status === 'expired' ? 410 : 409,
+                status === 'expired' ? 'RESYNC_REQUIRED' : status.toUpperCase(),
+              );
+            }
+            return Response.json(
+              {
+                format: v4Protocol.result,
+                formId: plan.formId,
+                actionId: plan.id,
+                contractDigest: plan.digest,
+                documentId,
+                epoch,
+                batchId: patch.batchId,
+                status,
+                floor,
+                resync: status === 'expired',
+                receipt,
+              },
+              {
+                status: status === 'expired' ? 410 : status === 'conflict' ? 409 : 200,
+                headers: { 'Content-Type': v4Protocol.media, 'Cache-Control': 'no-store', Vary: 'Accept' },
+              },
+            );
+          }
+          if (base.epoch !== epoch) return result('conflict');
+          const prior = state.history.find((h) => h.receipt.patch.batchId === patch.batchId);
+          if (prior) {
+            if (prior.owner !== owner) denied();
+            return canonicalJson(prior.receipt.patch) === canonicalJson(patch)
+              ? result('confirmed', prior.receipt)
+              : result('conflict');
+          }
+          if (patch.baseCommit < state.floor || state.expired.includes(patch.batchId)) return result('expired');
+          if (lookup) return result('unknown');
+          if (
+            state.writer !== 'v4' ||
+            patch.baseCommit !== base.commit ||
+            base.commit >= Number.MAX_SAFE_INTEGER ||
+            patch.changes.some((op) => state.used.includes(op.opId))
+          )
+            return result('conflict');
+          if (plan.action.from && !allowsStep(plan, await hooks.previous!(principal, request)))
+            throw new FormHttpError(409, 'STEP_CONFLICT');
+          let next: Snapshot;
+          try {
+            next = freeze({ ...applyPatch(plan, base, patch), commit: base.commit + 1 });
+          } catch (error) {
+            if (error instanceof FormHttpError && error.status === 409) return result('conflict');
+            return invalid();
+          }
+          const { input, issues } = await validateRequest(
+            plan,
+            next.entries,
+            undefined,
+            request,
+            validator,
+            evaluate,
+          );
+          if (issues.length)
+            return reply.invalid(issues, hooks.invalid && ((items) => hooks.invalid!(items, plan)));
+          checkSnapshot(plan, next);
+          if ((await hooks.authorize({ ...ctx, input, patch, base, next })) !== true) denied();
+          request.signal.throwIfAborted();
+          const receipt: Receipt = freeze({ format: 'typehtml-receipt/4', commit: next.commit, patch });
+          const floor = Math.max(state.floor, next.commit - limit);
+          const response = result('confirmed', receipt, floor);
+          try {
+            await replace(
+              store,
+              plan,
+              state,
+              retained(
+                {
+                  ...state,
+                  snapshot: next,
+                  history: [...state.history, { owner, receipt }],
+                  used: [...state.used, ...patch.changes.map((op) => op.opId)],
+                },
+                floor,
+              ),
+            );
+          } catch (error) {
+            if (error instanceof FormHttpError && error.code === 'EDIT_CONFLICT') return result('conflict');
+            throw error;
+          }
+          return response;
+        },
+      ),
+    );
+  }
+  if (!routes.size) throw new TypeError('expected an edit action');
+  return (request: Request) =>
+    routes.get(new URL(request.url).pathname)?.(request) ?? Promise.resolve(new Response(null, { status: 404 }));
+}
+
+function normal(graph: Graph) {
+  source(graph);
+  return Object.fromEntries(Object.entries(graph.plans).filter(([, p]) => !p.documentScope));
+}
+export function createRouter<P extends object>(graph: Graph, hooks: Hooks<P>, edit?: EditHooks<P>) {
+  const plans = normal(graph);
+  const edits = Object.values(graph.plans).some((p) => p.documentScope);
+  if (edits && !edit) throw new TypeError('explicit atomic edit hooks required');
+  const stateful = edits && edit ? createEditRouter(graph, edit) : undefined;
+  const context = (ctx: CoreContext<P>) => Object.freeze({ ...ctx, plan: plans[ctx.plan.id]! });
+  const ordinary = buildRouter<P>(
+    { ...source(graph).wire, plans },
+    {
+      ...hooks,
+      authorize: (ctx) => hooks.authorize(context(ctx)),
+      execute: (ctx) => hooks.execute(Object.freeze({ ...context(ctx), signal: ctx.signal })),
+      success: (value, ctx) => hooks.success(value, context(ctx)),
+      invalid: hooks.invalid && ((issues, p) => hooks.invalid!(issues, plans[p.id]!)),
+    },
+  );
+  const paths = new Set(Object.values(plans).map((p) => p.url));
+  return (request: Request) => {
+    if (stateful && !paths.has(new URL(request.url).pathname)) return stateful(request);
+    if (rejectsProtocol(request)) return Promise.resolve(new Response(null, { status: 406 }));
+    return ordinary(request);
+  };
+}
+export type ActionHandlers<D extends Definition, P> = {
+  [K in keyof D['actions'] as D['actions'][K] extends { patch: true } ? never : K]: ActionHandler<
+    Omit<Context<P>, 'input'> & { input: ActionInput<D, K> },
+    D['actions'][K]
+  >;
+};
+export function defineActions<const D extends Definition, P extends object>(
+  graph: Graph<D>,
+  hooks: Shared<P>,
+  handlers: ActionHandlers<D, P>,
+  edit?: EditHooks<P>,
+) {
+  const actions = bindActionHandlers<Context<P>>(normal(graph), handlers);
+  return createRouter(graph, { ...hooks, ...actions }, edit);
+}

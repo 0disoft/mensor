@@ -28,7 +28,7 @@ export function decode(
   return { value: applicationInput(plan.schema, value), issues };
 }
 export function validationAddress(
-  plan: Plan,
+  plan: Pick<Plan, 'schema' | 'fields'>,
   wireValue: Record<string, unknown>,
   path: Parameters<typeof issueAddress>[2],
 ) {

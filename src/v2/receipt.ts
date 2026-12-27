@@ -3,7 +3,7 @@ import { digestIdempotencyValue, type IdempotencyJson } from '../form/idempotenc
 import { sha256Utf8, createIdempotencyKey } from '../runtime/fetch-crypto.ts';
 import { FormHttpError } from '../form/boundary.ts';
 import { validateOutputObject } from '../runtime/output.ts';
-import { isV3 } from '../v3/protocol.ts';
+import { hasNamedFields } from '../v4/named.ts';
 import { hash } from './graph.ts';
 import type { Context } from './runtime.ts';
 
@@ -48,9 +48,9 @@ export async function recorded<P>(
     plan.id,
     owner,
   ]);
-  const format = isV3(plan) ? 'typehtml-receipt/3' : 'typehtml-receipt/2';
-  const execution = isV3(plan) ? { executionVersion: plan.executionVersion } : {};
-  const identity = isV3(plan)
+  const format = hasNamedFields(plan) ? 'typehtml-receipt/3' : 'typehtml-receipt/2';
+  const execution = hasNamedFields(plan) ? { executionVersion: plan.executionVersion } : {};
+  const identity = hasNamedFields(plan)
     ? [format, plan.executionVersion, wireValue, policy.identify ? policy.identify(ctx) : null]
     : policy.identify ? policy.identify(ctx) : ctx.input;
   const inputDigest = await digestIdempotencyValue(
@@ -87,7 +87,7 @@ export async function recorded<P>(
           );
   if (
     value?.format !== format ||
-    (isV3(plan) && value.executionVersion !== plan.executionVersion) ||
+    (hasNamedFields(plan) && value.executionVersion !== plan.executionVersion) ||
     value.inputDigest !== inputDigest ||
     !Object.hasOwn(value, 'result') ||
     typeof value.contract !== 'string' ||

@@ -22,7 +22,7 @@ export { controlName };
 export type Result =
   | { status: 'success'; location: string; revision: string }
   | { status: 'invalid'; issues: readonly Issue[]; revision: string };
-async function bounded(response: Response, signal?: AbortSignal) {
+export async function bounded(response: Response, signal?: AbortSignal) {
   const reader = response.body?.getReader();
   if (!reader) throw new TypeError('missing response');
   const abort = () => {
