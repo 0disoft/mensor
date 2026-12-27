@@ -311,6 +311,29 @@ Custom stores must advertise typehtml-atomic/1 and implement load and linearizab
 
 If still staged, keep the v3 writer. After activation use pauseWrites, review the returned version, snapshot, receipts and unresolved external requests, then call releaseToV3(store, id, reviewedVersion). It projects only the exact reviewed contract, checks wire values, assigns a fresh v3 revision and atomically switches writer. Keep the stored record and use its legacy snapshot and legacyWrite on the rollback path. Previously issued v3 revisions cannot write. This is a one-way release. A new migration requires a new reviewed baseline. If the round trip fails, leave writes paused and investigate. Only use resumeWrites before releasing ownership. Never overwrite newer commits with an old backup.
 
+## Verifying edit recovery (4.9)
+
+Start with the existing `typehtml-verify/8` config below. Keep its structural evidence.
+Add `recovery: { mode: 'observe', policy }`. Use synthetic documents only.
+The [installed package probe](../scripts/probes/v4-commit.mjs) builds a complete config.
+
+- Set `policy.baseline` to the previous `{ build, definition }`. The top-level build and contract identify the candidate. Use distinct build IDs and the reviewed 4.8 approval for each edit action.
+- Set `retention` and match enabled features with `compaction: { every, reconnect, undo }`, `reapply`, `undoFields` and `deterministic` rule versions. Use the same values as the application. The probe advances through the longest retention window plus a rotation, so work scales with the window.
+- Supply one `policy.fixtures` entry per edit action with `{ approval, base, patch }`. Use a commit-zero baseline snapshot and one set operation changing an existing text value. For a collection, target a row and include a separate `reinsert` patch on the same base that deletes and reinserts that row with the same key and values but a new generation.
+
+```sh
+typehtml verify v4 --contract new.json --config probe.json --collect-recovery recorded.json
+typehtml verify v4 --contract new.json --config recorded.json
+```
+
+Collection writes a new config including fixtures and observations. Choose an unused path and protect the file in CI. Each case uses a fresh memory store and actual edit requests. For custom rules or validators use `await collectRecoveryEvidence(graph, { environment, build, policy }, buildInfo => bindingsFor(buildInfo))` with isolated, side-effect-free bindings and assign the returned array to `recovery.evidence`. The CLI does not load application callbacks.
+
+Baseline → baseline, baseline → candidate, candidate → baseline and candidate → candidate each exercise a lost save acknowledgement, row replacement (collections only), delayed duplicate, expired history and revoked access. Verification compares original batch and operation IDs, total and original commit counts, final snapshot digest, outcome, retention floor and checkpoint. Changing the environment, builds, contracts, approvals, feature settings or fixtures requires fresh evidence.
+
+Inspect `result.recovery.status` in observation mode. Promote the recorded config to `mode: 'required'` only after review. Complete matching evidence passes. Missing, stale or duplicate cases are unverified (hold). A current observation contradicting expected state or counts is blocked even with other cases missing. Both hold and block exit 2 in required mode. To disable enforcement, return to observe or remove recovery entirely (off, unverified). Neither changes the normal structural exit behavior. A mode change updates the verification checkpoint.
+
+This verifies the supplied cases. The host is responsible for trustworthy inputs, real storage durability, actual authorization and deployment checks.
+
 ## Structural checks
 
 ```sh

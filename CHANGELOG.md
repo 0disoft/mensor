@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.9.0
+
+- Added [optional edit recovery verification](docs/MIGRATING_V4.md#verifying-edit-recovery-49) across baseline, forward, rollback and candidate builds. Collect reproducible evidence with the SDK or CLI and opt into a required gate after observation.
+
 ## 4.8.0
 
 - Added [reviewed v4 build transitions](docs/MIGRATING_V4.md#moving-pending-edits-between-approved-builds-48) with conditional document cutover, pending queue reconciliation, reversible batch mappings and a rollback path that preserves confirmed edits.
