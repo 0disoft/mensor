@@ -57,8 +57,8 @@ export async function bounded(response: Response, signal?: AbortSignal) {
     reader.releaseLock();
   }
 }
-export async function readResult(response: Response, target: Target, origin: string): Promise<Result> {
-  return parseResult(response, target, origin);
+export async function readResult(response: Response, target: Target, origin: string, signal?: AbortSignal): Promise<Result> {
+  return parseResult(response, target, origin, signal);
 }
 async function parseResult(response: Response, target: Target, origin: string, signal?: AbortSignal): Promise<Result> {
   const protocol = protocolFor(target);

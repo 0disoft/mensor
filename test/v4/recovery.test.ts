@@ -161,6 +161,42 @@ test('unknown, mismatched and expired lookups never execute a write', async () =
   expect(await api.lookupEdit(plan, patch, 'token', opts)).toEqual({ status: 'expired', floor: 1, resync: true });
   expect(writes).toEqual(['alice']);
 });
+for (const phase of ['before-read', 'reading-422']) {
+  test('cancelling an edit releases the response body: ' + phase, async () => {
+    const { session, patch } = await setup();
+    const stop = new AbortController();
+    const reason = new Error('stop edit');
+    let cancelled: unknown;
+    let requests = 0;
+    const saving = api.savePending(session, 'token', {
+      origin,
+      signal: stop.signal,
+      recovery: 'auto',
+      send: async () => {
+        requests++;
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            stop.abort(reason);
+            if (!cancelled) controller.close();
+          },
+          cancel(error) {
+            cancelled = error;
+          },
+        }, { highWaterMark: 0 });
+        if (phase === 'before-read') stop.abort(reason);
+        return new Response(stream, {
+          status: phase === 'before-read' ? 200 : 422,
+          headers: { 'content-type': api.MEDIA },
+        });
+      },
+    });
+    await expect(saving).rejects.toThrow('stop edit');
+    expect(cancelled).toBe(reason);
+    expect(requests).toBe(1);
+    expect(session.pending).toBe(patch);
+  });
+}
+
 test('manual loss, abort and rejected responses do not trigger lookup', async () => {
   for (const mode of ['manual', 'abort', 'denied']) {
     const { session, send, user, patch } = await setup();

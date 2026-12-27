@@ -177,9 +177,13 @@ async function exchange(
   });
   request.signal.throwIfAborted();
   const response = await (options.send ?? fetch)(request);
-  request.signal.throwIfAborted();
+  if (request.signal.aborted) {
+    void response.body?.cancel(request.signal.reason).catch(() => {});
+    request.signal.throwIfAborted();
+  }
   if (response.status === 422) {
-    const result = await client.readResult(response, target, origin);
+    const result = await client.readResult(response, target, origin, request.signal);
+    request.signal.throwIfAborted();
     if (result.status === 'invalid') return result;
   }
   if (response.headers.get('content-type')?.split(';')[0] !== MEDIA) {
