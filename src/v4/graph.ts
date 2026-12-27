@@ -95,10 +95,17 @@ export function decode(plan: Plan, entries: Parameters<typeof read>[1], files?: 
   return { value: applicationInput(plan.schema, value), issues };
 }
 export function compareForms(before: Graph, after: Graph) {
-  return {
-    ...legacy.compareForms(source(before), source(after)),
-    changedScopes: Object.keys(before.plans).filter(
-      (id) => before.plans[id]?.documentScope !== after.plans[id]?.documentScope,
-    ),
-  };
+  const report = legacy.compareForms(source(before), source(after));
+  const actions = [...new Set([...Object.keys(before.plans), ...Object.keys(after.plans)])];
+  const routes = actions.filter((id) => before.plans[id]?.url !== after.plans[id]?.url);
+  const changedScopes = Object.keys(before.plans).filter(
+    (id) => before.plans[id]?.documentScope !== after.plans[id]?.documentScope,
+  );
+  for (const action of changedScopes) {
+    if (!after.plans[action]) continue; // Already reported as a removed action.
+    const node = '@documentScope';
+    report.changes.push({ action, node, reason: 'policy', risk: 'breaking', affected: [] });
+    report.directions.push({ action, node, forward: 'breaking', rollback: 'breaking' });
+  }
+  return { ...report, before: before.digest, after: after.digest, routes, changedScopes };
 }

@@ -96,6 +96,27 @@ async function fixture(undo = false) {
     transition.transfer(store, source, d, policy, (ctx) => ctx.scope === flags.id && flags.allowed);
   return { store, flags, inputs, state, activate, rollback, transfer, old: client(A), next: client(B) };
 }
+test('v4 comparison tracks the actual contract and route when only document scope changes', async () => {
+  const changed = await sdk.defineForm({
+    ...definition,
+    actions: { save: { ...action, documentScope: 'invoices' } },
+  });
+  expect(changed.plans.save!.url).not.toBe(a.url);
+  const diff = sdk.compareForms(A.graph, changed);
+  expect(diff.before).toBe(A.graph.digest);
+  expect(diff.after).toBe(changed.digest);
+  expect(diff.routes).toEqual(['save']);
+  expect(diff.changedScopes).toEqual(['save']);
+  expect(diff.changes).toContainEqual({
+    action: 'save', node: '@documentScope', reason: 'policy', risk: 'breaking', affected: [],
+  });
+  expect(diff.directions).toContainEqual({
+    action: 'save', node: '@documentScope', forward: 'breaking', rollback: 'breaking',
+  });
+  expect(sdk.compareForms(changed, changed).routes).toEqual([]);
+  expect(sdk.compareForms(A.graph, B.graph).routes).toEqual(['save']);
+});
+
 test('only the reviewed pair, owners, and execution semantics can switch', async () => {
   expect(approval.mapping).toContainEqual({ id: 'n', owner: A.graph.owners.n!, from: 'label', to: 'title' });
   await expect(sdk.createEditTransition(A, { ...B, build: 'other' }, approval)).rejects.toThrow('unapproved');
