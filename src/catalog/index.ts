@@ -189,7 +189,8 @@ export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): strin
   if (catalog.forms.length > 1) {
     html.append('<div class="directory"><nav id="forms" aria-label="Jump to form"><strong>Forms</strong>');
     catalog.forms.forEach((form, index) => {
-      html.append('<a href="#form-' + index + '">'); html.text(form.id); html.append('</a>');
+      html.append('<a href="#form-' + index + '">'); html.text(form.id);
+      html.append('<small>'); html.text(form.method); html.append(' '); html.text(form.path); html.append('</small></a>');
     });
     html.append('</nav><div>');
   }
@@ -204,7 +205,8 @@ export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): strin
       if (protocolIndex > 0) html.append(', ');
       html.append('<code>'); html.text(name); html.append('</code>');
     }
-    html.append('</dd></div></dl>\n<table><caption>Declared wire fields</caption><thead><tr><th scope="col">Name</th><th scope="col">Presence</th><th scope="col">Codec and constraints</th></tr></thead><tbody>');
+    html.append('</dd></div></dl>\n<nav aria-label="Declaration sections"><a href="#fields-' + index + '">Fields (' + form.fields.length + ')</a><a href="#limits-' + index + '">Transport limits</a></nav>');
+    html.append('<table id="fields-' + index + '" tabindex="-1"><caption>Declared wire fields</caption><thead><tr><th scope="col">Name</th><th scope="col">Presence</th><th scope="col">Codec and constraints</th></tr></thead><tbody>');
     for (const [fieldIndex, field] of form.fields.entries()) {
       if (fieldIndex > 0) html.append('\n');
       html.append('<tr><th scope="row"><code>'); html.text(field.name);
@@ -214,7 +216,7 @@ export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): strin
       html.text(schema.length < 110 ? schema.replace(/\n */g, ' ') : schema);
       html.append('</pre></td></tr>');
     }
-    html.append('</tbody></table>\n<h3>Transport limits</h3><dl class="limits">');
+    html.append('</tbody></table>\n<h3 id="limits-' + index + '" tabindex="-1">Transport limits</h3><dl class="limits">');
     for (const [key, value] of Object.entries(form.limits)) {
       html.append('<div><dt><code>'); html.text(key);
       html.append('</code></dt><dd>'); html.text(String(value)); html.append('</dd></div>');

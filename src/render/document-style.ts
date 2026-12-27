@@ -1,7 +1,7 @@
 // Standalone pages only. Embeddable controls inherit the host's styles.
 export const base = `
 *{box-sizing:border-box}
-body{margin:0;color:#142e2e;background:#faf9f5;font:16px/1.52 system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+body{margin:0;color:#142e2e;background:#f7faf8;font:16px/1.52 system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 h1,h2,h3,p,pre,dl,dd{margin:0}
 h1,h2,h3{line-height:1.18;letter-spacing:-.035em}
 h1{font-weight:680;text-wrap:balance;font-size:clamp(1.9rem,4vw,3rem)}
@@ -156,19 +156,29 @@ main>:is(.comparison,table,h2,p){grid-column:1/-1}
 
 export const catalogStyle = `
 .directory{display:grid;grid-template-columns:minmax(12rem,22%) minmax(0,1fr);gap:clamp(2rem,5vw,4rem);margin-top:2.6rem}
-.directory nav{position:sticky;top:1rem;margin:0;display:block;align-self:start;max-height:calc(100vh - 2rem);overflow:auto;border-top:2px solid #00665b}
-.directory nav strong,.directory nav a{display:block;padding:.6rem .4rem;border-bottom:1px solid #d5dcd6}
-.directory nav a{font:500 .92rem/1.5 Consolas,monospace;text-decoration:none}
-.directory nav a:hover,.directory nav a:focus-visible{background:#e3eeea;outline-offset:-3px}
+.directory>nav{position:sticky;top:1rem;margin:0;display:block;align-self:start;max-height:calc(100vh - 2rem);overflow:auto;border-top:2px solid #00665b}
+.directory>nav strong,.directory>nav a{display:block;padding:.6rem .4rem;border-bottom:1px solid #d5dcd6}
+.directory>nav a{font:500 .92rem/1.5 Consolas,monospace;text-decoration:none}
+.directory>nav a:hover,.directory>nav a:focus-visible{background:#e3eeea;outline-offset:-3px}
 .directory section:first-child{margin-top:0}
+.directory>nav small{display:block;color:#465b59;margin-top:.25rem;font-size:.8rem}
+section>nav{font-size:.92rem;margin:.6rem 0 0}
+section>nav a,.back{display:inline-flex;align-items:center;min-height:44px}
 section>h2{font-size:1.65rem}
+section table,section h3{scroll-margin-top:1rem}
+section table:target caption,section h3:target{color:#00665b;text-decoration:underline;text-underline-offset:.25em}
+section caption{margin-top:.6rem}
+section>dl:not(.limits){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
+section td pre{font-size:.87rem}
+@media(min-width:42.01rem){section thead th{position:sticky;top:0;background:#e3eeea}}
+@media(max-width:55rem){.directory>nav small{display:none}}
 section:target h2{text-decoration:underline;text-underline-offset:.2em}
 .route code{user-select:all}
 section>dl:not(.limits){padding-bottom:1.25rem;border-bottom:1px solid #bdcec6}
-.back{display:inline-block;margin-top:1.25rem;font-size:.9rem}
-.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));border-block:1px solid #d5dcd6;padding:.8rem 0;justify-content:space-between;gap:1rem}
+.back{margin-top:1.25rem;font-size:.9rem}
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));border-block:1px solid #d5dcd6;padding:.8rem 0;justify-content:space-between;gap:1rem}
 .limits dd{font-weight:600}
-@media(max-width:55rem),print{.directory{display:block}.directory nav{position:static;max-height:none;display:flex;gap:0 1rem;margin-bottom:1.6rem}}
+@media(max-width:55rem),print{.directory{display:block}.directory>nav{position:static;max-height:none;display:flex;gap:0 1rem;margin-bottom:1.6rem}}
 @media(max-width:42rem){.limits{grid-template-columns:1fr;gap:.4rem}.limits>div{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem}}
-@media print{.back,.directory nav{display:none}}
+@media print{.back,.directory>nav{display:none}}
 `;
