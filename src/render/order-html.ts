@@ -16,9 +16,11 @@ function page(title: string, body: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
+<link rel="stylesheet" href="/_typehtml/order.css">
 </head>
 <body>
 <main>
+<header>TypeHTML <span>주문</span></header>
 ${body}
 </main>
 </body>
@@ -39,6 +41,7 @@ export function renderLogin(message?: string): string {
   return page(
     '로그인',
     `<h1>로그인</h1>
+<p>주문에 사용할 테넌트와 계정 정보를 입력해 주세요.</p>
 ${message === undefined ? '' : `<p role="alert">${escapeHtml(message)}</p>`}
 <form method="post" action="/login">
 <label for="tenantId">테넌트</label>
@@ -52,12 +55,16 @@ ${message === undefined ? '' : `<p role="alert">${escapeHtml(message)}</p>`}
   );
 }
 
+function productSummary(view: OrderPageView): string {
+  return `<div class="product"><h2>${escapeHtml(view.productName)}</h2>
+<p>단가: ${money(view.unitPriceMinor, view.currency)}</p></div>`;
+}
+
 export function renderStart(view: OrderPageView, csrfToken: string, beginPath: string): string {
   return page(
     '주문 시작',
     `<h1>주문 시작</h1>
-<p>${escapeHtml(view.productName)}</p>
-<p>단가: ${money(view.unitPriceMinor, view.currency)}</p>
+${productSummary(view)}
 <form id="begin-draft" method="post" action="${escapeHtml(beginPath)}" enctype="application/x-www-form-urlencoded" accept-charset="UTF-8">
 <input type="hidden" name="_bc_csrf" value="${escapeHtml(csrfToken)}">
 <input type="hidden" name="productId" value="${escapeHtml(view.productId)}">
@@ -82,9 +89,8 @@ export function renderForm(
   const hasErrors = quantityInvalid || productInvalid || state.formErrors.length > 0;
   return page(
     hasErrors ? '입력값을 확인해 주세요' : '주문서',
-    `<h1>주문서</h1>
-<p>${escapeHtml(view.productName)}</p>
-<p>단가: ${money(view.unitPriceMinor, view.currency)}</p>
+    `<div class="checkout"><div><h1>주문서</h1>
+${productSummary(view)}</div><div>
 ${hasErrors ? `<section aria-labelledby="errors-title" role="alert"><h2 id="errors-title">수정할 항목</h2>
 ${quantityInvalid ? `<p><a href="#quantity">수량: ${(state.fieldErrors.quantity ?? []).map(escapeHtml).join(', ')}</a></p>` : ''}
 ${productInvalid ? `<p>상품: ${(state.fieldErrors.productId ?? []).map(escapeHtml).join(', ')}</p>` : ''}
@@ -111,7 +117,7 @@ ${state.formErrors.map((error) => `<p>${escapeHtml(error)}</p>`).join('')}
 ${fieldErrors('quantity-error', state.fieldErrors.quantity)}
 ${productInvalid ? fieldErrors('productId-error', state.fieldErrors.productId) : ''}
 <button type="submit">주문 확정</button>
-</form>`,
+</form></div></div>`,
   );
 }
 
@@ -119,8 +125,8 @@ export function renderReceipt(receipt: PublicReceipt): string {
   return page(
     '주문 접수',
     `<h1>주문 접수</h1>
-<p>주문 번호: <strong>${escapeHtml(receipt.orderId)}</strong></p>
-<p>합계: ${money(receipt.totalMinor, receipt.currency)}</p>
+<p class="receipt">주문 번호: <strong>${escapeHtml(receipt.orderId)}</strong></p>
+<p class="total">합계: ${money(receipt.totalMinor, receipt.currency)}</p>
 <p>상태: ${escapeHtml(receipt.state)}</p>`,
   );
 }
@@ -138,9 +144,9 @@ export function renderErrorPage(
   return page(
     '요청을 처리할 수 없습니다',
     `<h1>요청을 처리할 수 없습니다</h1>
-<p>상태: ${status}</p>
-<p>${escapeHtml(message)}</p>
+<p role="alert">${escapeHtml(message)}</p>
 ${guidance === '' ? '' : `<p>${guidance}</p>`}
+<p class="status">상태: ${status}</p>
 ${link === undefined ? '' : `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>`}`,
   );
 }

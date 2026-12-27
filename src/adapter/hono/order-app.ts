@@ -1,3 +1,4 @@
+import { orderStyle } from '../../render/order-style.ts';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { LoadedBoundaryContract } from '../../contract/types.ts';
@@ -79,7 +80,9 @@ export function createOrderApp(options: OrderAppOptions) {
       c.header('X-Content-Type-Options', contract.headers.xContentTypeOptions);
       c.header('Referrer-Policy', contract.headers.referrerPolicy);
       c.header('Content-Security-Policy', contract.headers.contentSecurityPolicy);
-      c.header('Content-Type', contract.headers.contentType);
+      if (c.res.headers.get('Content-Type') !== 'text/css; charset=utf-8') {
+        c.header('Content-Type', contract.headers.contentType);
+      }
     }
   });
 
@@ -100,6 +103,8 @@ export function createOrderApp(options: OrderAppOptions) {
     if (error instanceof RateLimitUnavailableError) return html(c, error.status, renderErrorPage(error.status, error.code));
     return html(c, 500, renderErrorPage(500, 'INTERNAL_ERROR'));
   });
+
+  app.get('/_typehtml/order.css', (c) => c.body(orderStyle, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
 
   app.get('/login', (c) => {
     assertAccept(c.req.raw);

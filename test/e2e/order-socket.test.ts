@@ -53,6 +53,11 @@ describe('order demo over a real socket', () => {
       const start = await fetch(base + '/orders/new?productId=p_100', { headers: { cookie } });
       expect(start.status).toBe(200);
       const startHtml = await start.text();
+      expect(startHtml).toContain('href="/_typehtml/order.css"');
+      const style = await fetch(base + '/_typehtml/order.css');
+      expect(style.status).toBe(200);
+      expect(style.headers.get('content-type')).toContain('text/css');
+      expect(await style.text()).toContain('.checkout');
       const csrf = startHtml.match(/name="_bc_csrf" value="([^"]+)"/)?.[1];
       expect(csrf).toBeTruthy();
 
