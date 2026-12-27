@@ -72,3 +72,23 @@ test("a synchronous termination exception still settles and releases the streams
   assert.deepEqual(await settlement.promise, { kind: "termination-failed" });
   assert.ok(child.stdin.destroyed && child.stdout.destroyed && child.stderr.destroyed);
 });
+
+test("a kill error after launch is a termination failure even if close follows", async () => {
+  const child = fakeChild();
+  child.pid = 123;
+  const settlement = createBoundedChildSettlement(child, {
+    terminate() { child.emit("error", new Error("kill failed")); },
+  });
+  settlement.requestTermination();
+  child.emit("close", 1);
+  assert.deepEqual(await settlement.promise, { kind: "termination-failed" });
+  assert.ok(child.stdin.destroyed && child.stdout.destroyed && child.stderr.destroyed);
+});
+
+test("cancellation before a failed spawn does not mask the launch error", async () => {
+  const child = fakeChild();
+  const settlement = createBoundedChildSettlement(child, { terminate() {} });
+  settlement.requestTermination();
+  child.emit("error", new Error("spawn failed"));
+  assert.deepEqual(await settlement.promise, { kind: "spawn-error" });
+});
