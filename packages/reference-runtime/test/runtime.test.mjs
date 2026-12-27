@@ -323,6 +323,21 @@ test("keeps local redirect paths, queries, and fragments intact", async () => {
   }
 });
 
+test("encodes Unicode redirect components without escaping existing percent sequences", async () => {
+  const location = "/작업/📋?next=%2Fsettings&q=서울#완료";
+  const runtime = createReferenceRuntime({
+    manifest: manifest(),
+    actionGuard: () => ({ allowed: true }),
+    handlers: { '["tasks","create"]': () => ({ kind: "redirect", location }) },
+  });
+  const response = await runtime.handle(request(
+    "title=Ship&count=2&ratio=0.5&priority=low&tag=x&_csrf=token",
+  ));
+  assert.equal(response.status, 303);
+  const url = new URL(location, "https://example.test");
+  assert.equal(response.headers.get("location"), url.pathname + url.search + url.hash);
+});
+
 test("keeps guard, handler, redirect, and header failures generic", async () => {
   const denied = createReferenceRuntime({
     manifest: manifest(),

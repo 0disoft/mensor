@@ -145,7 +145,9 @@ function handlerResponse(result: HandlerResult): Response {
     if (!isSafeRedirect(result.location)) {
       throw new TypeError("Handler returned an unsafe redirect.");
     }
-    return new Response(null, { status: 303, headers: { location: result.location } });
+    // Headers require byte strings. Preserve existing escapes and path segments.
+    const location = result.location.replace(/\P{ASCII}/gu, encodeURIComponent);
+    return new Response(null, { status: 303, headers: { location } });
   }
   const status = result.status ?? 200;
   if (!Number.isInteger(status) || status < 200 || status > 599 || status === 204 || status === 304) {
