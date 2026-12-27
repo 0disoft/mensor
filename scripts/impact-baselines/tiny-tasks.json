@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "snapshot": {
+    "schemaVersion": 1,
+    "report": {
+      "schemaVersion": 3,
+      "producer": {
+        "name": "mensor",
+        "version": "1.2.0"
+      },
+      "analysisId": "sha256:ee06ce0b8bb2ee57abd2df590204d47337e7e1bb8e9b5c942867356756909181",
+      "deployment": "manifest",
+      "actions": [
+        {
+          "key": [
+            "tasks",
+            "tasks.create"
+          ],
+          "path": "/tasks",
+          "form": {
+            "file": "src/features/tasks/views/index.html",
+            "range": {
+              "start": {
+                "line": 3,
+                "character": 4
+              },
+              "end": {
+                "line": 3,
+                "character": 41
+              }
+            },
+            "contentDigest": "sha256:3206f0e2a9730b262e97862408f36ef01e0bf556431e1bb028f234267a3b149a"
+          },
+          "handler": {
+            "file": "src/features/tasks/server/create-task.ts",
+            "range": {
+              "start": {
+                "line": 0,
+                "character": 16
+              },
+              "end": {
+                "line": 0,
+                "character": 26
+              }
+            },
+            "contentDigest": "sha256:d9b4c6a850162fb87e9b24c5bac6f1557c5d74efd90687eb596274e874953f49"
+          },
+          "registration": null,
+          "call": null,
+          "state": "verified",
+          "reasons": []
+        }
+      ],
+      "status": "passed",
+      "inspection": {
+        "filePlacement": {
+          "state": "checked",
+          "basis": "file-roles"
+        },
+        "forms": {
+          "state": "checked",
+          "basis": "static-html-form-index"
+        },
+        "handlers": {
+          "state": "checked",
+          "basis": "static-module-facts"
+        },
+        "moduleBoundaries": {
+          "state": "not-configured",
+          "basis": "module-graph"
+        },
+        "ownership": {
+          "state": "not-configured",
+          "basis": "ownership-rules"
+        },
+        "routes": {
+          "state": "not-configured",
+          "basis": "route-index"
+        },
+        "runtimeSemantics": {
+          "state": "out-of-scope",
+          "basis": "none"
+        }
+      },
+      "diagnostics": [],
+      "summary": {
+        "errorCount": 0,
+        "warningCount": 0
+      }
+    },
+    "targets": [
+      {
+        "key": [
+          "tasks",
+          "tasks.create"
+        ],
+        "handlerExport": "createTask",
+        "formId": "create-task",
+        "documentPath": "/tasks",
+        "page": true
+      }
+    ],
+    "scope": {
+      "routeSources": [],
+      "formIndexEvidence": [],
+      "fileRoles": [
+        {
+          "role": "server",
+          "withinFeature": "server"
+        },
+        {
+          "role": "route",
+          "withinFeature": "routes"
+        },
+        {
+          "role": "view",
+          "withinFeature": "views"
+        }
+      ],
+      "boundaries": [],
+      "ownershipRules": []
+    }
+  },
+  "symbols": [
+    {
+      "file": "src/features/tasks/server/create-task.ts",
+      "name": "createTask",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 1
+        }
+      },
+      "digest": "sha256:f0f7298f0430c766ca474eff9b929468037a90eae9455503732914c0f28cd11d",
+      "unknown": false,
+      "dependencies": []
+    }
+  ]
+}

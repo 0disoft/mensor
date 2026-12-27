@@ -84,7 +84,7 @@ export function extractModuleFact(
   };
 }
 
-function sourceStructuralDepthExceeds(sourceText: string, limit: number): boolean {
+export function sourceStructuralDepthExceeds(sourceText: string, limit: number): boolean {
   const scanner = ts.createScanner(
     ts.ScriptTarget.ES2022,
     true,
@@ -658,7 +658,7 @@ function nodeRange(node: ts.Node, sourceFile: ts.SourceFile): SourceRange {
   };
 }
 
-function scriptKind(fileName: string): ts.ScriptKind {
+export function scriptKind(fileName: string): ts.ScriptKind {
   if (fileName.endsWith(".tsx")) {
     return ts.ScriptKind.TSX;
   }

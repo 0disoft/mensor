@@ -6,6 +6,7 @@ import {
   type ActionEvidence,
   type ContentDigest,
   type EvidenceSnapshot,
+  type ImpactIndex,
   parseFeatureContract,
   parseFormIndex,
   parseProjectContractV2,
@@ -35,6 +36,7 @@ import {
   type CompilerPerformanceMetrics,
   type CompilerPhase,
 } from "./compiler-timing.js";
+import { buildImpactIndex } from "./impact-index.js";
 import { collectEvidence } from "./action-evidence.js";
 import { checkFeatureForms } from "./form-rule.js";
 import { FormIndexFailure, createContentDigest, verifyExternalFormIndex } from "./form-index.js";
@@ -66,13 +68,14 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.1.0";
+const defaultProducerVersion = "1.2.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
   readonly report: DiagnosticReportV3;
   readonly manifest?: RuntimeManifestV2;
   readonly snapshot: () => EvidenceSnapshot;
+  readonly impact: (snapshot: EvidenceSnapshot) => Promise<ImpactIndex>;
   readonly inputFiles: () => readonly string[];
 }
 
@@ -92,6 +95,22 @@ export async function snapshotProject(options: CheckProjectOptions): Promise<
 > {
   const result = await checkProjectInternal(options);
   return result.ok ? { ok: true, snapshot: result.snapshot() } : result;
+}
+
+export async function indexProjectImpact(options: CheckProjectOptions): Promise<
+  { readonly ok: true; readonly index: ImpactIndex } | CheckProjectFailure
+> {
+  const result = await checkProjectInternal(options);
+  if (!result.ok) return result;
+  try {
+    return { ok: true, index: await result.impact(result.snapshot()) };
+  } catch (error) {
+    if (error instanceof InputFailure) {
+      return failure({ kind: error.kind, code: error.code, message: error.message,
+        ...(error.file ? { file: error.file } : {}) });
+    }
+    return failure({ kind: "internal", code: "impact.failed", message: "Cannot construct an impact index." });
+  }
 }
 
 export interface MeasuredCheckProjectResult {
@@ -447,6 +466,7 @@ async function checkProjectInternal(
     return {
       ok: true, report, ...(manifest ? { manifest } : {}),
       // Capture the actual parsed inputs of this check. No second filesystem walk.
+      impact: evidence => buildImpactIndex(evidence, discovered, readSource),
       snapshot: () => ({
         schemaVersion: 1, report,
         targets: parsedFeatures.flatMap(({ feature }) => feature.actions.map(action => ({

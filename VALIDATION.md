@@ -1,5 +1,13 @@
 # Validation
 
+## 1.2 impact review
+
+The CLI tests include a seven-mutation impact oracle. The isolated consumer
+checks the installed impact commands and both public schemas. Migration checks
+pair the three reviewed graph indexes with their evidence snapshots. Run
+`node scripts/review-impact.mjs` after building to inspect the optional PR summary.
+See [impact acceptance](docs/releasing/1.2.0.md).
+
 ## 1.1 comparison
 
 The test suite covers evidence comparison, rename approval and unchanged check output. Package smoke invokes snapshot and compare from a local installation. The separate pull-request workflow job compares three maintained deployments with versioned baselines. See [comparison acceptance](docs/releasing/1.1.0.md).

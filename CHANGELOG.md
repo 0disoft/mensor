@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.0] - Release candidate
+
+Trace changed exports to forms across two revisions, including removed
+connections and uncertain references. See [impact review](docs/releasing/1.2.0.md).
+
 ## [1.1.0] - Release candidate
 
 Add read-only evidence snapshots and comparison, explicit rename approvals

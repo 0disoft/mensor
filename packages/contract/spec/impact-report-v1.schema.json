@@ -1,0 +1,343 @@
+{
+  "$id": "impact-report-v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "analyzerVersion",
+    "baselineId",
+    "currentId",
+    "currentStatus",
+    "comparisonStatus",
+    "changes",
+    "affected",
+    "summary"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "analyzerVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "baselineId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "currentId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "currentStatus": {
+      "enum": [
+        "passed",
+        "failed",
+        "unverified"
+      ]
+    },
+    "comparisonStatus": {
+      "enum": [
+        "passed",
+        "regressed",
+        "unverified"
+      ]
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "name"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "maxItems": 100000
+    },
+    "affected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "before",
+          "after",
+          "reasons"
+        ],
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key",
+                  "formId",
+                  "path",
+                  "form",
+                  "handler",
+                  "handlerExport",
+                  "registration",
+                  "call",
+                  "chain",
+                  "certainty"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "formId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "form": {
+                    "$ref": "route-index-v1.schema.json#/$defs/source"
+                  },
+                  "handler": {
+                    "$ref": "route-index-v1.schema.json#/$defs/source"
+                  },
+                  "handlerExport": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "registration": {
+                    "anyOf": [
+                      {
+                        "$ref": "route-index-v1.schema.json#/$defs/source"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "call": {
+                    "anyOf": [
+                      {
+                        "$ref": "route-index-v1.schema.json#/$defs/range"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "chain": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "file",
+                        "name",
+                        "range",
+                        "reference"
+                      ],
+                      "properties": {
+                        "file": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "range": {
+                          "$ref": "route-index-v1.schema.json#/$defs/range"
+                        },
+                        "reference": {
+                          "anyOf": [
+                            {
+                              "$ref": "route-index-v1.schema.json#/$defs/range"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "maxItems": 50000
+                  },
+                  "certainty": {
+                    "enum": [
+                      "direct",
+                      "unknown",
+                      "context"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key",
+                  "formId",
+                  "path",
+                  "form",
+                  "handler",
+                  "handlerExport",
+                  "registration",
+                  "call",
+                  "chain",
+                  "certainty"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "formId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "form": {
+                    "$ref": "route-index-v1.schema.json#/$defs/source"
+                  },
+                  "handler": {
+                    "$ref": "route-index-v1.schema.json#/$defs/source"
+                  },
+                  "handlerExport": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "registration": {
+                    "anyOf": [
+                      {
+                        "$ref": "route-index-v1.schema.json#/$defs/source"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "call": {
+                    "anyOf": [
+                      {
+                        "$ref": "route-index-v1.schema.json#/$defs/range"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "chain": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "file",
+                        "name",
+                        "range",
+                        "reference"
+                      ],
+                      "properties": {
+                        "file": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "range": {
+                          "$ref": "route-index-v1.schema.json#/$defs/range"
+                        },
+                        "reference": {
+                          "anyOf": [
+                            {
+                              "$ref": "route-index-v1.schema.json#/$defs/range"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "maxItems": 50000
+                  },
+                  "certainty": {
+                    "enum": [
+                      "direct",
+                      "unknown",
+                      "context"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 50000
+          }
+        }
+      },
+      "maxItems": 100000
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "affected",
+        "unknown"
+      ],
+      "properties": {
+        "affected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

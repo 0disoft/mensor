@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import {
   parseCheckOutputV2,
   parseEvidenceSnapshot,
+  parseImpactIndex,
   parseDiagnosticReport,
   parseFeatureContract,
   parseFormIndex,
@@ -81,6 +82,8 @@ for (const file of [
   "check-output-v3.schema.json",
   "action-renames-v1.schema.json",
   "evidence-comparison-v1.schema.json",
+  "impact-index-v1.schema.json",
+  "impact-report-v1.schema.json",
   "evidence-snapshot-v1.schema.json",
   "route-index-v2.schema.json",
   "feature-contract-v1.schema.json",
@@ -116,6 +119,10 @@ for (const fixture of fixtures) {
 for (const name of ["tiny-tasks", "hono-static-tasks", "node-static-rsvp"]) {
   const text = await readFile(new URL(`./evidence-baselines/${name}.json`, import.meta.url), "utf8");
   const snapshot = parseEvidenceSnapshot(text);
+  const graph = parseImpactIndex(await readFile(new URL(`./impact-baselines/${name}.json`, import.meta.url), "utf8"));
+  if (!graph.ok || JSON.stringify(graph.value.snapshot) !== JSON.stringify(snapshot.value)) {
+    throw new Error(`Impact baseline does not match evidence for ${name}.`);
+  }
   if (!snapshot.ok || snapshot.value.report.status !== "passed") {
     throw new Error(`Invalid evidence baseline for ${name}.`);
   }

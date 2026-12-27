@@ -17,6 +17,8 @@ evidence.
 
 ```text
 mensor check [root] [--config <path>] [--json] [--report-version 3] [--sarif]
+mensor impact-index [root] [--config <path>] [--json]
+mensor impact [root] --baseline <path> --current <path> [--file <path> --export <name>] [--renames <path>] [--json]
 mensor snapshot [root] [--config <path>] [--json]
 mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--json]
 mensor migrate [root] [--config <path>] [--json]
@@ -85,6 +87,9 @@ Only passed is a green verdict. Unverified has priority over failed.
 An external deployment requires a complete RouteIndex v2 for the declared
 source and receiver pairs. Manifest deployments use generated dispatch.
 Runtime behavior remains outside the static inspection boundary.
+
+[Impact review](../releasing/1.2.0.md) uses two impact indexes, never a bare snapshot.
+Its exit code follows check. The comparison remains a separate gate.
 
 Snapshot prints JSON including the complete check and declared scope.
 Compare never runs the application or recomputes either input. See the
@@ -155,7 +160,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "status": "error",
   "failure": {

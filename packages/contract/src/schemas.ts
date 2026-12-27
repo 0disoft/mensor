@@ -4,6 +4,8 @@ import {
   type ValidateFunction,
 } from "ajv/dist/2020.js";
 
+import impactIndexSchema from "../spec/impact-index-v1.schema.json" with { type: "json" };
+import impactReportSchema from "../spec/impact-report-v1.schema.json" with { type: "json" };
 import comparisonSchema from "../spec/evidence-comparison-v1.schema.json" with { type: "json" };
 import snapshotSchema from "../spec/evidence-snapshot-v1.schema.json" with { type: "json" };
 import renamesSchema from "../spec/action-renames-v1.schema.json" with { type: "json" };
@@ -104,3 +106,5 @@ export const validateCheckOutputV3 = ajv.compile<import("./next.js").CheckOutput
 export const validateEvidenceSnapshot = ajv.compile<import("./evidence.js").EvidenceSnapshot>(snapshotSchema);
 export const validateActionRenames = ajv.compile<import("./evidence.js").ActionRenames>(renamesSchema);
 export const validateEvidenceComparison = ajv.compile<import("./evidence.js").EvidenceComparison>(comparisonSchema);
+export const validateImpactIndex = ajv.compile<import("./impact.js").ImpactIndex>(impactIndexSchema);
+export const validateImpactReport = ajv.compile<import("./impact.js").ImpactReport>(impactReportSchema);

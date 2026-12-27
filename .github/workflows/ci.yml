@@ -58,6 +58,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
+      - name: Summarize affected forms
+        continue-on-error: true
+        run: node scripts/review-impact.mjs >> "$GITHUB_STEP_SUMMARY"
       - name: Compare maintained deployments against reviewed snapshots
         shell: bash
         run: |

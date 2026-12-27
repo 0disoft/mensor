@@ -1,0 +1,667 @@
+{
+  "schemaVersion": 1,
+  "snapshot": {
+    "schemaVersion": 1,
+    "report": {
+      "schemaVersion": 3,
+      "producer": {
+        "name": "mensor",
+        "version": "1.2.0"
+      },
+      "analysisId": "sha256:6ccd0ffb0d67c82fa2c31b225a48fbd58d413869f07fb1f80485db663f65e63f",
+      "deployment": "external",
+      "actions": [
+        {
+          "key": [
+            "rsvp",
+            "rsvp.respond"
+          ],
+          "path": "/rsvp",
+          "form": {
+            "file": "src/features/rsvp/views/index.html",
+            "range": {
+              "start": {
+                "line": 9,
+                "character": 6
+              },
+              "end": {
+                "line": 9,
+                "character": 60
+              }
+            },
+            "contentDigest": "sha256:8788456cdeb623ef966dc27f4a4b62252da2b72f73e4bad19fbabb26212591b6"
+          },
+          "handler": {
+            "file": "src/features/rsvp/server/create-rsvp.mjs",
+            "range": {
+              "start": {
+                "line": 0,
+                "character": 16
+              },
+              "end": {
+                "line": 0,
+                "character": 26
+              }
+            },
+            "contentDigest": "sha256:ab4d5231a37947d18d8ac788c84b520f4c19e22cdb9786c978b09a2abb0bbce3"
+          },
+          "registration": {
+            "file": "src/features/rsvp/routes/rsvp.mjs",
+            "contentDigest": "sha256:7a085b9e13e485c82e4f94e321b0ac3b589a60fa4213d10a0ac78b3c9d26e28d",
+            "range": {
+              "start": {
+                "line": 16,
+                "character": 4
+              },
+              "end": {
+                "line": 21,
+                "character": 5
+              }
+            }
+          },
+          "call": {
+            "start": {
+              "line": 30,
+              "character": 4
+            },
+            "end": {
+              "line": 30,
+              "character": 49
+            }
+          },
+          "state": "verified",
+          "reasons": []
+        }
+      ],
+      "status": "passed",
+      "inspection": {
+        "filePlacement": {
+          "state": "checked",
+          "basis": "file-roles"
+        },
+        "forms": {
+          "state": "checked",
+          "basis": "static-html-form-index"
+        },
+        "handlers": {
+          "state": "checked",
+          "basis": "static-module-facts"
+        },
+        "moduleBoundaries": {
+          "state": "checked",
+          "basis": "module-graph"
+        },
+        "ownership": {
+          "state": "not-configured",
+          "basis": "ownership-rules"
+        },
+        "routes": {
+          "state": "checked",
+          "basis": "route-index"
+        },
+        "runtimeSemantics": {
+          "state": "out-of-scope",
+          "basis": "none"
+        }
+      },
+      "diagnostics": [],
+      "summary": {
+        "errorCount": 0,
+        "warningCount": 0
+      }
+    },
+    "targets": [
+      {
+        "key": [
+          "rsvp",
+          "rsvp.respond"
+        ],
+        "handlerExport": "createRsvp",
+        "formId": "rsvp-response",
+        "documentPath": "/rsvp",
+        "page": false
+      }
+    ],
+    "scope": {
+      "routeSources": [
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "receiver": "request",
+          "kind": "node"
+        }
+      ],
+      "formIndexEvidence": [],
+      "fileRoles": [
+        {
+          "role": "server",
+          "withinFeature": "server"
+        },
+        {
+          "role": "route",
+          "withinFeature": "routes"
+        },
+        {
+          "role": "view",
+          "withinFeature": "views"
+        },
+        {
+          "role": "database",
+          "withinFeature": "database"
+        }
+      ],
+      "boundaries": [
+        {
+          "id": "route-no-database",
+          "mode": "direct",
+          "from": [
+            "route"
+          ],
+          "deny": [
+            "database"
+          ]
+        }
+      ],
+      "ownershipRules": []
+    }
+  },
+  "symbols": [
+    {
+      "file": "src/app.mjs",
+      "name": "createNodeStaticRsvpApp",
+      "range": {
+        "start": {
+          "line": 16,
+          "character": 0
+        },
+        "end": {
+          "line": 19,
+          "character": 1
+        }
+      },
+      "digest": "sha256:eecc612d9d07b631fe48eaf45ca32a940f685ca241f78ff67f114743b637495b",
+      "unknown": true,
+      "dependencies": [
+        {
+          "file": "src/app.mjs",
+          "name": "templateUrl",
+          "range": {
+            "start": {
+              "line": 17,
+              "character": 38
+            },
+            "end": {
+              "line": 17,
+              "character": 49
+            }
+          },
+          "indirect": true
+        },
+        {
+          "file": "src/app.mjs",
+          "name": "createRsvpApp",
+          "range": {
+            "start": {
+              "line": 18,
+              "character": 9
+            },
+            "end": {
+              "line": 18,
+              "character": 22
+            }
+          },
+          "indirect": false
+        }
+      ]
+    },
+    {
+      "file": "src/app.mjs",
+      "name": "createRsvpApp",
+      "range": {
+        "start": {
+          "line": 7,
+          "character": 0
+        },
+        "end": {
+          "line": 14,
+          "character": 1
+        }
+      },
+      "digest": "sha256:3b4188b220ae7a9e08f7861f17b40c5c7b6040cd4059e4a7f9cee6f1dce853a9",
+      "unknown": false,
+      "dependencies": [
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "createRsvpRouter",
+          "range": {
+            "start": {
+              "line": 9,
+              "character": 11
+            },
+            "end": {
+              "line": 9,
+              "character": 27
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/rsvp/database/rsvp-store.mjs",
+          "name": "createRsvpStore",
+          "range": {
+            "start": {
+              "line": 10,
+              "character": 13
+            },
+            "end": {
+              "line": 10,
+              "character": 28
+            }
+          },
+          "indirect": false
+        }
+      ]
+    },
+    {
+      "file": "src/app.mjs",
+      "name": "templateUrl",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 6
+        },
+        "end": {
+          "line": 5,
+          "character": 80
+        }
+      },
+      "digest": "sha256:fe2f2b7c87d64cb113bdc28ce11979366f6c91c40fc9f6f2204dd6006564e94f",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/database/rsvp-store.mjs",
+      "name": "createRsvpStore",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 15,
+          "character": 1
+        }
+      },
+      "digest": "sha256:ccd4b2d4b8802cec4ee9e08754f17b271767d4f4a84d2ea7c01646e7b795024e",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "name": "attendanceValues",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 6
+        },
+        "end": {
+          "line": 5,
+          "character": 56
+        }
+      },
+      "digest": "sha256:40abd4ce3651e9e1bd7dc397e8f57f7b9d5ef0faaead365e2183dd8147f83a0e",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "name": "createRsvpRouter",
+      "range": {
+        "start": {
+          "line": 7,
+          "character": 0
+        },
+        "end": {
+          "line": 36,
+          "character": 1
+        }
+      },
+      "digest": "sha256:bd78a36960863760283ff480d9843243742ffe72449b32d5cacd469f68ff58d1",
+      "unknown": false,
+      "dependencies": [
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "html",
+          "range": {
+            "start": {
+              "line": 14,
+              "character": 13
+            },
+            "end": {
+              "line": 14,
+              "character": 17
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/rsvp/server/render-rsvp-page.mjs",
+          "name": "renderRsvpPage",
+          "range": {
+            "start": {
+              "line": 14,
+              "character": 18
+            },
+            "end": {
+              "line": 14,
+              "character": 32
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "mediaType",
+          "range": {
+            "start": {
+              "line": 22,
+              "character": 8
+            },
+            "end": {
+              "line": 22,
+              "character": 17
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "formMediaType",
+          "range": {
+            "start": {
+              "line": 22,
+              "character": 59
+            },
+            "end": {
+              "line": 22,
+              "character": 72
+            }
+          },
+          "indirect": true
+        },
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "decodeRsvp",
+          "range": {
+            "start": {
+              "line": 26,
+              "character": 20
+            },
+            "end": {
+              "line": 26,
+              "character": 30
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/rsvp/server/create-rsvp.mjs",
+          "name": "createRsvp",
+          "range": {
+            "start": {
+              "line": 30,
+              "character": 4
+            },
+            "end": {
+              "line": 30,
+              "character": 14
+            }
+          },
+          "indirect": false
+        }
+      ]
+    },
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "name": "decodeRsvp",
+      "range": {
+        "start": {
+          "line": 38,
+          "character": 0
+        },
+        "end": {
+          "line": 67,
+          "character": 1
+        }
+      },
+      "digest": "sha256:535bf20b17e3a69fc8d22384d3cda3c7c036691e7e56d5305a155071fc47fc29",
+      "unknown": false,
+      "dependencies": [
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "fieldNames",
+          "range": {
+            "start": {
+              "line": 41,
+              "character": 36
+            },
+            "end": {
+              "line": 41,
+              "character": 46
+            }
+          },
+          "indirect": true
+        },
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "fieldNames",
+          "range": {
+            "start": {
+              "line": 46,
+              "character": 4
+            },
+            "end": {
+              "line": 46,
+              "character": 14
+            }
+          },
+          "indirect": true
+        },
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "fieldNames",
+          "range": {
+            "start": {
+              "line": 48,
+              "character": 6
+            },
+            "end": {
+              "line": 48,
+              "character": 16
+            }
+          },
+          "indirect": true
+        },
+        {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "name": "attendanceValues",
+          "range": {
+            "start": {
+              "line": 62,
+              "character": 8
+            },
+            "end": {
+              "line": 62,
+              "character": 24
+            }
+          },
+          "indirect": true
+        }
+      ]
+    },
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "name": "fieldNames",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 6
+        },
+        "end": {
+          "line": 4,
+          "character": 50
+        }
+      },
+      "digest": "sha256:3b6a5fe73cc89e329bedeb0e256ae69d6bfff6febedd2ee8e54f58179677b792",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "name": "formMediaType",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 6
+        },
+        "end": {
+          "line": 3,
+          "character": 57
+        }
+      },
+      "digest": "sha256:7d30ea29e083240d825f4d55b257e00f64369110219899efea41e101c22546e2",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "name": "html",
+      "range": {
+        "start": {
+          "line": 73,
+          "character": 0
+        },
+        "end": {
+          "line": 78,
+          "character": 1
+        }
+      },
+      "digest": "sha256:96c71b291426593e36067ec96637a798ebb23f756798cfeed3ff979b15b529b9",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/routes/rsvp.mjs",
+      "name": "mediaType",
+      "range": {
+        "start": {
+          "line": 69,
+          "character": 0
+        },
+        "end": {
+          "line": 71,
+          "character": 1
+        }
+      },
+      "digest": "sha256:8766ee62117cce61feeccacaaf2b843d79e2a924d584b18d992d8aa8485e68e6",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/server/create-rsvp.mjs",
+      "name": "createRsvp",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 1
+        }
+      },
+      "digest": "sha256:f870fcc6fd98af4aacdf89c2544fa76ece0b7a58f40991f2f804eb60eadceb74",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/server/render-rsvp-page.mjs",
+      "name": "escapeHtml",
+      "range": {
+        "start": {
+          "line": 10,
+          "character": 0
+        },
+        "end": {
+          "line": 17,
+          "character": 1
+        }
+      },
+      "digest": "sha256:8af6cb77c1fed08641ff12a768d5f662a20a2487f7a9358280d984e180dc6321",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/rsvp/server/render-rsvp-page.mjs",
+      "name": "renderRsvpPage",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 8,
+          "character": 1
+        }
+      },
+      "digest": "sha256:6194b8e391952aef87ca88377481bd7411bc358c9f74c9fd12ee409cf833509d",
+      "unknown": false,
+      "dependencies": [
+        {
+          "file": "src/features/rsvp/server/render-rsvp-page.mjs",
+          "name": "escapeHtml",
+          "range": {
+            "start": {
+              "line": 4,
+              "character": 51
+            },
+            "end": {
+              "line": 4,
+              "character": 61
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/rsvp/server/render-rsvp-page.mjs",
+          "name": "escapeHtml",
+          "range": {
+            "start": {
+              "line": 4,
+              "character": 93
+            },
+            "end": {
+              "line": 4,
+              "character": 103
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/rsvp/server/render-rsvp-page.mjs",
+          "name": "escapeHtml",
+          "range": {
+            "start": {
+              "line": 4,
+              "character": 136
+            },
+            "end": {
+              "line": 4,
+              "character": 146
+            }
+          },
+          "indirect": false
+        }
+      ]
+    }
+  ]
+}

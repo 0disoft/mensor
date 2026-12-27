@@ -366,13 +366,26 @@ if (compiled.ok) {
   assert.equal(comparison.code, 0, comparison.stdout || comparison.stderr);
   assert.deepEqual(JSON.parse(comparison.stdout).changes, []);
   await writeFile(path.join(consumerRoot, "comparison.json"), comparison.stdout);
+  const cli = path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js");
+  const index = await capture(process.execPath, [cli, "impact-index", "valid", "--json"], consumerRoot);
+  assert.equal(index.code, 0, index.stdout || index.stderr);
+  await writeFile(path.join(consumerRoot, "impact.json"), index.stdout);
+  const impact = await capture(process.execPath, [
+    cli, "impact", "--baseline", "impact.json", "--current", "impact.json",
+    "--file", "src/features/tasks/server/create-task.ts", "--export", "createTask", "--json",
+  ], consumerRoot);
+  assert.equal(impact.code, 0, impact.stdout || impact.stderr);
+  assert.equal(JSON.parse(impact.stdout).summary.affected, 1);
+  await writeFile(path.join(consumerRoot, "impact-report.json"), impact.stdout);
   await writeFile(path.join(consumerRoot, "comparison-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { parseEvidenceComparison, parseEvidenceSnapshot } from "@0disoft/mensor-contract";
+import { parseImpactIndex, parseImpactReport, parseEvidenceComparison, parseEvidenceSnapshot } from "@0disoft/mensor-contract";
 assert.equal(parseEvidenceSnapshot(await readFile("baseline.json", "utf8")).ok, true);
 assert.equal(parseEvidenceComparison(await readFile("comparison.json", "utf8")).ok, true);
-for (const id of ["evidence-comparison", "evidence-snapshot", "action-renames"]) {
+assert.equal(parseImpactIndex(await readFile("impact.json", "utf8")).ok, true);
+assert.equal(parseImpactReport(await readFile("impact-report.json", "utf8")).ok, true);
+for (const id of ["impact-index", "impact-report", "evidence-comparison", "evidence-snapshot", "action-renames"]) {
   const schema = id + "-v1.schema.json";
   const url = import.meta.resolve("@0disoft/mensor-contract/schemas/" + schema);
   assert.equal(JSON.parse(await readFile(new URL(url), "utf8")).$id, schema);

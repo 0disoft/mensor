@@ -1,18 +1,40 @@
-import { compareEvidence, type EvidenceComparison } from "@0disoft/mensor-contract";
+import { compareEvidence, type ImpactReport, type SymbolRef, type ContractResult, type EvidenceComparison } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { traceImpact } from "./impact.js";
 import { InputFailure } from "./paths.js";
 import type { CheckProjectFailure } from "./types.js";
 
-export async function compareEvidenceFiles(options: {
+interface Inputs {
   readonly root: string;
   readonly baseline: string;
   readonly current: string;
   readonly renames?: string;
-}): Promise<{ readonly ok: true; readonly comparison: EvidenceComparison } | CheckProjectFailure> {
+}
+
+export async function compareEvidenceFiles(options: Inputs): Promise<
+  { readonly ok: true; readonly comparison: EvidenceComparison } | CheckProjectFailure
+> {
+  const result = await readPair(options, compareEvidence);
+  return result.ok ? { ok: true, comparison: result.value } : result;
+}
+
+export async function traceImpactFiles(options: Inputs & { readonly symbol?: SymbolRef }): Promise<
+  { readonly ok: true; readonly report: ImpactReport } | CheckProjectFailure
+> {
+  const result = await readPair(options, (a, b, renames) => traceImpact(a, b, {
+    ...(options.symbol ? { symbol: options.symbol } : {}),
+    ...(renames === undefined ? {} : { renames }),
+  }));
+  return result.ok ? { ok: true, report: result.value } : result;
+}
+
+async function readPair<T>(options: Inputs,
+  compare: (a: string, b: string, renames?: string) => ContractResult<T>,
+): Promise<{ readonly ok: true; readonly value: T } | CheckProjectFailure> {
   try {
     const root = await assertProjectRoot(options.root);
     const read = (file: string, limit: number) => readProjectFile(root, file.replaceAll("\\", "/"), limit);
-    const result = compareEvidence(
+    const result = compare(
       await read(options.baseline, 16 * 1024 * 1024),
       await read(options.current, 16 * 1024 * 1024),
       options.renames === undefined ? undefined : await read(options.renames, 1024 * 1024),
@@ -21,7 +43,7 @@ export async function compareEvidenceFiles(options: {
       kind: "configuration", code: "comparison.incomparable",
       message: result.issues[0]?.message ?? "Evidence cannot be compared.", issues: result.issues,
     } };
-    return { ok: true, comparison: result.value };
+    return result;
   } catch (error) {
     if (error instanceof InputFailure) return { ok: false, failure: {
       kind: error.kind, code: error.code, message: error.message,

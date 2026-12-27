@@ -8,6 +8,8 @@ import {
   compileProject,
   planMigration,
   snapshotProject,
+  indexProjectImpact,
+  traceImpactFiles,
   compareEvidenceFiles,
   type CompilerFailure,
 } from "@0disoft/mensor-compiler";
@@ -59,9 +61,11 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact> [root] [options]
 
 Commands:
+  impact-index       Capture symbol references and action evidence as JSON.
+  impact             Trace changed exports to affected forms in two indexes.
   snapshot           Print the check and comparison scope as JSON.
   compare            Compare two snapshots or Check Output v3 reports.
   migrate            Print a read-only v1 migration plan as JSON.
@@ -73,7 +77,9 @@ Commands:
   index-hono-jsx-forms Produce a FormIndex from explicit HonoX TSX routes.
 
 Options:
-  --baseline <path>  Passing baseline for compare (root-relative).
+  --file <path>      Select a project-relative symbol file for impact.
+  --export <name>    Select an export in --file, even if unchanged.
+  --baseline <path>  Passing baseline for compare or impact (root-relative).
   --current <path>   Current check for compare (root-relative).
   --renames <path>   Reviewed one-to-one action moves for compare.
   --config <path>    Root-relative project contract path.
@@ -99,6 +105,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       strict: true,
       options: {
         config: { type: "string" },
+        file: { type: "string", multiple: true },
+        export: { type: "string", multiple: true },
         baseline: { type: "string", multiple: true },
         current: { type: "string", multiple: true },
         renames: { type: "string", multiple: true },
@@ -179,6 +187,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   if (
     (
       command !== "check" && command !== "migrate" && command !== "snapshot" && command !== "compare" &&
+      command !== "impact" && command !== "impact-index" &&
       command !== "compile" &&
       command !== "index-hono-routes" && command !== "index-node-routes" &&
       command !== "index-ts-forms" &&
@@ -188,7 +197,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, compile, migrate, snapshot, compare, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, compile, migrate, snapshot, compare, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
@@ -197,8 +206,14 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   const baseline = stringArray(parsed.values["baseline"]);
   const current = stringArray(parsed.values["current"]);
   const renames = stringArray(parsed.values["renames"]);
-  if (command !== "compare" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
-    return writeUsageFailure(options, "--baseline, --current and --renames require compare.", json, reportVersion);
+  const file = stringArray(parsed.values["file"]) ?? [];
+  const selected = stringArray(parsed.values["export"]) ?? [];
+  if ((file.length || selected.length) &&
+      (command !== "impact" || file.length !== 1 || selected.length !== 1 || !file[0] || !selected[0])) {
+    return writeUsageFailure(options, "Use --file and --export together with impact.", json, reportVersion);
+  }
+  if (command !== "compare" && command !== "impact" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
+    return writeUsageFailure(options, "--baseline, --current and --renames require compare or impact.", json, reportVersion);
   }
   if (command !== "check" && reportVersionValue !== undefined) {
     return writeUsageFailure(
@@ -216,7 +231,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare") && parsed.values["out"] !== undefined) {
+  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare" || command === "impact-index" || command === "impact") && parsed.values["out"] !== undefined) {
     return writeUsageFailure(
       options,
       "--out is available only for compile and index commands.",
@@ -299,14 +314,40 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     typeof configValue === "string"
       ? configValue.replaceAll("\\", "/")
       : undefined;
-  if (command === "compare") {
+  if (command === "compare" || command === "impact") {
     if (config !== undefined || baseline?.length !== 1 || !baseline[0] || current?.length !== 1 ||
         !current[0] || (renames && (renames.length > 1 || renames[0] === ""))) {
-      return writeUsageFailure(options, "Use compare --baseline <file> --current <file> [--renames <file>].", json, reportVersion);
+      return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file> [--renames <file>].", json, reportVersion);
     }
-    const result = await compareEvidenceFiles({
+    const inputs = {
       root, baseline: baseline[0], current: current[0], ...(renames?.[0] ? { renames: renames[0] } : {}),
-    });
+    };
+    if (command === "impact") {
+      const impact = await traceImpactFiles({
+        ...inputs, ...(file[0] && selected[0] ? { symbol: { file: file[0], name: selected[0] } } : {}),
+      });
+      if (!impact.ok) {
+        writeFailure(options, impact.failure, json, reportVersion);
+        return impact.failure.kind === "configuration" ? 2 : 3;
+      }
+      const { report } = impact;
+      if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      else {
+        options.stdout("Affected actions: " + report.summary.affected + " (unknown: " + report.summary.unknown + ")\n");
+        for (const item of report.affected) {
+          for (const revision of ["before", "after"] as const) {
+            const side = item[revision];
+            if (!side) continue;
+            const origin = side.chain.map(s => s.file + "#" + s.name + ":" + (s.range.start.line + 1));
+            if (side.registration) origin.push(side.registration.file + ":" + (side.registration.range.start.line + 1));
+            origin.push(side.path, JSON.stringify(side.key), side.form.file + "#" + side.formId + ":" + (side.form.range.start.line + 1));
+            options.stdout(revision + " [" + side.certainty + "] " + origin.join(" -> ") + "\n");
+          }
+        }
+      }
+      return report.currentStatus === "passed" ? 0 : report.currentStatus === "failed" ? 1 : 2;
+    }
+    const result = await compareEvidenceFiles(inputs);
     if (!result.ok) {
       writeFailure(options, result.failure, json, reportVersion);
       return result.failure.kind === "configuration" ? 2 : 3;
@@ -480,14 +521,14 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     producerVersion: cliVersion,
     ...(config === undefined ? {} : { configFile: config }),
   };
-  if (command === "snapshot") {
-    const result = await snapshotProject(checkOptions);
+  if (command === "snapshot" || command === "impact-index") {
+    const result = command === "snapshot" ? await snapshotProject(checkOptions) : await indexProjectImpact(checkOptions);
     if (!result.ok) {
       writeFailure(options, result.failure, json, reportVersion, config ?? "mensor.project.jsonc");
       return result.failure.kind === "configuration" ? 2 : 3;
     }
-    options.stdout(JSON.stringify(result.snapshot, null, 2) + "\n");
-    const status = result.snapshot.report.status;
+    options.stdout(JSON.stringify("index" in result ? result.index : result.snapshot, null, 2) + "\n");
+    const status = ("index" in result ? result.index.snapshot : result.snapshot).report.status;
     return status === "passed" ? 0 : status === "failed" ? 1 : 2;
   }
   if (command === "compile") {

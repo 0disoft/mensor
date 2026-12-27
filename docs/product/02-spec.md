@@ -1,5 +1,13 @@
 # Product Specification
 
+## 1.2 impact review
+
+[Impact review](../releasing/1.2.0.md) is an optional reverse traversal over
+two independent symbol graphs. indexProjectImpact captures the graph from the
+same inputs as the snapshot. traceImpact accepts JSON strings. traceImpactFiles
+uses the bounded file reader. Old and new action keys are paired only after
+separate traversal. Uncertain results cannot authorize skipping inspection.
+
 ## 1.1 evidence comparison
 
 The optional [comparison step](../releasing/1.1.0.md) uses snapshotProject to capture the same parsed inputs as check. The compiler exposes compareEvidenceFiles for bounded file access. The contract package exposes compareEvidence, parseEvidenceSnapshot and parseActionRenames for in-memory consumers. Baselines and mappings are reviewed inputs. Existing check verdicts are independent of this step.
