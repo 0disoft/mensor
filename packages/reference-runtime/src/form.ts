@@ -28,12 +28,14 @@ export async function readUrlEncodedFields(
   const bytes = await readBoundedBody(request, limits.maxBodyBytes);
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new RequestFailure(400, "Invalid form submission.");
   }
 
-  const entries = [...new URLSearchParams(text).entries()];
+  // Supply the query marker consumed by URLSearchParams so a leading
+  // question mark in the body stays part of the first field name.
+  const entries = [...new URLSearchParams("?" + text).entries()];
   if (entries.length > limits.maxFields) {
     throw new RequestFailure(413, "Request body contains too many fields.");
   }

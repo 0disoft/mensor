@@ -162,6 +162,8 @@ test("fails closed on media type, unknown fields, duplicates, and schema violati
   assert.equal(unsupported.status, 415);
 
   for (const body of [
+    "?title=Ship&count=2&ratio=0.5&priority=low&tag=x",
+    "\uFEFFtitle=Ship&count=2&ratio=0.5&priority=low&tag=x",
     "title=Ship&count=2&ratio=0.5&priority=low&tag=x&extra=x",
     "title=Ship&title=Again&count=2&ratio=0.5&priority=low&tag=x",
     "title=Ship&count=02&ratio=0.5&priority=low&tag=x",
