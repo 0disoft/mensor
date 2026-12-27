@@ -1,3 +1,4 @@
+import { planRollout, type RolloutPlan } from "./rollout.js";
 import { compareDeployments, type CompatibilityReport } from "./compatibility.js";
 import { compareEvidence, type ImpactReport, type SymbolRef, type ContractResult, type EvidenceComparison } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
@@ -10,6 +11,18 @@ interface Inputs {
   readonly baseline: string;
   readonly current: string;
   readonly renames?: string;
+}
+
+export async function planRolloutFiles(options: Inputs & {
+  readonly baselineIndex: string; readonly currentIndex: string;
+}): Promise<{ readonly ok: true; readonly report: RolloutPlan } | CheckProjectFailure> {
+  const result = await readPair(options, async (baseline, current, renames, read) => planRollout({
+    baseline, current,
+    baselineIndex: await read(options.baselineIndex, 16 * 1024 * 1024),
+    currentIndex: await read(options.currentIndex, 16 * 1024 * 1024),
+    ...(renames === undefined ? {} : { renames }),
+  }));
+  return result.ok ? { ok: true, report: result.value } : result;
 }
 
 export async function compareDeploymentFiles(options: Inputs): Promise<
@@ -37,15 +50,17 @@ export async function traceImpactFiles(options: Inputs & { readonly symbol?: Sym
 }
 
 async function readPair<T>(options: Inputs,
-  compare: (a: string, b: string, renames?: string) => ContractResult<T>,
+  compare: (a: string, b: string, renames: string | undefined, read: (file: string, limit: number) => Promise<string>)
+    => ContractResult<T> | Promise<ContractResult<T>>,
 ): Promise<{ readonly ok: true; readonly value: T } | CheckProjectFailure> {
   try {
     const root = await assertProjectRoot(options.root);
     const read = (file: string, limit: number) => readProjectFile(root, file.replaceAll("\\", "/"), limit);
-    const result = compare(
+    const result = await compare(
       await read(options.baseline, 16 * 1024 * 1024),
       await read(options.current, 16 * 1024 * 1024),
       options.renames === undefined ? undefined : await read(options.renames, 1024 * 1024),
+      read,
     );
     if (!result.ok) return { ok: false, failure: {
       kind: "configuration", code: "comparison.incomparable",

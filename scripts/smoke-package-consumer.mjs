@@ -401,6 +401,13 @@ if (compiled.ok) {
   const index = await capture(process.execPath, [cli, "impact-index", "valid", "--json"], consumerRoot);
   assert.equal(index.code, 0, index.stdout || index.stderr);
   await writeFile(path.join(consumerRoot, "impact.json"), index.stdout);
+  const rollout = await capture(process.execPath, [
+    cli, "rollout", "--baseline", deployment, "--current", deployment,
+    "--baseline-index", "impact.json", "--current-index", "impact.json", "--json",
+  ], consumerRoot);
+  assert.equal(rollout.code, 2, rollout.stdout || rollout.stderr);
+  assert.equal(JSON.parse(rollout.stdout).status, "manual");
+  assert.deepEqual(JSON.parse(rollout.stdout).forward, []);
   const impact = await capture(process.execPath, [
     cli, "impact", "--baseline", "impact.json", "--current", "impact.json",
     "--file", "src/features/tasks/server/create-task.ts", "--export", "createTask", "--json",

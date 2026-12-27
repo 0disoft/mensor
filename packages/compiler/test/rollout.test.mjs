@@ -1,0 +1,207 @@
+import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
+import { createPerformanceProject } from "../../../scripts/lib/performance-projects.mjs";
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { compilePartialProject, indexProjectImpact, planRollout } from "@0disoft/mensor-compiler";
+import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
+import { orderedComponents } from "../dist/src/rollout-graph.js";
+import { runCli } from "../../cli/dist/src/index.js";
+
+test("all 4096 four-unit graphs agree with exhaustive safe states in both directions", () => {
+  const nodes = ["a","b","c","d"];
+  const possible = nodes.flatMap(a => nodes.filter(b => b !== a).map(b => [a,b]));
+  const bit = k => 1 << nodes.indexOf(k);
+  for (let mask = 0; mask < 4096; mask++) {
+    const edges = possible.filter((_, i) => mask & (1 << i));
+    const safe = Array.from({length:16}, (_,i) => i).filter(state =>
+      edges.every(([a,b]) => !(state & bit(b)) || (state & bit(a))));
+    const groups = orderedComponents(nodes, edges);
+    assert.deepEqual(groups.flat().sort(), nodes);
+    let state = 0;
+    for (const group of groups) {
+      for (const a of group) for (const b of nodes) {
+        const forced = safe.every(s => Boolean(s & bit(a)) === Boolean(s & bit(b)));
+        assert.equal(group.includes(b), forced);
+      }
+      for (const k of group) state |= bit(k);
+      assert.ok(safe.includes(state));
+    }
+    for (const group of groups.reverse()) {
+      for (const k of group) state &= ~bit(k);
+      assert.ok(safe.includes(state));
+    }
+    assert.equal(state,0);
+  }
+});
+
+async function setup(t) {
+  const root = await mkdtemp(path.join(tmpdir(), "mensor-plan-"));
+  t.after(() => rm(root, {recursive:true,force:true}));
+  await cp(new URL("../../../fixtures/valid/tiny-tasks/",import.meta.url),root,{recursive:true});
+  const contract = path.join(root,"src/features/tasks/feature.mensor.jsonc");
+  const project = JSON.parse(await readFile(contract,"utf8"));
+  const view = path.join(root,"src/features/tasks/views/index.html");
+  async function release(values, name = "title", options = {}) {
+    const action = project.actions[0];
+    const choice = {kind:"enum", values};
+    action.input.schema.properties.title = choice;
+    action.input.formCodec.bindings[0] = {name,path:["title"],decode:choice};
+    action.route.path = options.route ?? "/tasks";
+    const select = '<select required name="' + name + '">' +
+      (options.offered ?? values).map(v => '<option value="' + v + '">' + v + '</option>').join("") + '</select>';
+    const html = '<form id="create-task" method="post" action="' + action.route.path + '">' +
+      (options.free ? '<input name="title">' : select) + '</form>';
+    await writeFile(contract,JSON.stringify(project));
+    await writeFile(view,html);
+    const compiled = await compilePartialProject({root}, ["tasks"]);
+    assert.ok(compiled.ok, JSON.stringify(compiled));
+    const impact = await indexProjectImpact({root});
+    assert.ok(impact.ok);
+    return { manifest: serializeRuntimeManifestV2(compiled.manifest), index: JSON.stringify(impact.index) };
+  }
+  return {root,release};
+}
+
+function inputs(a,b) {
+  return {baseline:a.manifest, current:b.manifest, baselineIndex:a.index, currentIndex:b.index};
+}
+
+function plan(a,b) {
+  const result = planRollout(inputs(a,b));
+  assert.ok(result.ok, JSON.stringify(result));
+  return result.value;
+}
+
+test("real partial compiles produce directional, simultaneous, no-op and reverse plans", async t => {
+  const {release} = await setup(t);
+  const wide = await release(["red","blue"]);
+  const narrow = await release(["red"]);
+  const renamed = await release(["red"],"subject");
+  const get = "GET /tasks", post = "POST /tasks";
+  const shrink = plan(wide,narrow);
+  assert.equal(shrink.status,"planned");
+  assert.deepEqual(shrink.forward,[[get],[post]]);
+  assert.deepEqual(shrink.rollback,[[post],[get]]);
+  assert.deepEqual(plan(narrow,wide).forward,shrink.rollback);
+  assert.equal(shrink.reversible,true);
+  assert.deepEqual(plan(narrow,renamed).forward,[[get,post]]);
+  assert.deepEqual(plan(narrow,narrow).forward,[]);
+  const moved = await release(["red"],"title",{route:"/new"});
+  assert.deepEqual(plan(narrow,moved).forward,[[get,"POST /new",post]]);
+});
+
+test("unknown coverage, broken releases and stale indexes never authorize steps",async t => {
+  const {release} = await setup(t);
+  const a = await release(["red"]), b = await release(["red","blue"]);
+  const unknown = await release(["red"],"title",{free:true});
+  const bad = await release(["red"],"title",{offered:["blue"]});
+  for (const [side,status] of [[unknown,"manual"],[bad,"blocked"]]) {
+    const report = plan(a,side);
+    assert.equal(report.status,status);
+    assert.equal(report.reversible,null);
+    assert.deepEqual(report.forward,[]);
+    assert.deepEqual(report.rollback,[]);
+    assert.ok(report.findings.length);
+  }
+  assert.equal(planRollout({...inputs(a,b),currentIndex:a.index}).ok,false);
+  const corrupt = JSON.parse(b.manifest);
+  corrupt.pages[0].html += " ";
+  assert.equal(planRollout({...inputs(a,b),current:serializeRuntimeManifestV2(corrupt)}).ok,false);
+});
+
+test("CLI requires both indexes and leaves all inputs unchanged",async t => {
+  const {release,root} = await setup(t);
+  const a = await release(["red","blue"]), b = await release(["red"]);
+  const artifacts = inputs(a,b);
+  for (const [name,data] of Object.entries(artifacts)) await writeFile(path.join(root,name),data);
+  const before = await readdir(root);
+  async function cli(...extra) {
+    let stdout = "", stderr = "";
+    const argv = ["rollout","--baseline","baseline","--current","current","--json",...extra];
+    const code = await runCli({cwd:root,argv,stdout:s=>{stdout+=s;},stderr:s=>{stderr+=s;}});
+    assert.equal(stderr,"");
+    return {code, data:JSON.parse(stdout)};
+  }
+  const flags = ["--baseline-index","baselineIndex","--current-index","currentIndex"];
+  assert.deepEqual(await cli(...flags), {code:0,data:plan(a,b)});
+  assert.equal((await cli()).code,2);
+  assert.equal((await cli(...flags,"--out","file")).code,2);
+  assert.equal((await cli(...flags,"--current-index","currentIndex")).code,2);
+  assert.deepEqual(await readdir(root),before);
+  for (const [name,data] of Object.entries(artifacts)) assert.equal(await readFile(path.join(root,name),"utf8"),data);
+});
+
+test("all 16 mixed deployments of two changed features agree with runtime POST outcomes", async t => {
+  const root = await mkdtemp(path.join(tmpdir(),"mensor-mixed-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  await createPerformanceProject(root,{features:4,actions:1,modules:2});
+  const features = ["feature000","feature001","feature002","feature003"];
+  async function release(next) {
+    for (const [i,id] of features.entries()) {
+      const dir = path.join(root,"src/features",id);
+      const file = path.join(dir,"feature.mensor.jsonc");
+      const contract = JSON.parse(await readFile(file,"utf8"));
+      const action = contract.actions[0];
+      const name = next && i !== 2 ? "subject" : "title";
+      action.form.documentPath = "/" + id;
+      action.input.formCodec.bindings.find(b => b.path[0] === "title").name = name;
+      await writeFile(file,JSON.stringify(contract));
+      await writeFile(path.join(dir,"views/create0.html"),
+        '<form id="create0" method="post" action="' + action.route.path + '">' +
+        '<input type="hidden" name="' + name + '" value="x"><input type="hidden" name="count" value="1"><input name="done" type="checkbox" value="on"></form>');
+    }
+    const compiled = await compilePartialProject({root},features.slice(0,3));
+    assert.ok(compiled.ok,JSON.stringify(compiled));
+    const impact = await indexProjectImpact({root});
+    assert.ok(impact.ok);
+    return {manifest:serializeRuntimeManifestV2(compiled.manifest),index:JSON.stringify(impact.index)};
+  }
+  const releases = [await release(false),await release(true)];
+  const report = plan(...releases);
+  assert.equal(report.status,"planned");
+  assert.equal(report.units.length,4);
+  assert.equal(report.forward.length,2);
+  const routes = report.units.map(u => u.route);
+  const bit = route => 1 << routes.indexOf(route);
+  const manifests = releases.map(r => JSON.parse(r.manifest));
+  const safe = [];
+  for (let state = 0; state < 16; state++) {
+    const pick = item => routes.includes(item.method + " " + item.path) && (state & bit(item.method + " " + item.path)) ? 1 : 0;
+    const pages = manifests[0].pages.map((item,i) => manifests[pick(item)].pages[i]);
+    const actions = manifests[0].actions.map((item,i) => manifests[pick(item)].actions[i]);
+    const runtime = createReferenceRuntime({
+      manifest:{...manifests[0],pages,actions},actionGuard:()=>({allowed:true}),
+      handlers:Object.fromEntries(actions.map(a=>[a.id,()=>({kind:"html",body:"ok"})])),
+    });
+    const statuses = [];
+    for (const page of pages) {
+      const html = await (await runtime.handle(new Request("https://example.test"+page.path))).text();
+      const body = new URLSearchParams([...html.matchAll(/name="([^"]+)" value="([^"]+)"/gu)].map(m => [m[1],m[2]]));
+      const target = /action="([^"]+)"/u.exec(html)[1];
+      statuses.push((await runtime.handle(new Request("https://example.test"+target,{method:"POST",body}))).status);
+    }
+    const valid = statuses.every(code => code === 200);
+    assert.equal(valid,report.constraints.every(c => !(state & bit(c.then)) || Boolean(state & bit(c.first))));
+    if (valid) safe.push(state);
+  }
+  assert.equal(safe.length,4);
+  let state = 0;
+  for (const group of [...report.forward,...report.rollback]) {
+    for (const route of group) state ^= bit(route);
+    assert.ok(safe.includes(state));
+  }
+  assert.equal(state,0);
+});
+
+test("handler-only changes stay in scope even with unchanged manifest routes", async t => {
+  const {root,release} = await setup(t);
+  const a = await release(["red"]);
+  const handler = path.join(root,"src/features/tasks/server/create-task.ts");
+  const code = await readFile(handler,"utf8");
+  await writeFile(handler,code.replace(/(function createTask[^{}]*\{)/u, "$1\n  const changed = 1;"));
+  const b = await release(["red"]);
+  assert.deepEqual(plan(a,b).forward,[["POST /tasks"]]);
+});

@@ -1,5 +1,13 @@
 # Public API
 
+## 1.8 rollout plans
+
+planRollout(inputs: RolloutInputs) accepts canonical baseline and current
+manifest strings plus baselineIndex, currentIndex and optional renames JSON.
+It returns ContractResult<RolloutPlan>. planRolloutFiles takes the same
+names as relative paths and requires root. It resolves to { ok: true, report }
+or CheckProjectFailure. Review [status and limitations](../releasing/1.8.0.md).
+
 ## 1.7 deployment compatibility
 
 compareDeployments(baseline, current, renames?) takes JSON strings and

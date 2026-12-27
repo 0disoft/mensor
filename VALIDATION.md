@@ -1,5 +1,11 @@
 # Validation
 
+## 1.8 rollout plans
+
+Run the check suite for exhaustive four-vertex state enumeration, forward
+and reverse plans, handler-only changes, partial coverage, edition mismatch
+and reference-runtime mixed deployment tests. See [acceptance](docs/releasing/1.8.0.md).
+
 ## 1.7 deployment compatibility
 
 The check suite compares the four deployment pairs against reference-runtime

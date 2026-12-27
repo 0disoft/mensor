@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.8.0] - Release candidate
+
+Plan ordered route changes, simultaneous groups and reverse steps from
+two manifests and their impact indexes. See [rollout plans](docs/releasing/1.8.0.md).
+
 ## [1.7.0] - Release candidate
 
 Compare both generations of emitted HTML forms with both POST registries.

@@ -1,5 +1,13 @@
 # System Boundary
 
+## 1.8 rollout plans
+
+The planner joins passing impact indexes to their emitted manifests before
+deriving route constraints. It computes strongly connected components and
+orders their condensation graph. It never contacts a server or changes
+project files. Page lifetime and external state remain manual checks.
+See [the rollout model](../releasing/1.8.0.md).
+
 ## 1.7 deployment compatibility
 
 The compiler reads two canonical RuntimeManifest v2 documents and optional

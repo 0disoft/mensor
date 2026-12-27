@@ -1,5 +1,12 @@
 # Product Specification
 
+## 1.8 rollout plans
+
+[Rollout planning](../releasing/1.8.0.md) orders deployed GET and POST
+changes by failed mixed submissions and registration uniqueness. Only
+mutually dependent changes must switch together. Hold unknown cases for
+manual review. The plan is advisory and never executes a deployment.
+
 ## 1.7 deployment compatibility
 
 [Deployment compatibility](../releasing/1.7.0.md) compares actual emitted

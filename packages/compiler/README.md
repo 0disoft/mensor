@@ -117,3 +117,8 @@ Use the exact matching handler registry and retain the action guard.
 
 Pass two canonical manifest strings to `compareDeployments(baseline, current)`.
 Inspect all four page/server combinations. Free input values can leave a result unknown.
+
+## Rollout planning
+
+Pass manifest and impact index strings to `planRollout({ baseline, current, baselineIndex, currentIndex })`.
+Review grouped routes and reverse order manually before switching deployments.

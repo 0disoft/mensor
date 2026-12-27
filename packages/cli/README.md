@@ -143,3 +143,8 @@ Use the exact matching handler registry and retain the action guard.
 
 Run `mensor compatibility --baseline old.json --current new.json --json`.
 Inspect all four page/server combinations. Free input values can leave a result unknown.
+
+## Rollout planning
+
+Run `mensor rollout --baseline old.json --current new.json --baseline-index old-index.json --current-index new-index.json --json`.
+Review grouped routes and reverse order manually before switching deployments.

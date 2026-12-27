@@ -13,6 +13,7 @@ import {
   indexProjectImpact,
   traceImpactFiles,
   compareEvidenceFiles,
+  planRolloutFiles,
   compareDeploymentFiles,
   type CompilerFailure,
 } from "@0disoft/mensor-compiler";
@@ -65,9 +66,10 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|rollout> [root] [options]
 
 Commands:
+  rollout            Plan route groups and reverse order without deploying.
   compatibility      Compare old and new manifest pages against both servers.
   impact-index       Capture symbol references and action evidence as JSON.
   impact             Trace changed exports to affected forms in two indexes.
@@ -84,6 +86,8 @@ Commands:
 Options:
   --file <path>      Select a project-relative symbol file for impact.
   --export <name>    Select an export in --file, even if unchanged.
+  --baseline-index <path>  Baseline impact index for rollout.
+  --current-index <path>   Current impact index for rollout.
   --baseline <path>  Baseline for compare, compatibility or impact (root-relative).
   --current <path>   Current artifact (root-relative).
   --renames <path>   Reviewed one-to-one action moves for compare.
@@ -117,6 +121,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         "verify-cache": { type: "boolean" },
         file: { type: "string", multiple: true },
         export: { type: "string", multiple: true },
+        "baseline-index": { type: "string", multiple: true },
+        "current-index": { type: "string", multiple: true },
         baseline: { type: "string", multiple: true },
         current: { type: "string", multiple: true },
         renames: { type: "string", multiple: true },
@@ -198,7 +204,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   if (
     (
       command !== "check" && command !== "migrate" && command !== "snapshot" && command !== "compare" &&
-      command !== "compatibility" && command !== "impact" && command !== "impact-index" &&
+      command !== "rollout" && command !== "compatibility" && command !== "impact" && command !== "impact-index" &&
       command !== "compile" &&
       command !== "index-hono-routes" && command !== "index-node-routes" &&
       command !== "index-ts-forms" &&
@@ -208,7 +214,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, compile, migrate, snapshot, compare, compatibility, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, compile, migrate, snapshot, compare, compatibility, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
@@ -225,6 +231,12 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       !cacheDirectory || !path.isAbsolute(cacheDirectory))) {
     return writeUsageFailure(options, "Use check --cache-dir <absolute private directory> [--verify-cache].", json, reportVersion);
   }
+  const oldIndexes = stringArray(parsed.values["baseline-index"]) ?? [];
+  const newIndexes = stringArray(parsed.values["current-index"]) ?? [];
+  if (command === "rollout" ? oldIndexes.length !== 1 || newIndexes.length !== 1 || !oldIndexes[0] || !newIndexes[0]
+    : oldIndexes.length || newIndexes.length) {
+    return writeUsageFailure(options, "Use rollout with --baseline-index and --current-index.", json, reportVersion);
+  }
   const baseline = stringArray(parsed.values["baseline"]);
   const current = stringArray(parsed.values["current"]);
   const renames = stringArray(parsed.values["renames"]);
@@ -234,8 +246,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       (command !== "impact" || file.length !== 1 || selected.length !== 1 || !file[0] || !selected[0])) {
     return writeUsageFailure(options, "Use --file and --export together with impact.", json, reportVersion);
   }
-  if (command !== "compatibility" && command !== "compare" && command !== "impact" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
-    return writeUsageFailure(options, "--baseline, --current and --renames require compare, impact or compatibility.", json, reportVersion);
+  if (command !== "rollout" && command !== "compatibility" && command !== "compare" && command !== "impact" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
+    return writeUsageFailure(options, "--baseline, --current and --renames require compare, impact, rollout or compatibility.", json, reportVersion);
   }
   if (command !== "check" && reportVersionValue !== undefined) {
     return writeUsageFailure(
@@ -253,7 +265,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare" || command === "impact-index" || command === "impact" || command === "compatibility") && parsed.values["out"] !== undefined) {
+  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare" || command === "impact-index" || command === "impact" || command === "rollout" || command === "compatibility") && parsed.values["out"] !== undefined) {
     return writeUsageFailure(
       options,
       "--out is available only for compile and index commands.",
@@ -336,7 +348,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     typeof configValue === "string"
       ? configValue.replaceAll("\\", "/")
       : undefined;
-  if (command === "compare" || command === "impact" || command === "compatibility") {
+  if (command === "compare" || command === "impact" || command === "rollout" || command === "compatibility") {
     if (config !== undefined || baseline?.length !== 1 || !baseline[0] || current?.length !== 1 ||
         !current[0] || (renames && (renames.length > 1 || renames[0] === ""))) {
       return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file> [--renames <file>].", json, reportVersion);
@@ -344,6 +356,24 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     const inputs = {
       root, baseline: baseline[0], current: current[0], ...(renames?.[0] ? { renames: renames[0] } : {}),
     };
+    if (command === "rollout") {
+      const result = await planRolloutFiles({ ...inputs, baselineIndex: oldIndexes[0]!, currentIndex: newIndexes[0]! });
+      if (!result.ok) {
+        writeFailure(options, result.failure, json, reportVersion);
+        return result.failure.kind === "configuration" ? 2 : 3;
+      }
+      const { report } = result;
+      if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      else {
+        options.stdout("Rollout " + report.status + "\n");
+        for (const direction of ["forward", "rollback"] as const) {
+          report[direction].forEach((group, i) => options.stdout(direction + " " + (i + 1) + " " + JSON.stringify(group) + "\n"));
+        }
+        for (const finding of report.findings) options.stdout(finding + "\n");
+        options.stdout("Manual checks " + report.manualChecks.join(", ") + "\n");
+      }
+      return report.status === "planned" ? 0 : report.status === "blocked" ? 1 : 2;
+    }
     if (command === "compatibility") {
       const result = await compareDeploymentFiles(inputs);
       if (!result.ok) {
