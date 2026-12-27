@@ -12,6 +12,9 @@ import { checkSnapshot, type Snapshot, type createEditSession, checkPatch, type 
 import type { Receipt } from './store.ts';
 
 export * from './edit.ts';
+export { captureEditQueue, type QueueDraft, type QueuePolicy } from './queue.ts';
+import { queueClient } from './queue-client.ts';
+export const openEditQueue = queueClient({ lookupEdit, submitEdit, reapplyEdit });
 export * from './conflicts.ts';
 export { controlName, type Result } from '../v2/client.ts';
 export { feedback, createSubmissionController } from '../v2/enhance.ts';

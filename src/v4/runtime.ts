@@ -201,6 +201,24 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           if (patch.baseCommit < state.floor || state.expired.includes(patch.batchId)) return result('expired');
           if (lookup) {
             const response = result('unknown');
+            if (structured && request.headers.get('TypeHTML-Queue') === 'inspect') {
+              response.headers.append('Vary', 'TypeHTML-Queue');
+              if (
+                state.writer === 'v4' &&
+                patch.baseCommit === base.commit &&
+                base.commit < Number.MAX_SAFE_INTEGER &&
+                !patch.changes.some((op) => state.used.includes(op.opId))
+              ) {
+                try {
+                  applyPatch(plan, base, patch);
+                } catch {
+                  return response;
+                }
+                response.headers.set('TypeHTML-Queue', 'ready');
+              } else if (hooks.reapply === 'auto' && decide(plan, state, patch) === 'independent') {
+                response.headers.set('TypeHTML-Queue', 'reapply');
+              }
+            }
             if (hooks.reapply && structured && request.headers.get('TypeHTML-Reapply') === 'inspect') {
               response.headers.append('Vary', 'TypeHTML-Reapply');
               const decision = decide(plan, state, patch);

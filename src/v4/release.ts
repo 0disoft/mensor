@@ -1,3 +1,4 @@
+import { checkQueue } from './queue.ts';
 import { canonicalJson } from '../contract/canonical-json.ts';
 import { v4Protocol } from '../form/action-protocol.ts';
 import { inspectHtml } from '../v2/doctor.ts';
@@ -36,7 +37,8 @@ export function preflightDraft(graph: Graph, draft: Draft) {
   checkDraft(draft);
   const plan = graph.plans[draft.base.actionId];
   if (!plan?.documentScope) throw new TypeError('unknown draft action');
-  applyPatch(plan, draft.base, draft.patch);
+  if (Object.hasOwn(draft.extensions, 'queue')) checkQueue(plan, draft);
+  else applyPatch(plan, draft.base, draft.patch);
   return { action: plan.id, baseCommit: draft.base.commit, changes: draft.patch.changes.length };
 }
 
