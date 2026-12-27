@@ -223,6 +223,37 @@ The server examines every retained change since the position plus the proposed p
 
 Run `bun scripts/v4-rule-bench.ts` for paired full, shadow and reuse comparisons. Recheck timings with production rules and storage before enabling reuse.
 
+## Compacting confirmed history (4.7)
+
+Opt in on the server after reviewing reconnect, queue, validation, undo and migration requirements. The memory and SQLite adapters support this option. Custom adapters require an atomic `switchHistory` and versioned `archive` read in addition to ordinary compare-exchange. Use one policy across **all** writers for the document.
+
+```ts
+import type { HistoryPolicy } from '@0disoft/typehtml/v4';
+
+const compaction: HistoryPolicy = {
+  every: 32,
+  reconnect: 128,
+  undo: 64,
+  protect(head) {
+    const pins = protectedPositions(head);
+    return {
+      pending: pins.unresolvedBaseCommits,
+      validation: pins.otherValidatorCommits,
+      migrating: pins.migrationActive,
+    };
+  },
+};
+// Pass { ...editHooks, retention: 64, compaction } to createEditRouter.
+```
+
+All windows count **commits**. For wall-clock policies include the corresponding base commits in the server registry. Supply synchronous, trusted positions for this contract, document and epoch. For 4.4 queues register `extensions.queue.baseCommit` until the queue is resolved. Coordinate pin registration with writes. The router cannot discover offline clients. The attached 4.6 cache contributes positions automatically. Register other workers separately. Retire obsolete positions explicitly. A migrating document holds its floor and skips switches.
+
+On each accepted write the largest of retention (default 256), reconnect and undo determines the minimum tail length. The earliest protected position may extend it. The floor never moves backwards. Requests below it remain expired even after rollback. Explicit `expireThrough` cannot advance a managed floor. Releasing pins takes effect at the next write. Enabling compaction starts replay at the existing head. Already discarded or pre-enable data cannot be reconstructed.
+
+After `every` expired replay receipts accumulate, the server replays the previous checkpoint and changes, compares the result including generations against the live snapshot, and independently replays the retained tail from the candidate. It switches the active record and one isolated previous segment atomically. A verification error, stale version or failed switch leaves the prior publication intact. SQLite uses a savepoint and `typehtml_history_v4`. The current validated snapshot, operation IDs and expired batch IDs stay in the primary record. ID lists can still grow. Protect the backup like original data. Expired patches may physically remain until the next rotation even though receipt lookups are blocked.
+
+For rollback stop writers, review the current record, then call `restoreHistory(store, plan, documentId, reviewed.version)` before another rotation. This verifies and reinstates the older replay segment with intervening work. It preserves the current document, live receipts, expiry floor and duplicate guards. Only one previous segment is available. To opt out, first reconcile protected work, configure adequate ordinary retention, then remove the hook everywhere. The next ordinary publication retires the segment and isolated backup. Keep migration fences and independent disaster recovery backups.
+
 ## Wire and operations
 
 - Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.

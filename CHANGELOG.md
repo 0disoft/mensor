@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.7.0
+
+- Added [opt-in history compaction and rollback](docs/MIGRATING_V4.md#compacting-confirmed-history-47). Server checkpoints respect pending work, validation, undo and migration windows. Physical rollback preserves newer edits and expired request rejection.
+
 ## 4.6.0
 
 - Added [history-based validation reuse](docs/MIGRATING_V4.md#reusing-confirmed-rule-successes-46) for deterministic edit rules. Successful comparisons and commits gate reuse. Scalar edits preserve already validated immutable row structure.
