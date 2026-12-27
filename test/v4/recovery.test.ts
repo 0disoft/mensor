@@ -197,6 +197,26 @@ for (const phase of ['before-read', 'reading-422']) {
   });
 }
 
+test('edit receipts accept equivalent media types but reject other protocols', async () => {
+  const { session, patch, send, writes } = await setup();
+  const respond = (type: string) => async (request: Request) => {
+    const response = await send(request);
+    return new Response(response.body, { status: response.status, headers: { 'content-type': type } });
+  };
+  const result = await api.savePending(session, 'token', {
+    origin,
+    send: respond(api.MEDIA.toUpperCase() + ' ; charset=utf-8'),
+  });
+  expect(result.status).toBe('confirmed');
+  expect(session.getSnapshot().commit).toBe(1);
+  expect(session.pending).toBeUndefined();
+  await expect(api.lookupEdit(plan, patch, 'token', {
+    origin,
+    send: respond('application/vnd.typehtml.submission-v4+json'),
+  })).rejects.toThrow('unexpected edit response');
+  expect(writes).toEqual(['alice']);
+});
+
 test('manual loss, abort and rejected responses do not trigger lookup', async () => {
   for (const mode of ['manual', 'abort', 'denied']) {
     const { session, send, user, patch } = await setup();

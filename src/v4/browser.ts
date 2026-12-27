@@ -186,7 +186,7 @@ async function exchange(
     request.signal.throwIfAborted();
     if (result.status === 'invalid') return result;
   }
-  if (response.headers.get('content-type')?.split(';')[0] !== MEDIA) {
+  if (response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== MEDIA) {
     void response.body?.cancel().catch(() => {});
     throw new TypeError('unexpected edit response ' + response.status);
   }
