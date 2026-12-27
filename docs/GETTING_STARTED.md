@@ -20,7 +20,7 @@ From the source checkout, use the packed library even before publication.
 
 ```sh
 bun run pack
-node dist/cli.js init purchase --profile v3 --with-verify --runtime node --package-manager npm --package-source artifacts/0disoft-typehtml-4.7.0.tgz
+node dist/cli.js init purchase --profile v3 --with-verify --runtime node --package-manager npm --package-source artifacts/0disoft-typehtml-4.8.0.tgz
 cd purchase
 npm install
 npm run generate

@@ -254,6 +254,35 @@ After `every` expired replay receipts accumulate, the server replays the previou
 
 For rollback stop writers, review the current record, then call `restoreHistory(store, plan, documentId, reviewed.version)` before another rotation. This verifies and reinstates the older replay segment with intervening work. It preserves the current document, live receipts, expiry floor and duplicate guards. Only one previous segment is available. To opt out, first reconcile protected work, configure adequate ordinary retention, then remove the hook everywhere. The next ordinary publication retires the segment and isolated backup. Keep migration fences and independent disaster recovery backups.
 
+## Moving pending edits between approved builds (4.8)
+
+Use a single authoritative v4 store. This server-only workflow handles one reviewed pair of builds for a document. It supports application alias and endpoint path changes with stable wire field IDs. The mapping records both names and ownership. Changed execution, output, validation, storage scope, field shape, ownership or incomplete mapping stops review. Do not use this path for v3 drafts, independent databases or external effects.
+
+1. Compile both graphs. Run `reviewEditTransition(before, after, 'save')` during release review. Inspect both graph digests, the mapping and build IDs. Record the approved object in trusted deployment configuration. Never accept approval from a client or automatically approve the current graphs on each request.
+2. Configure the matching `build` on each edit router and deploy build-aware writers on **both** sides before activation. Fence older writers and stop queue senders. Pin unresolved base positions in 4.7 and hold compaction during migration. Back up the original queues and records. Keep authorization scopes stable.
+3. Activate against the reviewed document version. Activation projects the snapshot, retained receipts and any replay segments onto the matching wire contract, preserving document commit, generations, operation IDs and deduplication state. The store version changes. Existing writes using an earlier version lose their compare-exchange.
+
+```ts
+import { createEditTransition } from '@0disoft/typehtml/v4';
+
+const before = { build: 'A', graph: oldGraph };
+const after = { build: 'B', graph: newGraph };
+const transition = await createEditTransition(before, after, approvedPair);
+await transition.activate(store, reviewed.snapshot.documentId, reviewed.version);
+const result = await transition.transfer(
+  store, 'A', savedQueue, { scope: authenticatedOwner, fields: allowedNames },
+  ctx => canTransferDocument(ctx.documentId, ctx.epoch, ctx.build, ctx.scope),
+);
+```
+
+Use the actual saved source build ID and a trusted host policy. Derive `scope` from the same authenticated tenant and user as `principalScope`. The final callback must check current permission to transfer this queue. Run after reauthentication on the server. Do not expose the store or administration methods as request handlers.
+
+- `confirmed` closes the queue with the original confirmed commit numbers. No business handler runs.
+- `ready` contains the confirmed prefix positions and the remaining target draft. The server reserves batch links before returning it. Persist the draft and build together, then use `openEditQueue` with the active plan and fresh CSRF. The normal router validates and authorizes each write. A stale independent edit still needs 4.3 auto mode to be proposed. No automatic dispatch occurs on transfer.
+- `held` preserves the original for review. Stop on gaps, conflicts, expiry, changed generation, missing authorization or missing evidence. Do not generate a fresh operation ID to bypass a hold. A failed conditional switch requires reading and reviewing current state again.
+
+For rollback stop dispatch, read and review the active B record, then call `transition.rollback(store, id, reviewedB.version)`. Transfer the saved B queue with source build `'B'` to recover pending A batch IDs. An original A queue can also be reconciled if the client lost the B response. Completed changes stay committed. The mapping expires with its recovery window and both batch identities remain blocked after expiry. Unpin the migration only after resolving outstanding queues. Keep each build's configuration and source evidence for the supported rollback window.
+
 ## Wire and operations
 
 - Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.8.0
+
+- Added [reviewed v4 build transitions](docs/MIGRATING_V4.md#moving-pending-edits-between-approved-builds-48) with conditional document cutover, pending queue reconciliation, reversible batch mappings and a rollback path that preserves confirmed edits.
+
 ## 4.7.0
 
 - Added [opt-in history compaction and rollback](docs/MIGRATING_V4.md#compacting-confirmed-history-47). Server checkpoints respect pending work, validation, undo and migration windows. Physical rollback preserves newer edits and expired request rejection.

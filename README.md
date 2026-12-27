@@ -4,7 +4,7 @@ Typed contracts for native HTML forms and server boundaries.
 
 `@0disoft/typehtml` connects typed input schemas, native forms, and server handlers. Use a flat JSON contract or a Standard Schema validator with explicit transport fields. It provides bounded URL-encoded and opt-in multipart parsing, typed decoded input, public output validation, and a Doctor CLI that finds form/contract mismatches. It uses ordinary HTML and standard `Request`/`Response` routes.
 
-This checkout contains **4.7.0**. The package root and `@0disoft/typehtml/v4` compile `typehtml-form/5`. Pin existing v3 applications to `@0disoft/typehtml/v3` and `/v3/browser` before upgrading. See [state editing, migration and rollback](docs/MIGRATING_V4.md). The /v1 and /v2 entry points remain available.
+This checkout contains **4.8.0**. The package root and `@0disoft/typehtml/v4` compile `typehtml-form/5`. Pin existing v3 applications to `@0disoft/typehtml/v3` and `/v3/browser` before upgrading. See [state editing, migration and rollback](docs/MIGRATING_V4.md). The /v1 and /v2 entry points remain available.
 
 ```ts
 import { defineForm, bindFields } from '@0disoft/typehtml';
@@ -25,7 +25,7 @@ Use `createEditRouter` for atomic document edits. Ordinary POST handlers keep `d
 
 ## Start a v3 purchase form
 
-With the 4.7.0 CLI, create a two-line purchase request that works without browser JavaScript.
+With the 4.8.0 CLI, create a two-line purchase request that works without browser JavaScript.
 
 ```sh
 typehtml init purchase --profile v3 --runtime node --package-manager npm
@@ -38,7 +38,7 @@ npm run dev
 
 Open http://127.0.0.1:3000/. For Bun, omit both runtime and package manager flags and use Bun for the commands above.
 When working from source, run `bun run pack` first, then use
-`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-4.7.0.tgz`.
+`node dist/cli.js init purchase --profile v3 --package-source artifacts/0disoft-typehtml-4.8.0.tgz`.
 Run `node scripts/v3-starter-smoke.mjs` from the repository after packing to check both runtimes.
 
 The server renders the form from `form.v3.json`. Successful submissions redirect with 303.
@@ -212,7 +212,7 @@ npm run verify
 npm run dev
 ```
 
-For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-4.7.0.tgz` to init after running `bun run pack`.
+For an unpublished checkout pass `--package-source artifacts/0disoft-typehtml-4.8.0.tgz` to init after running `bun run pack`.
 
 For a v1 project, select `--profile contract`. The same declaration drives the
 runtime, the native form, generated browser action identities, and Doctor. Add
