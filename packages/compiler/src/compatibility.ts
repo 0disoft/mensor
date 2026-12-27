@@ -38,13 +38,14 @@ function verdict(rows: readonly { status: Verdict }[]): Verdict {
   return !rows.length || rows.some(f => f.status === "unknown") ? "unknown" : "compatible";
 }
 
-function revision(manifest: RuntimeManifestV2) {
+// Internal preparation for callers that have already validated canonical bytes.
+export function prepareRevision(manifest: RuntimeManifestV2, digest: string, inspect = pageSubmissions) {
   const routes = new Map(manifest.actions.map(a => [a.path, a]));
   const keys = new Set(manifest.actions.map(a => a.id));
   const forms: Submission[] = [];
   const unknown: FormCompatibility[] = [];
   for (const page of manifest.pages) {
-    const found = pageSubmissions(page);
+    const found = inspect(page);
     if (!found) unknown.push({
       page: page.path, formId: null, path: null, source: null, target: null,
       status: "unknown", issues: [{ code: "unknown-form" }],
@@ -55,7 +56,7 @@ function revision(manifest: RuntimeManifestV2) {
     page: null, formId: null, path: null, source: null, target: null,
     status: "unknown", issues: [{ code: "no-pages" }],
   });
-  return { routes, keys, forms, unknown };
+  return { digest, routes, keys, forms, unknown };
 }
 
 export function compareDeployments(
@@ -65,7 +66,16 @@ export function compareDeployments(
   if (!before.ok) return before;
   const after = parseRuntimeManifestV2(current);
   if (!after.ok) return after;
-  const sides = { baseline: revision(before.value), current: revision(after.value) };
+  return comparePrepared(
+    prepareRevision(before.value, createContentDigest(baseline)),
+    prepareRevision(after.value, createContentDigest(current)), renames,
+  );
+}
+
+export function comparePrepared(
+  baseline: ReturnType<typeof prepareRevision>, current: ReturnType<typeof prepareRevision>, renames?: string,
+): ContractResult<CompatibilityReport> {
+  const sides = { baseline, current };
   const moves = new Map<string, string>();
   if (renames !== undefined) {
     const parsed = parseActionRenames(renames);
@@ -104,7 +114,7 @@ export function compareDeployments(
   const pairs = [pair("baseline", "baseline"), pair("baseline", "current"),
     pair("current", "baseline"), pair("current", "current")];
   return { ok: true, value: {
-    schemaVersion: 1, baseline: createContentDigest(baseline), current: createContentDigest(current),
+    schemaVersion: 1, baseline: baseline.digest, current: current.digest,
     status: verdict(pairs), pairs,
   } };
 }

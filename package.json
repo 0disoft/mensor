@@ -28,6 +28,7 @@
     "release:pack": "node scripts/pack-release-artifacts.mjs",
     "benchmark": "pnpm run build && node scripts/run-mutation-benchmark.mjs",
     "performance": "pnpm run build && node scripts/run-compiler-performance.mjs",
+    "performance:archive": "pnpm run build && node scripts/run-archive-performance.mjs",
     "performance:split": "pnpm run build && node scripts/run-split-performance.mjs",
     "performance:incremental": "pnpm run build && node scripts/run-incremental-performance.mjs 30",
     "performance:smoke": "pnpm run build && node scripts/run-compiler-performance.mjs --sizes 1000",

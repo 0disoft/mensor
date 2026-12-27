@@ -1,5 +1,9 @@
 # Validation
 
+## Evidence archive trial · held
+
+Run pnpm performance:archive for the [20-revision comparison](docs/performance/evidence-archive.md). The normal test suite checks restoration, corruption, scope isolation and replay. The 1.9 archive is not enabled.
+
 ## 1.8 rollout plans
 
 Run the check suite for exhaustive four-vertex state enumeration, forward
