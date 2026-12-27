@@ -12,7 +12,11 @@ export type RecordState = Readonly<{
   writer: 'v4' | 'paused' | 'v3';
   snapshot: Snapshot;
   floor: number;
-  history: readonly { owner: string; receipt: Receipt }[];
+  history: readonly {
+    owner: string;
+    receipt: Receipt;
+    original?: Readonly<Pick<Patch, 'batchId' | 'baseCommit'>>;
+  }[];
   expired: readonly string[];
   used: readonly string[];
 }>;

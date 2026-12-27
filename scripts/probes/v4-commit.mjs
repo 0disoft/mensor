@@ -77,6 +77,11 @@ assert.deepEqual(await browser.submitEdit(plan, draft.patch, 'token', 'commit', 
 const state = await sdk.current(store, plan, 's1');
 assert.equal(state.history.length, 1);
 assert.equal(browser.rewriteEdit, sdk.rewriteEdit);
+assert.equal(typeof browser.reapplyEdit, 'function');
+assert.equal(browser.reapplyEdit, sdk.reapplyEdit);
+const prior = await browser.reapplyEdit(plan, draft.patch, 'token', options);
+assert.equal(prior.decision, 'already-used');
+assert.deepEqual(structuredClone(prior.outcome), structuredClone(outcome));
 assert.deepEqual(browser.inspectEditConflicts(plan, draft, state.snapshot), { status: 'review', conflicts: [] });
 const recovered = await browser.lookupEdit(plan, draft.patch, 'token', options);
 assert.deepEqual(recovered.receipt, outcome.receipt);

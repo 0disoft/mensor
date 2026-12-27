@@ -4,7 +4,9 @@ import { v4Protocol, actionSuffix } from '../form/action-protocol.ts';
 import * as client from '../v2/client.ts';
 import { enhanceForm as enhance, type Enhancement } from '../v2/enhance.ts';
 import { freeze, keys } from '../v2/graph.ts';
-import { source, type Graph, type Plan } from './graph.ts';
+import type { ReapplyDecision } from './reapply.ts';
+export type { ReapplyDecision } from './reapply.ts';
+import { copy, source, type Graph, type Plan } from './graph.ts';
 import { SubmissionTransportError } from '../form/submission-failure.ts';
 import { checkSnapshot, type Snapshot, type createEditSession, checkPatch, type Patch } from './edit.ts';
 import type { Receipt } from './store.ts';
@@ -95,6 +97,7 @@ async function exchange(
   mode: 'lookup' | 'commit',
   options: NonNullable<Options>,
   recover: boolean,
+  original?: Patch,
 ): Promise<RecoveryOutcome> {
   const origin = options.origin ?? globalThis.location.origin;
   const target = checked({
@@ -107,9 +110,11 @@ async function exchange(
   });
   const url = new URL(plan.url, origin);
   if (url.origin !== origin || url.pathname !== plan.url) throw new TypeError('invalid edit URL');
+  const body = editBody(plan, patch, csrf, mode);
+  if (original) body.set('_bc_reapply', original.baseCommit + ':' + original.batchId);
   const request = new Request(url, {
     method: 'POST',
-    body: editBody(plan, patch, csrf, mode),
+    body,
     signal: options.signal,
     headers: { Accept: MEDIA, ...(recover && { 'TypeHTML-Recovery': 'current' }) },
     redirect: 'error',
@@ -206,6 +211,61 @@ async function exchange(
   )
     return { status, floor, resync: status === 'expired' };
   throw new TypeError('unverified edit result');
+}
+
+export type ReapplyOptions = NonNullable<Options> &
+  ({ mode?: 'observe' } | { mode: 'auto'; onPrepared: (patch: Patch) => void | Promise<void> });
+export type ReapplyResult = Readonly<{
+  decision: ReapplyDecision;
+  outcome: Outcome;
+  replacement?: Patch;
+}>;
+
+/** Look up first. A stale commit and a complete server-side proof are both required to write. */
+export async function reapplyEdit(
+  plan: Plan,
+  original: Patch,
+  csrf: string,
+  options: ReapplyOptions = {},
+): Promise<ReapplyResult> {
+  const patch = copy(original);
+  const { origin = globalThis.location.origin, signal, send = fetch } = options;
+  let proof: string | null = null;
+  const outcome = await submitEdit(plan, patch, csrf, 'lookup', {
+    origin,
+    signal,
+    send: async (request) => {
+      request.headers.set('TypeHTML-Reapply', 'inspect');
+      const response = await send(request);
+      proof = response.headers.get('TypeHTML-Reapply');
+      return response;
+    },
+  });
+  signal?.throwIfAborted();
+  if (outcome.status !== 'unknown' || !proof || patch.baseCommit < outcome.floor)
+    return { decision: outcome.status === 'confirmed' ? 'already-used' : 'unavailable', outcome };
+  const match = /^(observe|auto):([1-9][0-9]*)$/.exec(proof);
+  if (!match) {
+    switch (proof) {
+      case 'history-gap':
+      case 'already-used':
+      case 'overlap':
+      case 'structure':
+      case 'rule':
+        return { decision: proof, outcome };
+      default:
+        return { decision: 'unavailable', outcome };
+    }
+  }
+  const baseCommit = Number(match[2]);
+  if (!Number.isSafeInteger(baseCommit) || baseCommit <= patch.baseCommit || baseCommit >= Number.MAX_SAFE_INTEGER)
+    throw new TypeError('invalid reapplication head');
+  if (options.mode !== 'auto' || match[1] !== 'auto') return { decision: 'independent', outcome };
+  const replacement = copy({ ...patch, baseCommit, batchId: crypto.randomUUID() });
+  await options.onPrepared(replacement);
+  signal?.throwIfAborted();
+  const saved = await exchange(plan, replacement, csrf, 'commit', { origin, signal, send }, false, patch);
+  return { decision: 'independent', replacement, outcome: saved };
 }
 
 const attempted = new WeakSet<Patch>();

@@ -14,6 +14,7 @@ import { validateRequest } from '../v2/validation.ts';
 import { freeze } from '../v2/graph.ts';
 import { type Plan, type Graph, type Definition, type ActionInput, source } from './graph.ts';
 import { applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
+import { decide } from './reapply.ts';
 import { assertStore, current, replace, retained, type AtomicStore, type Receipt } from './store.ts';
 
 type Async<T> = T | Promise<T>;
@@ -32,6 +33,7 @@ export type EditAccess<P> = Readonly<{
 export type EditHooks<P extends object> = Shared<P> & {
   store: AtomicStore;
   retention?: number;
+  reapply?: 'observe' | 'auto';
   principalScope(principal: Readonly<P>): string;
   canReadCurrent?(ctx: EditAccess<P>): Async<boolean>;
   access(ctx: EditAccess<P>): Async<boolean>;
@@ -79,7 +81,13 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
         hooks,
         async ({ request, principal, url }) => {
           if (rejectsProtocol(request)) return new Response(null, { status: 406 });
-          const names = ['_bc_csrf', '_bc_patch', '_bc_request', '_bc_lookup'];
+          const names = [
+            '_bc_csrf',
+            '_bc_patch',
+            '_bc_request',
+            '_bc_lookup',
+            ...(hooks.reapply ? ['_bc_reapply'] : []),
+          ];
           const fields = await readUrlEncodedEntries(
             request,
             plan.limits,
@@ -99,11 +107,19 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           } else await assertFetchCsrfToken(token, expected);
           const lookup = value('_bc_lookup');
           if (lookup !== undefined && lookup !== '1') invalid();
+          const reference = value('_bc_reapply');
+          let original: { batchId: string; baseCommit: number } | undefined;
           let patch: Patch;
           try {
             patch = freeze(decodeStrictJson(value('_bc_patch') ?? '', { integerOnly: true }) as unknown as Patch);
             checkPatch(plan, patch);
             if (patch.batchId !== value('_bc_request')) invalid();
+            if (reference !== undefined) {
+              const match = /^(0|[1-9][0-9]*):([A-Za-z0-9_][A-Za-z0-9_.:-]{0,127})$/.exec(reference);
+              if (lookup || !match || match[2] === patch.batchId) return invalid();
+              original = { batchId: match[2]!, baseCommit: Number(match[1]) };
+              checkPatch(plan, { ...patch, ...original });
+            }
           } catch {
             return invalid();
           }
@@ -183,7 +199,25 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             return result('confirmed', prior.receipt);
           }
           if (patch.baseCommit < state.floor || state.expired.includes(patch.batchId)) return result('expired');
-          if (lookup) return result('unknown');
+          if (lookup) {
+            const response = result('unknown');
+            if (hooks.reapply && structured && request.headers.get('TypeHTML-Reapply') === 'inspect') {
+              response.headers.append('Vary', 'TypeHTML-Reapply');
+              const decision = decide(plan, state, patch);
+              response.headers.set(
+                'TypeHTML-Reapply',
+                decision === 'independent' ? hooks.reapply + ':' + base.commit : decision,
+              );
+            }
+            return response;
+          }
+          if (
+            original &&
+            (hooks.reapply !== 'auto' ||
+              patch.baseCommit !== base.commit ||
+              decide(plan, state, { ...patch, ...original }) !== 'independent')
+          )
+            return result('conflict');
           if (
             state.writer !== 'v4' ||
             patch.baseCommit !== base.commit ||
@@ -225,7 +259,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
                 {
                   ...state,
                   snapshot: next,
-                  history: [...state.history, { owner, receipt }],
+                  history: [...state.history, { owner, receipt, ...(original && { original }) }],
                   used: [...state.used, ...patch.changes.map((op) => op.opId)],
                 },
                 floor,
