@@ -5,7 +5,8 @@ import * as client from '../v2/client.ts';
 import { enhanceForm as enhance, type Enhancement } from '../v2/enhance.ts';
 import { freeze, keys } from '../v2/graph.ts';
 import { source, type Graph, type Plan } from './graph.ts';
-import { checkPatch, type Patch } from './edit.ts';
+import { SubmissionTransportError } from '../form/submission-failure.ts';
+import { checkSnapshot, type Snapshot, type createEditSession, checkPatch, type Patch } from './edit.ts';
 import type { Receipt } from './store.ts';
 
 export * from './edit.ts';
@@ -68,6 +69,7 @@ export type Outcome =
   | { status: 'confirmed'; receipt: Receipt; floor: number }
   | { status: 'conflict' | 'unknown' | 'expired'; floor: number; resync: boolean }
   | Extract<client.Result, { status: 'invalid' }>;
+export type RecoveryOutcome = Outcome & { readonly current?: Readonly<{ commit: number; snapshot?: Snapshot }> };
 export async function submitEdit(
   plan: Plan,
   patch: Patch,
@@ -75,6 +77,24 @@ export async function submitEdit(
   mode: 'lookup' | 'commit',
   options: Options = {},
 ): Promise<Outcome> {
+  return exchange(plan, patch, csrf, mode, options, false);
+}
+export async function lookupEdit(
+  plan: Plan,
+  patch: Patch,
+  csrf: string,
+  options: Options = {},
+): Promise<RecoveryOutcome> {
+  return exchange(plan, patch, csrf, 'lookup', options, true);
+}
+async function exchange(
+  plan: Plan,
+  patch: Patch,
+  csrf: string,
+  mode: 'lookup' | 'commit',
+  options: NonNullable<Options>,
+  recover: boolean,
+): Promise<RecoveryOutcome> {
   const origin = options.origin ?? globalThis.location.origin;
   const target = checked({
     formId: plan.formId,
@@ -90,7 +110,7 @@ export async function submitEdit(
     method: 'POST',
     body: editBody(plan, patch, csrf, mode),
     signal: options.signal,
-    headers: { Accept: MEDIA },
+    headers: { Accept: MEDIA, ...(recover && { 'TypeHTML-Recovery': 'current' }) },
     redirect: 'error',
   });
   request.signal.throwIfAborted();
@@ -134,6 +154,7 @@ export async function submitEdit(
     'floor',
     'resync',
     'receipt',
+    ...(recover && value.status === 'confirmed' ? ['current'] : []),
   ]);
   const { status, floor, receipt } = value;
   if (
@@ -147,7 +168,34 @@ export async function submitEdit(
     receipt.commit > floor &&
     canonicalJson(receipt.patch) === canonicalJson(patch)
   ) {
-    return { status, floor, receipt: freeze({ format: 'typehtml-receipt/4', commit: receipt.commit, patch }) };
+    const confirmed: Outcome = {
+      status,
+      floor,
+      receipt: freeze({ format: 'typehtml-receipt/4', commit: receipt.commit, patch }),
+    };
+    const head = value.current;
+    if (head === undefined) return confirmed;
+    keys(head, ['commit', 'snapshot']);
+    if (
+      !head ||
+      typeof head !== 'object' ||
+      Array.isArray(head) ||
+      typeof head.commit !== 'number' ||
+      !Number.isSafeInteger(head.commit) ||
+      head.commit < receipt.commit
+    )
+      throw new TypeError('invalid current commit');
+    const snapshot = head.snapshot as unknown as Snapshot | undefined;
+    if (snapshot !== undefined) {
+      checkSnapshot(plan, snapshot);
+      if (
+        snapshot.documentId !== patch.documentId ||
+        snapshot.epoch !== patch.epoch ||
+        snapshot.commit !== head.commit
+      )
+        throw new TypeError('current snapshot mismatch');
+    }
+    return { ...confirmed, current: freeze({ commit: head.commit, ...(snapshot && { snapshot }) }) };
   }
   if (
     receipt === undefined &&
@@ -157,4 +205,42 @@ export async function submitEdit(
   )
     return { status, floor, resync: status === 'expired' };
   throw new TypeError('unverified edit result');
+}
+
+const attempted = new WeakSet<Patch>();
+export async function savePending(
+  session: ReturnType<typeof createEditSession>,
+  csrf: string,
+  options: NonNullable<Options> & { recovery?: 'manual' | 'observe' | 'auto' } = {},
+): Promise<RecoveryOutcome> {
+  const { pending, plan } = session;
+  if (!pending) throw new Error('prepare an edit first');
+  const { recovery = 'manual', send = fetch, signal, origin = globalThis.location.origin } = options;
+  if (!['manual', 'observe', 'auto'].includes(recovery)) throw new TypeError('invalid recovery mode');
+  let lost = false;
+  let result: RecoveryOutcome;
+  try {
+    result = await submitEdit(plan, pending, csrf, 'commit', {
+      origin,
+      signal,
+      send: async (request) => {
+        if (attempted.has(pending)) throw new Error('already sent, use lookupEdit');
+        attempted.add(pending);
+        try {
+          return await send(request);
+        } catch (error) {
+          lost = true;
+          throw error;
+        }
+      },
+    });
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (recovery === 'manual' || (!lost && !(error instanceof SubmissionTransportError))) throw error;
+    result = await lookupEdit(plan, pending, csrf, { origin, signal, send });
+    if (recovery === 'observe') return result;
+  }
+  signal?.throwIfAborted();
+  if (result.status === 'confirmed' && session.pending === pending) session.commit(result.receipt);
+  return result;
 }

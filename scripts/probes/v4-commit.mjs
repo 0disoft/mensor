@@ -34,6 +34,7 @@ const router = sdk.createEditRouter(graph, {
   csrfToken: () => 'token',
   principalScope: (p) => p.id,
   access: () => true,
+  canReadCurrent: () => true,
   authorize: ({ input }) => input.quantity === 4,
   location: () => '/saved',
 });
@@ -42,7 +43,7 @@ const options = {
   send: (req) =>
     router(
       new Request(req, {
-        headers: { origin, accept: browser.MEDIA, 'content-type': req.headers.get('content-type') },
+        headers: { ...Object.fromEntries(req.headers), origin },
       }),
     ),
 };
@@ -75,6 +76,10 @@ assert.equal(outcome.status, 'confirmed');
 assert.deepEqual(await browser.submitEdit(plan, draft.patch, 'token', 'commit', options), outcome);
 const state = await sdk.current(store, plan, 's1');
 assert.equal(state.history.length, 1);
+const recovered = await browser.lookupEdit(plan, draft.patch, 'token', options);
+assert.deepEqual(recovered.receipt, outcome.receipt);
+// Compare all data across the strict JSON and SQLite object prototypes.
+assert.deepEqual(structuredClone(recovered.current), structuredClone({ commit: 1, snapshot: state.snapshot }));
 assert.equal(state.snapshot.entries[0].value, '4');
 save('old', old.definition);
 save('new', graph.definition);

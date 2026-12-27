@@ -33,6 +33,7 @@ export type EditHooks<P extends object> = Shared<P> & {
   store: AtomicStore;
   retention?: number;
   principalScope(principal: Readonly<P>): string;
+  canReadCurrent?(ctx: EditAccess<P>): Async<boolean>;
   access(ctx: EditAccess<P>): Async<boolean>;
   authorize(ctx: EditAccess<P> & { input: unknown; patch: Patch; base: Snapshot; next: Snapshot }): Async<boolean>;
   location(ctx: EditAccess<P>, receipt: Receipt): string;
@@ -128,6 +129,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             status: 'confirmed' | 'unknown' | 'expired' | 'conflict',
             receipt?: Receipt,
             floor = state.floor,
+            head?: { commit: number; snapshot?: Snapshot },
           ) {
             if (!structured) {
               if (receipt) return reply.success({ location: hooks.location(ctx, receipt) });
@@ -149,10 +151,15 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
                 floor,
                 resync: status === 'expired',
                 receipt,
+                current: head,
               },
               {
                 status: status === 'expired' ? 410 : status === 'conflict' ? 409 : 200,
-                headers: { 'Content-Type': v4Protocol.media, 'Cache-Control': 'no-store', Vary: 'Accept' },
+                headers: {
+                  'Content-Type': v4Protocol.media,
+                  'Cache-Control': 'no-store',
+                  Vary: 'Accept, TypeHTML-Recovery',
+                },
               },
             );
           }
@@ -160,9 +167,20 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           const prior = state.history.find((h) => h.receipt.patch.batchId === patch.batchId);
           if (prior) {
             if (prior.owner !== owner) denied();
-            return canonicalJson(prior.receipt.patch) === canonicalJson(patch)
-              ? result('confirmed', prior.receipt)
-              : result('conflict');
+            if (canonicalJson(prior.receipt.patch) !== canonicalJson(patch)) return result('conflict');
+            if (
+              lookup &&
+              structured &&
+              request.headers.get('TypeHTML-Recovery') === 'current' &&
+              state.writer !== 'v3'
+            ) {
+              const readable = (await hooks.canReadCurrent?.(ctx)) === true;
+              return result('confirmed', prior.receipt, state.floor, {
+                commit: base.commit,
+                ...(readable && { snapshot: base }),
+              });
+            }
+            return result('confirmed', prior.receipt);
           }
           if (patch.baseCommit < state.floor || state.expired.includes(patch.batchId)) return result('expired');
           if (lookup) return result('unknown');

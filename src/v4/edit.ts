@@ -236,10 +236,29 @@ export function createEditSession(plan: Plan, initial: Snapshot) {
   checkSnapshot(plan, initial);
   let base = copy(initial);
   let pending: Patch | undefined;
+  let staged: readonly Intent[] = Object.freeze([]);
   return {
+    get plan() {
+      return plan;
+    },
+    get staged() {
+      return staged;
+    },
+    stage(intents: readonly Intent[]) {
+      if (pending && intents.some((i) => pending?.changes.some((op) => op.opId === i.opId)))
+        throw new TypeError('pending operation id reused');
+      staged = copy(intents);
+    },
+    prepareNext(batchId: string) {
+      if (pending) throw new Error('pending commit requires confirmation');
+      pending = patchEnvelope(plan, base, batchId, staged);
+      staged = Object.freeze([]);
+      return pending;
+    },
     getSnapshot: () => base,
     prepare(batchId: string, intents: readonly Intent[]) {
       if (pending) throw new Error('pending commit requires confirmation');
+      if (staged.length) throw new Error('use prepareNext or clear staged edits first');
       pending = patchEnvelope(plan, base, batchId, intents);
       return pending;
     },
