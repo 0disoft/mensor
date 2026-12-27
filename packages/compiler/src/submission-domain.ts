@@ -19,6 +19,14 @@ export interface Submission {
   uncertain: boolean;
 }
 
+function isSingleRowSelect(select: Element): boolean {
+  // HTML reads the leading unsigned integer after ASCII whitespace and an optional plus.
+  // Missing, invalid, zero and overflowing sizes fall back to one for a single select.
+  const raw = attribute(select, "size") ?? "";
+  const size = Number(/^[\t\n\f\r ]*\+?([0-9]+)/u.exec(raw)?.[1] ?? 0);
+  return size <= 1 || size > 0xffff_ffff;
+}
+
 function optionsOf(select: Element): string[] | undefined {
   const options: string[] = [];
   const stack = [...select.childNodes];
@@ -86,7 +94,7 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
       const choices = optionsOf(control);
       if (!choices) { item.uncertain = true; continue; }
       const multiple = attribute(control, "multiple") !== null;
-      field.min += Number(required || (!multiple && attribute(control, "size") === null));
+      field.min += Number(required || (!multiple && isSingleRowSelect(control)));
       field.max += multiple ? choices.length : 1;
       for (const choice of choices) field.values.push(choice);
     } else if (type === "hidden" && name !== "_charset_") {

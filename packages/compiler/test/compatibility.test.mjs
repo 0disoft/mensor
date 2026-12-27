@@ -166,3 +166,21 @@ test("independent forms on the same page are matched by actual POST, even when k
   assert.equal(report.pairs[2].status,"compatible");
   assert.equal(report.pairs[3].forms.length,1);
 });
+
+test("single-row selects supply a value even without the required attribute", async () => {
+  const opening = '<form id="pick" method="post" action="/tasks">';
+  for (const [attributes, submits] of [
+    ["", true], ["size=1", true], ['size=" +01"', true], ["size=0", true],
+    ["size=bad", true], ["size=-1", true], ["size=4294967296", true],
+    ["size=2", false], ["size=2x", false], ["multiple size=1", false],
+  ]) {
+    const html = opening + '<select name="choice" ' + attributes +
+      '><option value="red">Red</option></select></form>';
+    const version = release({ choices: ["red"], html });
+    const report = compare(version, version);
+    assert.equal(report.status, submits ? "compatible" : "incompatible", attributes);
+    assert.deepEqual(report.pairs[0].forms[0].issues,
+      submits ? [] : [{ code: "required", field: "choice" }], attributes);
+    assert.equal(await submit(version, submits ? "choice=red" : ""), submits ? 200 : 400, attributes);
+  }
+});
