@@ -191,6 +191,38 @@ Later dependent operations, including in the same batch, block undo. Shared rule
 
 Remove the undo hook to stop capturing inverses and accepting new compensation requests. Existing commits remain in history under normal retention. Keep the atomic store intact. This feature only changes document data. It cannot refund payments, cancel orders or undo external side effects.
 
+## Reusing confirmed rule successes (4.6)
+
+This opt-in applies to v4 edit routes. Declare `validationVersion` and complete rule dependency paths on the action. For a top-level collection with ID `lines`, declare `rules: { length: ['lines'] }`. Bind its rule to the same compiled plan. For example, given an application field named `label` with wire ID `t`:
+
+```ts
+import { createRuleCache, rowRule } from '@0disoft/typehtml/v4';
+
+const cache = createRuleCache(4096);
+const length = rowRule(plan, 'lines', row =>
+  String(row.label).length > 160
+    ? [{ address: [{ field: 't' }], code: 'LONG' }]
+    : [],
+);
+// Include these properties in the edit router hooks.
+const validation = {
+  rules: { length },
+  validationReuse: {
+    cache,
+    deterministic: { length: { version: '1', mode: 'shadow' as const } },
+    scope: () => currentPermissionScope(),
+  },
+};
+```
+
+Use only pure, deterministic rules. Return a stable permission scope including tenant and permission revision, or null to force full evaluation. Declare every input the rule reads. The SDK cannot infer missing reads from host code. Bump the rule version when its behavior changes. Rules without dependencies or without a deterministic declaration, transformed inputs and undo requests run normally.
+
+Start in `shadow` (default). Inspect `cache.stats()`. A confirmed success establishes a position. The next eligible comparison still executes the rule. Only after a successful comparison and publication can `mode: 'reuse'` skip unchanged work. A mismatch or non-cancellation exception on a predicted success disables this cache. `clear()` discards positions without re-enabling it. Investigate before creating a fresh cache. Remove `validationReuse` for immediate full evaluation on subsequent requests.
+
+The server examines every retained change since the position plus the proposed patch. Row rules check affected rows, with full evaluation on collection order or membership changes. Whole-input rules use the declared dependency paths. Missing history, expired positions and cold scopes trigger fresh checks. Validation errors and denied or failed writes never advance positions. Authorization and receipt publication remain mandatory. The process-local cache stores no row values or client-provided evidence. Reuse across requests requires the same cache, store instance, rule function, contract, document, epoch, principal, permission scope and version.
+
+Run `bun scripts/v4-rule-bench.ts` for paired full, shadow and reuse comparisons. Recheck timings with production rules and storage before enabling reuse.
+
 ## Wire and operations
 
 - Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.

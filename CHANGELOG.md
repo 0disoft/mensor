@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.6.0
+
+- Added [history-based validation reuse](docs/MIGRATING_V4.md#reusing-confirmed-rule-successes-46) for deterministic edit rules. Successful comparisons and commits gate reuse. Scalar edits preserve already validated immutable row structure.
+
 ## 4.5.0
 
 - Added [selective undo](docs/MIGRATING_V4.md#undoing-one-confirmed-edit-45) for opted-in document edits. Preview and confirmation check ownership, current permissions and subsequent dependencies. Compensation creates a new commit and restores deleted rows with fresh identities.
