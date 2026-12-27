@@ -13,8 +13,9 @@ import { respond } from '../v2/response.ts';
 import { validateRequest } from '../v2/validation.ts';
 import { freeze } from '../v2/graph.ts';
 import { type Plan, type Graph, type Definition, type ActionInput, source } from './graph.ts';
-import { applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
+import { applyChanges, applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
 import { captureInverses, compensation, type UndoReference } from './undo.ts';
+import { validationProof, type ValidationReuse } from './reuse.ts';
 import { decide } from './reapply.ts';
 import { assertStore, current, replace, retained, type AtomicStore, type Receipt } from './store.ts';
 
@@ -34,6 +35,7 @@ export type EditAccess<P> = Readonly<{
 export type EditHooks<P extends object> = Shared<P> & {
   store: AtomicStore;
   retention?: number;
+  validationReuse?: ValidationReuse<P>;
   reapply?: 'observe' | 'auto';
   undo?: {
     fields: readonly string[];
@@ -87,6 +89,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
     if (plan.action.binding && !validator) throw new TypeError('missing runtime binding');
     if (plan.action.from && !hooks.previous) throw new TypeError('step requires previous');
     const evaluate = compileRules(plan, hooks.rules);
+    const published = new WeakSet<Snapshot>();
     routes.set(
       plan.url,
       createBoundaryRequestHandler<P>(
@@ -304,11 +307,15 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             throw new FormHttpError(409, 'STEP_CONFLICT');
           let next: Snapshot;
           try {
-            next = freeze({ ...applyPatch(plan, base, patch), commit: base.commit + 1 });
+            next = freeze({ ...applyChanges(plan, base, patch, published.has(base)), commit: base.commit + 1 });
           } catch (error) {
             if (error instanceof FormHttpError && error.status === 409) return result('conflict');
             return invalid();
           }
+          const proof =
+            hooks.validationReuse && !ref
+              ? validationProof(hooks.validationReuse, store, ctx, owner, state, patch)
+              : undefined;
           const { input, issues } = await validateRequest(
             plan,
             next.entries,
@@ -316,17 +323,23 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             request,
             validator,
             evaluate,
+            undefined,
+            proof?.dispatch,
           );
+          if (proof?.invalidated()) return result('conflict');
           if (preview && issues.length) return result('conflict');
           if (issues.length)
             return reply.invalid(issues, hooks.invalid && ((items) => hooks.invalid!(items, plan)));
-          checkSnapshot(plan, next);
+          // validateRequest already decoded these values. Only structural changes
+          // or a fresh store load need the snapshot and generation checks again.
+          if (next.rows !== base.rows) checkSnapshot(plan, next);
           if (
             (await hooks.authorize({ ...ctx, input, patch, base, next, ...(ref && { compensates: ref }) })) !==
             true
           )
             denied();
           request.signal.throwIfAborted();
+          if (proof?.invalidated()) return result('conflict');
           if (preview && prior) return result('confirmed', prior.receipt, state.floor, undefined, patch);
           const inverses = hooks.undo && !ref ? captureInverses(plan, base, patch, hooks.undo.fields) : [];
           const receipt: Receipt = freeze({ format: 'typehtml-receipt/4', commit: next.commit, patch });
@@ -360,6 +373,8 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             if (error instanceof FormHttpError && error.code === 'EDIT_CONFLICT') return result('conflict');
             throw error;
           }
+          published.add(next);
+          proof?.publish();
           return response;
         },
       ),

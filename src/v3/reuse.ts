@@ -16,7 +16,7 @@ export interface ValidationReuse<P> {
 }
 
 type Check = () => ReturnType<Rule>;
-type Visit = (index: number, check: Check) => Promise<readonly Issue[]>;
+type Visit = (index: number, check: Check, id: string) => Promise<readonly Issue[]> | undefined;
 
 // This is a server-local capability. No imported records or client validation stamps.
 class Cache {
@@ -84,18 +84,22 @@ export function createRuleCache(limit = 4096): RuleCache {
 }
 
 export type RowCheck = (row: Readonly<Record<string, unknown>>, signal: AbortSignal) => ReturnType<Rule>;
+type RowPlan = Pick<Plan, 'schema' | 'action' | 'multipart'>;
 type RowSpec = {
-  plan: Plan;
+  plan: RowPlan;
   field: string;
   evaluate(input: unknown, signal: AbortSignal, visit?: Visit): Promise<Issue[]>;
 };
 const rowChecks = new WeakMap<Rule, RowSpec>();
+export function rowSpec(rule: Rule) {
+  return rowChecks.get(rule);
+}
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 // A row check receives only one row. It returns ID addresses relative to that row.
-export function rowRule(plan: Plan, field: string, check: RowCheck): Rule {
+export function rowRule(plan: RowPlan, field: string, check: RowCheck): Rule {
   const node = plan.schema[field];
   if (node?.type !== 'collection' || plan.action.binding || plan.multipart)
     throw new TypeError('expected an untransformed text collection');
@@ -109,7 +113,12 @@ export function rowRule(plan: Plan, field: string, check: RowCheck): Rule {
       if (!record(row) || typeof row[key] !== 'string') throw new TypeError('missing rule row key');
       const id = row[key];
       const run = () => check(row, signal);
-      const found = await (visit ? visit(index, run) : run());
+      const pending = visit ? visit(index, run, id) : run();
+      if (pending === undefined) {
+        if (visit) continue;
+        throw new TypeError('expected row issues');
+      }
+      const found = await pending;
       for (const issue of found) out.push({ code: issue.code, address: [{ field }, { row: id }, ...issue.address] });
     }
     return out;

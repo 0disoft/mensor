@@ -21,6 +21,8 @@ const graph = await sdk.defineForm({
     save: {
       path: '/queue',
       executionVersion: '1',
+      validationVersion: '1',
+      rules: { check: ['hidden'] },
       output: 'opaque',
       patch: true,
       requestKey: true,
@@ -33,6 +35,8 @@ const policy = { scope: 'alice', fields: ['a', 'b'] };
 const file = runtime + '-queue.json';
 const persist = (d) => writeFileSync(file, JSON.stringify(d));
 const origin = 'https://example.test';
+const cache = sdk.createRuleCache();
+let checks = 0;
 const router = sdk.createEditRouter(graph, {
   store,
   allowedOrigins: [origin],
@@ -43,6 +47,17 @@ const router = sdk.createEditRouter(graph, {
   location: () => '/saved',
   csrfToken: () => mode + '-token',
   reapply: 'auto',
+  validationReuse: {
+    cache,
+    deterministic: { check: { version: '1', mode: 'reuse' } },
+    scope: () => 'tenant',
+  },
+  rules: {
+    check: () => {
+      checks++;
+      return [];
+    },
+  },
 });
 const options = {
   origin,
@@ -98,5 +113,17 @@ assert.deepEqual(Object.fromEntries(state.snapshot.entries.map((e) => [e.key, e.
   a: 'a',
   b: 'b',
 });
+// This process has only the second successful commit. The first process's
+// validation never transfers through SQLite. Compare once before reuse.
+assert.equal(checks, 1);
+for (const batch of ['compare', 'reuse']) {
+  const head = (await sdk.current(store, plan, 'sheet')).snapshot;
+  const next = sdk.patchEnvelope(plan, head, batch, [
+    { opId: batch, reads: [], dependsOn: [], change: { op: 'set', name: 'a', values: [batch] } },
+  ]);
+  assert.equal((await browser.submitEdit(plan, next, token, 'commit', options)).status, 'confirmed');
+}
+assert.equal(checks, 2);
+assert.deepEqual(cache.stats(), { size: 1, comparisons: 1, hits: 1, disabled: false });
 db.close();
 console.log(runtime, 'queue restart before dispatch, after commit and after acknowledgement passed');

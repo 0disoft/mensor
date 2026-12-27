@@ -1,10 +1,11 @@
 import { extensions } from './extensions.ts';
 import { resolveField } from '../v2/decode.ts';
 import { keys, freeze } from '../v2/graph.ts';
-import { type Change as Operation, applyPatch as changeEntries } from '../v2/patch.ts';
+import { type Change as Operation, applyPatch as changeEntries, replaceScalar } from '../v2/patch.ts';
 import { encodeRowKey } from '../form/row-address.ts';
 import { entrySizeFailure, type FormEntry } from '../runtime/wire.ts';
 import { FormHttpError } from '../form/boundary.ts';
+import { DEFAULT_MAX_BYTES } from '../contract/strict-json-data.ts';
 import { canonicalJson } from '../contract/canonical-json.ts';
 import { copy, decode, token, type Plan } from './graph.ts';
 
@@ -142,7 +143,12 @@ function guards(plan: Plan, state: Snapshot, op: Operation, names: readonly stri
 }
 
 function advance(plan: Plan, state: Snapshot, op: Operation, opId: string): Snapshot {
-  const entries = changeEntries(plan, { revision: 'base', entries: state.entries }, 'base', [op]);
+  const draft = { revision: 'base', entries: state.entries };
+  // The existing key and row generations were already checked. replaceScalar
+  // validates the new value and preserves the unique entry's position.
+  const replaced = replaceScalar(plan, draft, op);
+  if (replaced) return { ...state, entries: replaced };
+  const entries = changeEntries(plan, draft, 'base', [op]);
   checkEntries(plan, entries);
   const rows = { ...state.rows };
   if (op.op === 'remove') {
@@ -217,7 +223,13 @@ export function checkPatch(plan: Plan, patch: Patch) {
   }
 }
 export function applyPatch(plan: Plan, base: Snapshot, patch: Patch): Snapshot {
-  checkSnapshot(plan, base);
+  return applyChanges(plan, base, patch, false);
+}
+
+// Only the router can supply a previously published frozen base and a strictly
+// decoded patch. Public callers always validate and copy their inputs.
+export function applyChanges(plan: Plan, base: Snapshot, patch: Patch, published: boolean): Snapshot {
+  if (!published) checkSnapshot(plan, base);
   checkPatch(plan, patch);
   if (base.documentId !== patch.documentId || base.epoch !== patch.epoch || base.commit !== patch.baseCommit)
     conflict();
@@ -227,6 +239,14 @@ export function applyPatch(plan: Plan, base: Snapshot, patch: Patch): Snapshot {
     if (canonicalJson(guard) !== canonicalJson({ rows: op.rows, reads: op.reads })) conflict();
     state = advance(plan, state, op.change, op.opId);
   }
+  // Unchanged row-map identity means every operation replaced a unique scalar.
+  // Existing entries are frozen and replacement strings came from strict JSON.
+  if (
+    published &&
+    state.rows === base.rows &&
+    new TextEncoder().encode(JSON.stringify(state)).length <= DEFAULT_MAX_BYTES
+  )
+    return freeze(state);
   return copy(state);
 }
 export function checkDraft(draft: Draft) {

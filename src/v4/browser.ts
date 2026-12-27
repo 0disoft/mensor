@@ -12,7 +12,25 @@ import { checkSnapshot, type Snapshot, type createEditSession, checkPatch, type 
 import type { UndoReference } from './undo.ts';
 import type { Receipt } from './store.ts';
 
-export * from './edit.ts';
+export {
+  type Document,
+  type Snapshot,
+  type Intent,
+  type Change,
+  type Patch,
+  type Draft,
+  sourceOf,
+  rowAddress,
+  rowPaths,
+  checkSnapshot,
+  snapshot,
+  patchEnvelope,
+  checkPatch,
+  applyPatch,
+  checkDraft,
+  captureDraft,
+  createEditSession,
+} from './edit.ts';
 export { captureEditQueue, type QueueDraft, type QueuePolicy } from './queue.ts';
 import { queueClient } from './queue-client.ts';
 export const openEditQueue = queueClient({ lookupEdit, submitEdit, reapplyEdit });
