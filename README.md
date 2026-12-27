@@ -14,17 +14,17 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `1.6.0` is the current release candidate. The last published preview
+Version `1.7.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 1.6.0 is published, use the following command. For local evaluation use
+After 1.7.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@1.6.0
+pnpm add --save-dev @0disoft/mensor-cli@1.7.0
 ```
 
 Before the first check, create `mensor.project.jsonc` at the application root
@@ -68,7 +68,7 @@ pnpm exec mensor index-hono-routes . --source src/routes.ts --receiver app
 pnpm exec mensor index-ts-forms . --source src/views.ts --tag html
 ```
 
-See the [1.6 partial manifest guide](docs/releasing/1.6.0.md), [1.4 split check guide](docs/releasing/1.4.0.md), [1.3 incremental guide](docs/releasing/1.3.0.md), [1.2 impact guide](docs/releasing/1.2.0.md), [1.1 evidence comparison guide](docs/releasing/1.1.0.md), [1.0 migration](docs/releasing/1.0.0.md), [`0.10.2` release note](docs/releasing/0.10.2.md), the
+See the [1.7 compatibility guide](docs/releasing/1.7.0.md), [1.6 partial manifest guide](docs/releasing/1.6.0.md), [1.4 split check guide](docs/releasing/1.4.0.md), [1.3 incremental guide](docs/releasing/1.3.0.md), [1.2 impact guide](docs/releasing/1.2.0.md), [1.1 evidence comparison guide](docs/releasing/1.1.0.md), [1.0 migration](docs/releasing/1.0.0.md), [`0.10.2` release note](docs/releasing/0.10.2.md), the
 [`0.10.1` release note](docs/releasing/0.10.1.md), the
 [release runbook](docs/releasing/runbook.md), the [`0.10.0` migration
 note](docs/releasing/0.10.0.md), and the prior

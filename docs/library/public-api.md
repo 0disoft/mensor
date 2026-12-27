@@ -1,5 +1,14 @@
 # Public API
 
+## 1.7 deployment compatibility
+
+compareDeployments(baseline, current, renames?) takes JSON strings and
+returns ContractResult<CompatibilityReport>. compareDeploymentFiles takes
+root, baseline, current and optional renames in one options object. It resolves
+to { ok: true, report } or CheckProjectFailure. Each CompatibilityPair
+contains FormCompatibility records with SubmissionIssue codes. See
+[deployment compatibility](../releasing/1.7.0.md).
+
 ## 1.6 partial manifests
 
 compilePartialProject(options: CompileProjectOptions | PartialDeploymentSelection, features: readonly string[])

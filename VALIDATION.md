@@ -1,5 +1,11 @@
 # Validation
 
+## 1.7 deployment compatibility
+
+The check suite compares the four deployment pairs against reference-runtime
+Request and Response outcomes, tests partial releases and checks installed CLI
+handling of unbounded values. See [compatibility](docs/releasing/1.7.0.md).
+
 ## 1.6 partial manifests
 
 The check suite verifies shared POST coverage, guard and registry rejection,

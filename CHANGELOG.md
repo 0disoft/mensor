@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.0] - Release candidate
+
+Compare both generations of emitted HTML forms with both POST registries.
+See [deployment compatibility](docs/releasing/1.7.0.md).
+
 ## [1.6.0] - Release candidate
 
 Compile selected static features and the other verified actions needed

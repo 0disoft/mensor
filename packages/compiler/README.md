@@ -112,3 +112,8 @@ Keep `checkProject` when concurrency does not reduce elapsed time.
 Use `await compilePartialProject({ root }, ["tasks"])` to obtain the manifest and inclusion record.
 The complete project must pass. Shared pages may require extra actions.
 Use the exact matching handler registry and retain the action guard.
+
+## Deployment compatibility
+
+Pass two canonical manifest strings to `compareDeployments(baseline, current)`.
+Inspect all four page/server combinations. Free input values can leave a result unknown.

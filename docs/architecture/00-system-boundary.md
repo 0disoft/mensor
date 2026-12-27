@@ -1,5 +1,13 @@
 # System Boundary
 
+## 1.7 deployment compatibility
+
+The compiler reads two canonical RuntimeManifest v2 documents and optional
+approved ActionRenames. The embedded HTML and action registry define the scope
+of each deployment. No caller code, handlers, guards or external decoders
+execute. CLI comparison reuses the bounded artifact reader and writes no
+files. See [limits](../releasing/1.7.0.md).
+
 ## 1.6 partial manifests
 
 The compiler derives full and selected artifacts from the same analysis and

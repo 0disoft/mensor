@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { compareDeployments, compilePartialProject } from "@0disoft/mensor-compiler";
+import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
+import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
+import { runCli } from "../../cli/dist/src/index.js";
+
+const text = { kind: "text", trim: true, empty: "reject" };
+function release({ name = "choice", id = "create", route = "/tasks", repeat = false,
+  choices, extra = false, html } = {}) {
+  const key = ["tasks", id];
+  const scalar = choices ? { kind: "enum", values: choices } : { kind: "string" };
+  const properties = { choice: repeat ? { kind: "array", items: scalar } : scalar };
+  const bindings = [{ name, path: ["choice"], decode: choices ? scalar :
+    repeat ? { kind: "repeat", items: text } : text }];
+  const hidden = field => '<input type="hidden" name="' + field + '" value="private">';
+  if (extra) {
+    properties.note = { kind: "string" };
+    bindings.push({ name: "note", path: ["note"], decode: text });
+  }
+  const controls = choices ? '<select name="' + name + '" required>' +
+    choices.map(v => '<option value="' + v + '">Option</option>').join("") + "</select>"
+    : hidden(name).repeat(repeat ? 2 : 1) + (extra ? hidden("note") : "");
+  return {
+    manifestVersion: 2, producer: { name: "mensor", version: "1.6.0" },
+    analysisId: "sha256:" + "a".repeat(64),
+    pages: [{ id: '["page","/tasks"]', method: "GET", path: "/tasks",
+      html: html ?? '<form id="pick" method="post" action="' + route + '">' + controls + "</form>" }],
+    actions: [{ key, id: JSON.stringify(key), handlerId: JSON.stringify(key), method: "POST", path: route,
+      input: { schema: { kind: "object", properties, required: Object.keys(properties) },
+        formCodec: { encoding: "urlencoded", unknownFields: "reject", bindings } } }],
+  };
+}
+const encode = serializeRuntimeManifestV2;
+function compare(a, b, moves) {
+  const result = compareDeployments(encode(a), encode(b), moves);
+  assert.ok(result.ok, JSON.stringify(result.issues));
+  return result.value;
+}
+
+async function submit(manifest, body, route = "/tasks") {
+  const handlers = Object.fromEntries(manifest.actions.map(a => [a.id, () => ({ kind: "html", body: "ok" })]));
+  const runtime = createReferenceRuntime({ manifest, handlers, actionGuard: () => ({ allowed: true }) });
+  const response = await runtime.handle(new Request("https://example.test" + route, {
+    method: "POST", body: new URLSearchParams(body),
+  }));
+  return response.status;
+}
+
+for (const [label, previous, current, oldBody, newBody, statuses, reason] of [
+  ["field rename", {}, {name:"newChoice"}, "choice=private", "newChoice=private", [200,400,400,200], "unexpected"],
+  ["required addition", {}, {extra:true}, "choice=private", "choice=private&note=private", [200,400,400,200], "required"],
+  ["repeated to scalar", {repeat:true}, {}, "choice=private&choice=private", "choice=private", [200,400,200,200], "multiplicity"],
+  ["enum narrowing", {choices:["red","blue"]}, {choices:["red"]}, "choice=blue", "choice=red", [200,400,200,200], "enum"],
+]) {
+  test(label + " matches real responses in both directions", async () => {
+    const a = release(previous), b = release(current);
+    const report = compare(a, b);
+    assert.equal(report.status, "incompatible");
+    const actual = await Promise.all([submit(a, oldBody), submit(b, oldBody), submit(a, newBody), submit(b, newBody)]);
+    assert.deepEqual(actual, statuses);
+    assert.deepEqual(report.pairs.map(p => p.status), actual.map(s => s === 200 ? "compatible" : "incompatible"));
+    assert.ok(report.pairs[1].forms[0].issues.some(i => i.code === reason));
+    assert.doesNotMatch(JSON.stringify(report), /private|choice=blue/u);
+  });
+}
+
+test("route identity, reviewed moves, dead POSTs and unsupported pages", async () => {
+  const old = release(), next = release({id:"new"});
+  const moves = JSON.stringify({schemaVersion:1, renames:[{from:["tasks","create"],to:["tasks","new"]}]});
+  assert.equal(compare(old, next).pairs[1].forms[0].issues[0].code, "wrong-action");
+  assert.equal(compare(old, next, moves).status, "compatible");
+  assert.equal(compareDeployments(encode(old), encode(old), moves).ok, false);
+  const moved = release({id:"new",route:"/new"});
+  assert.equal(compare(old, moved, moves).pairs[1].forms[0].issues[0].code, "missing-post");
+  assert.equal(await submit(moved, "choice=private"), 405);
+  for (const candidate of [{ ...old, pages: [] }, release({html:"<script></script>"})]) {
+    assert.equal(compare(old, candidate).pairs[2].status, "unknown");
+  }
+  assert.equal(compareDeployments("{}", encode(old)).ok, false);
+});
+
+test("two separately compiled partial releases pass alone, fail together and compare read-only", async t => {
+  const root = await mkdtemp(path.join(tmpdir(),"mensor-rollout-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  await cp(new URL("../../../fixtures/valid/tiny-tasks/", import.meta.url),root,{recursive:true});
+  const file = path.join(root, "src/features/tasks/feature.mensor.jsonc");
+  const project = JSON.parse(await readFile(file,"utf8"));
+  const page = path.join(root, "src/features/tasks/views/index.html");
+  const compile = async () => {
+    const result = await compilePartialProject({root}, ["tasks"]);
+    assert.ok(result.ok, JSON.stringify(result));
+    return result.manifest;
+  };
+  const free = await compile();
+  assert.equal(compare(free, free).status, "unknown");
+  const releases = [];
+  for (const name of ["title","subject"]) {
+    project.actions[0].input.formCodec.bindings[0].name = name;
+    await writeFile(file, JSON.stringify(project));
+    await writeFile(page, '<form id="create-task" method="post"><input type="hidden" name="' + name + '" value="ok"></form>');
+    const manifest = await compile();
+    releases.push(manifest);
+    await writeFile(path.join(root,name+".json"),encode(manifest));
+  }
+  const [old,next] = releases;
+  assert.deepEqual(await Promise.all([submit(old,"title=ok"),submit(next,"title=ok"),
+    submit(old,"subject=ok"),submit(next,"subject=ok")]), [200,400,400,200]);
+  const before = await readdir(root);
+  const cli = async (current,...extra) => {
+    let stdout = "", stderr = "";
+    const code = await runCli({ cwd:root, argv:["compatibility","--baseline","title.json","--current",current,"--json",...extra],
+      stdout:s=>{stdout+=s;}, stderr:s=>{stderr+=s;} });
+    assert.equal(stderr,"");
+    return { code, value: JSON.parse(stdout) };
+  };
+  const result = await cli("subject.json");
+  assert.equal(result.code,1);
+  assert.deepEqual(result.value,compare(old,next));
+  assert.equal((await cli("title.json")).code,0);
+  assert.equal((await cli("subject.json","--out","bad")).code,2);
+  assert.equal((await cli("../bad")).code,2);
+  assert.deepEqual(await readdir(root),before);
+  await writeFile(path.join(root,"free.json"),encode(free));
+  await writeFile(path.join(root,"title.json"),encode(free));
+  const uncertain = await cli("free.json");
+  assert.equal(uncertain.code,2);
+  assert.equal(uncertain.value.status,"unknown");
+  assert.equal((await cli("free.json","--baseline","title.json")).code,2);
+});
+
+test("radio groups, associated controls, disabled fields and multiple options retain native counts", async () => {
+  const opening = '<form id="pick" method="post" action="/tasks">';
+  const radio = release({ choices:["red","blue"], html: opening +
+    '<input type="radio" name="choice" required value="red">' +
+    '<fieldset disabled><input name="ignored"></fieldset></form>' +
+    '<input type="radio" name="choice" form="pick" value="blue">' });
+  const one = release({ choices:["red"] });
+  assert.equal(compare(radio, radio).status, "compatible");
+  assert.deepEqual(compare(radio, one).pairs[1].forms[0].issues, [{ code:"enum", field:"choice" }]);
+  assert.equal(await submit(one, "choice=blue"), 400);
+  const many = release({ repeat:true, html:opening +
+    '<select multiple required name="choice"><option value="a">A</option><option value="b">B</option></select></form>' });
+  assert.equal(compare(many, many).status, "compatible");
+  assert.equal(compare(many, release()).pairs[1].forms[0].issues[0].code, "multiplicity");
+  assert.equal(await submit(many, "choice=a&choice=b"), 200);
+  const checkbox = release({ html:opening + '<input name="choice" type="checkbox" value="on"></form>' });
+  checkbox.actions[0].input.schema.properties.choice = {kind:"boolean"};
+  checkbox.actions[0].input.formCodec.bindings[0].decode = {kind:"checkbox",trueValues:["on"],missing:false};
+  assert.equal(compare(checkbox, checkbox).status, "compatible");
+  assert.equal(await submit(checkbox, ""), 200);
+  assert.equal(compare(checkbox, one).pairs[1].forms[0].issues[0].code, "required");
+});
+
+test("independent forms on the same page are matched by actual POST, even when keys overlap", () => {
+  const old = release(), sibling = release({ route:"/save", id:"save" });
+  old.actions.push(sibling.actions[0]);
+  old.pages[0].html += sibling.pages[0].html.replace('id="pick"', 'id="save"');
+  const next = release();
+  const report = compare(old, next);
+  const outcomes = report.pairs[1].forms.map(f => [f.path, f.status]);
+  assert.deepEqual(outcomes, [["/tasks","compatible"],["/save","incompatible"]]);
+  assert.equal(report.pairs[2].status,"compatible");
+  assert.equal(report.pairs[3].forms.length,1);
+});

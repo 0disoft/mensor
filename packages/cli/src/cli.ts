@@ -13,6 +13,7 @@ import {
   indexProjectImpact,
   traceImpactFiles,
   compareEvidenceFiles,
+  compareDeploymentFiles,
   type CompilerFailure,
 } from "@0disoft/mensor-compiler";
 
@@ -64,9 +65,10 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility> [root] [options]
 
 Commands:
+  compatibility      Compare old and new manifest pages against both servers.
   impact-index       Capture symbol references and action evidence as JSON.
   impact             Trace changed exports to affected forms in two indexes.
   snapshot           Print the check and comparison scope as JSON.
@@ -82,8 +84,8 @@ Commands:
 Options:
   --file <path>      Select a project-relative symbol file for impact.
   --export <name>    Select an export in --file, even if unchanged.
-  --baseline <path>  Passing baseline for compare or impact (root-relative).
-  --current <path>   Current check for compare (root-relative).
+  --baseline <path>  Baseline for compare, compatibility or impact (root-relative).
+  --current <path>   Current artifact (root-relative).
   --renames <path>   Reviewed one-to-one action moves for compare.
   --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
   --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
@@ -196,7 +198,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   if (
     (
       command !== "check" && command !== "migrate" && command !== "snapshot" && command !== "compare" &&
-      command !== "impact" && command !== "impact-index" &&
+      command !== "compatibility" && command !== "impact" && command !== "impact-index" &&
       command !== "compile" &&
       command !== "index-hono-routes" && command !== "index-node-routes" &&
       command !== "index-ts-forms" &&
@@ -206,7 +208,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, compile, migrate, snapshot, compare, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, compile, migrate, snapshot, compare, compatibility, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
@@ -232,8 +234,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       (command !== "impact" || file.length !== 1 || selected.length !== 1 || !file[0] || !selected[0])) {
     return writeUsageFailure(options, "Use --file and --export together with impact.", json, reportVersion);
   }
-  if (command !== "compare" && command !== "impact" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
-    return writeUsageFailure(options, "--baseline, --current and --renames require compare or impact.", json, reportVersion);
+  if (command !== "compatibility" && command !== "compare" && command !== "impact" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
+    return writeUsageFailure(options, "--baseline, --current and --renames require compare, impact or compatibility.", json, reportVersion);
   }
   if (command !== "check" && reportVersionValue !== undefined) {
     return writeUsageFailure(
@@ -251,7 +253,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare" || command === "impact-index" || command === "impact") && parsed.values["out"] !== undefined) {
+  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare" || command === "impact-index" || command === "impact" || command === "compatibility") && parsed.values["out"] !== undefined) {
     return writeUsageFailure(
       options,
       "--out is available only for compile and index commands.",
@@ -334,7 +336,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     typeof configValue === "string"
       ? configValue.replaceAll("\\", "/")
       : undefined;
-  if (command === "compare" || command === "impact") {
+  if (command === "compare" || command === "impact" || command === "compatibility") {
     if (config !== undefined || baseline?.length !== 1 || !baseline[0] || current?.length !== 1 ||
         !current[0] || (renames && (renames.length > 1 || renames[0] === ""))) {
       return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file> [--renames <file>].", json, reportVersion);
@@ -342,6 +344,22 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     const inputs = {
       root, baseline: baseline[0], current: current[0], ...(renames?.[0] ? { renames: renames[0] } : {}),
     };
+    if (command === "compatibility") {
+      const result = await compareDeploymentFiles(inputs);
+      if (!result.ok) {
+        writeFailure(options, result.failure, json, reportVersion);
+        return result.failure.kind === "configuration" ? 2 : 3;
+      }
+      const { report } = result;
+      if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      else for (const pair of report.pairs) {
+        options.stdout(pair.pageRevision + " pages -> " + pair.serverRevision + " server " + pair.status + "\n");
+        for (const form of pair.forms) {
+          if (form.issues.length) options.stdout("  " + JSON.stringify([form.page, form.formId, form.path, form.issues]) + "\n");
+        }
+      }
+      return report.status === "compatible" ? 0 : report.status === "incompatible" ? 1 : 2;
+    }
     if (command === "impact") {
       const impact = await traceImpactFiles({
         ...inputs, ...(file[0] && selected[0] ? { symbol: { file: file[0], name: selected[0] } } : {}),

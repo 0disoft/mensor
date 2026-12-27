@@ -1,3 +1,4 @@
+import { compareDeployments, type CompatibilityReport } from "./compatibility.js";
 import { compareEvidence, type ImpactReport, type SymbolRef, type ContractResult, type EvidenceComparison } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
 import { traceImpact } from "./impact.js";
@@ -9,6 +10,13 @@ interface Inputs {
   readonly baseline: string;
   readonly current: string;
   readonly renames?: string;
+}
+
+export async function compareDeploymentFiles(options: Inputs): Promise<
+  { readonly ok: true; readonly report: CompatibilityReport } | CheckProjectFailure
+> {
+  const result = await readPair(options, compareDeployments);
+  return result.ok ? { ok: true, report: result.value } : result;
 }
 
 export async function compareEvidenceFiles(options: Inputs): Promise<

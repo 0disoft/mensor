@@ -323,7 +323,7 @@ function known<T>(value: T, range: SourceRange): IndexedEvidence<T> {
   return { state: "known", value, range };
 }
 
-function controlInputType(element: DefaultTreeAdapterTypes.Element): string {
+export function controlInputType(element: DefaultTreeAdapterTypes.Element): string {
   if (element.tagName === "input") {
     const value = asciiLowercase(attribute(element, "type") ?? "text");
     return inputTypes.has(value) ? value : "text";
@@ -348,7 +348,7 @@ function asciiLowercase(value: string): string {
   );
 }
 
-function collectElementIndex(
+export function collectElementIndex(
   nodes: readonly DefaultTreeAdapterTypes.ChildNode[],
 ): HtmlElementIndex {
   const controls: FormControlElement[] = [];
@@ -428,7 +428,7 @@ function isSuccessfulFieldCandidate(
   return !["button", "file", "image", "reset", "submit"].includes(inputType);
 }
 
-function associatedForm(
+export function associatedForm(
   control: FormControlElement,
   index: HtmlElementIndex,
 ): DefaultTreeAdapterTypes.Element | undefined {
@@ -449,7 +449,7 @@ function appendMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   }
 }
 
-function attribute(
+export function attribute(
   element: DefaultTreeAdapterTypes.Element,
   name: string,
 ): string | null {

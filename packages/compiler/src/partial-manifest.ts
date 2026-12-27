@@ -27,7 +27,7 @@ function reject(code: string, message: string): CompileProjectFailure {
 
 // The ordinary form checker verifies linked forms. Publication must also
 // account for unlinked forms and submitters outside the form element.
-function submissions(html: string, page: string) {
+export function submissions(html: string, page: string) {
   const stack: DefaultTreeAdapterTypes.ChildNode[] = [...parse(html).childNodes];
   const forms = new Map<string, string>();
   while (stack.length) {

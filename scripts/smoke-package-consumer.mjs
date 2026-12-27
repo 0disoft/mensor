@@ -391,6 +391,13 @@ if (compiled.ok) {
   const destination = path.join(consumerRoot, "valid/.mensor/partial");
   assert.equal(await readFile(path.join(destination, "manifest.json"), "utf8"), bundle.stdout);
   assert.equal(JSON.parse(await readFile(path.join(destination, "inclusion.json"), "utf8")).actions.length, 1);
+  const deployment = "valid/.mensor/partial/manifest.json";
+  const matrix = await capture(process.execPath, [
+    cli, "compatibility", "--baseline", deployment, "--current", deployment, "--json",
+  ], consumerRoot);
+  assert.equal(matrix.code, 2, matrix.stdout || matrix.stderr);
+  assert.equal(JSON.parse(matrix.stdout).status, "unknown");
+  assert.equal(JSON.parse(matrix.stdout).pairs.length, 4);
   const index = await capture(process.execPath, [cli, "impact-index", "valid", "--json"], consumerRoot);
   assert.equal(index.code, 0, index.stdout || index.stderr);
   await writeFile(path.join(consumerRoot, "impact.json"), index.stdout);

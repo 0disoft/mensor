@@ -138,3 +138,8 @@ Use a trusted private directory outside the project. Discard the cache to start 
 Use `mensor compile . --feature tasks --out .mensor/trial` with an unused directory.
 The complete project must pass. Shared pages may require extra actions.
 Use the exact matching handler registry and retain the action guard.
+
+## Deployment compatibility
+
+Run `mensor compatibility --baseline old.json --current new.json --json`.
+Inspect all four page/server combinations. Free input values can leave a result unknown.

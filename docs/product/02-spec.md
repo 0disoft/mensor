@@ -1,5 +1,12 @@
 # Product Specification
 
+## 1.7 deployment compatibility
+
+[Deployment compatibility](../releasing/1.7.0.md) compares actual emitted
+forms against both revisions of the POST registry. Report missing routes,
+action identity mismatches, required and unexpected fields, multiplicity
+and rejected values. Unbounded values cannot establish compatibility.
+
 ## 1.6 partial manifests
 
 [Partial compilation](../releasing/1.6.0.md) checks one entire manifest app
