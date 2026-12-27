@@ -131,6 +131,17 @@ test('independent rows survive a stale write, observation and a single authorize
   expect(flags.authorized).toBe(2);
 });
 
+test('a reapplied batch reserves the original ID through receipt expiry', async () => {
+  const { state, local, plan, store, edit, commit, run, write } = await fixture();
+  await write('b', '2');
+  expect((await run()).outcome.status).toBe('confirmed');
+  const reused = { ...edit((await state()).snapshot, 'b', '4'), batchId: local.batchId };
+  expect((await commit(reused)).status).toBe('conflict');
+  await api.expireThrough(store, plan, 'doc', 2);
+  expect((await commit(reused)).status).toBe('expired');
+  expect((await state()).snapshot.commit).toBe(2);
+});
+
 test('no new batch for current, confirmed, expired or missing history', async () => {
   const { run, write, plan, store, flags, prepared } = await fixture();
   expect((await run()).decision).toBe('unavailable');

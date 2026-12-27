@@ -135,7 +135,9 @@ test('A to B to A: lost B acknowledgement, repeated transfer and delayed A submi
   expect(await f.transfer('B', saved)).toEqual({ status: 'confirmed', commits: [1] });
   expect(await f.transfer('A', original)).toEqual({ status: 'confirmed', commits: [1] });
   expect((await sdk.submitEdit(a, first, 'token', 'commit', f.old)).status).toBe('confirmed');
-  expect((await sdk.lookupEdit(a, first, 'token', f.old)).status).toBe('confirmed');
+  const recovered = await sdk.lookupEdit(a, first, 'token', f.old);
+  expect(recovered.status).toBe('confirmed');
+  expect(recovered.current).toEqual({ commit: 1 });
   expect(f.flags.writes).toBe(1);
   expect((await f.state(a)).snapshot.commit).toBe(1);
 });

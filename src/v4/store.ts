@@ -231,6 +231,9 @@ export function retained(state: RecordState, commit: number) {
   const segment = state.segment;
   const deployment = state.deployment;
   const expired = state.expired.concat(removed.map((h) => h.receipt.patch.batchId));
+  for (const { original } of removed) {
+    if (original && !expired.includes(original.batchId)) expired.push(original.batchId);
+  }
   const links = deployment?.links.filter((link) => {
     if (link.baseCommit >= commit) return true;
     for (const id of [link.before, link.after]) if (!expired.includes(id)) expired.push(id);

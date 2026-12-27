@@ -216,6 +216,21 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           const deployment = state.deployment;
           if (deployment && (deployment.build !== hooks.build || deployment.graph !== graph.digest))
             return result('conflict');
+          async function confirmed(receipt: Receipt) {
+            if (
+              lookup &&
+              structured &&
+              request.headers.get('TypeHTML-Recovery') === 'current' &&
+              state.writer !== 'v3'
+            ) {
+              const readable = (await hooks.canReadCurrent?.(ctx)) === true;
+              return result('confirmed', receipt, state.floor, {
+                commit: base.commit,
+                ...(readable && { snapshot: base }),
+              });
+            }
+            return result('confirmed', receipt);
+          }
           const requested = original ?? patch;
           const link = deployment?.links.find(
             (l) => l.before === requested.batchId || l.after === requested.batchId,
@@ -241,7 +256,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
                 canonicalJson(mapped.receipt.patch.changes) !== canonicalJson(patch.changes)
               )
                 return result('conflict');
-              return result('confirmed', { ...mapped.receipt, patch });
+              return confirmed({ ...mapped.receipt, patch });
             }
           }
           const prior = state.history.find((h) => h.receipt.patch.batchId === patch.batchId);
@@ -250,23 +265,21 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           if (prior && !preview) {
             if (ref && (prior.compensates?.commit !== ref.commit || prior.compensates.opId !== ref.opId))
               return result('conflict');
-            if (
-              lookup &&
-              structured &&
-              request.headers.get('TypeHTML-Recovery') === 'current' &&
-              state.writer !== 'v3'
-            ) {
-              const readable = (await hooks.canReadCurrent?.(ctx)) === true;
-              return result('confirmed', prior.receipt, state.floor, {
-                commit: base.commit,
-                ...(readable && { snapshot: base }),
-              });
-            }
-            return result('confirmed', prior.receipt);
+            return confirmed(prior.receipt);
           }
           if (!link && deployment?.links.some((l) => patch.changes.some((op) => l.operations.includes(op.opId))))
             return result('conflict');
           if (patch.baseCommit < state.floor || state.expired.includes(patch.batchId)) return result('expired');
+          const reapplied = state.history.find((entry) => entry.original?.batchId === patch.batchId);
+          if (reapplied) {
+            if (reapplied.owner !== owner) denied();
+            if (
+              !lookup ||
+              reapplied.original?.baseCommit !== patch.baseCommit ||
+              canonicalJson(reapplied.receipt.patch.changes) !== canonicalJson(patch.changes)
+            )
+              return result('conflict');
+          }
           if (ref) {
             if (ref.commit <= state.floor) return result('expired');
             const source = state.history.find((h) => h.receipt.commit === ref.commit);
