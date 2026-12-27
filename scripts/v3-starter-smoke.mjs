@@ -18,7 +18,7 @@ function run(cwd, command, ...args) {
 }
 
 async function gate(cwd, runtime, cli, before, after) {
-  const sdk = await import(pathToFileURL(join(cwd, 'node_modules/@0disoft/typehtml/dist/public.js')).href);
+  const sdk = await import(pathToFileURL(join(cwd, 'node_modules/@0disoft/typehtml/dist/v3/index.js')).href);
   const old = await sdk.defineForm(before.definition);
   const current = await sdk.defineForm(after.definition);
   assert.notEqual(old.digest, current.digest);

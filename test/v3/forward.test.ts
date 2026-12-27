@@ -12,7 +12,7 @@ import {
   browserTarget,
   type Graph,
   type Definition,
-} from '../../src/public.ts';
+} from '../../src/v3/index.ts';
 import { base } from './graph.test.ts';
 
 const origin = 'https://a.test';

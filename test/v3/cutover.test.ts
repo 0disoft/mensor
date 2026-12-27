@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
+import { v2 } from '../../src/public.ts';
 import {
-  v2,
   defineForm,
   snapshotConverter,
   migrateV2,
@@ -18,7 +18,7 @@ import {
   type Graph,
   type Snapshot,
   type Patch,
-} from '../../src/public.ts';
+} from '../../src/v3/index.ts';
 
 test('one purchase order survives migration, nested swaps, alias reuse, rebase and keyed replay', async () => {
   const id = { type: 'string', required: true } as const;

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = pathToFileURL(resolve(process.argv[2] ?? 'dist') + '/');
-const { defineForm, createEditSession, snapshot, rowProps } = await import(new URL('public.js', root));
+const { defineForm, createEditSession, snapshot, rowProps } = await import(new URL('v3/index.js', root));
 const { VERSION } = await import(new URL('version.js', root));
 const allocations = process.argv.includes('--allocations');
 const stats = allocations ? (await import('node:v8')).getHeapStatistics : undefined;

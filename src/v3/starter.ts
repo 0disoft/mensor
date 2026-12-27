@@ -76,7 +76,8 @@ and durable storage with your own transaction and retry policy.
 }
 
 const app = `import { readFile } from 'node:fs/promises';
-import { bindFields, controlName, decode, defineActions, defineForm, escapeHtml, formProps } from '@0disoft/typehtml';
+import { bindFields, controlName, decode, defineActions, defineForm, formProps } from '@0disoft/typehtml/v3';
+import { escapeHtml } from '@0disoft/typehtml';
 
 export const definition = JSON.parse(await readFile(new URL('./form.v3.json', import.meta.url), 'utf8'));
 const graph = await defineForm(definition);

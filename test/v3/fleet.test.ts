@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, writeFile, rm, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { defineForm, releaseMatrix, reviewForward, type EvidenceRecord } from '../../src/public.ts';
+import { defineForm, releaseMatrix, reviewForward, type EvidenceRecord } from '../../src/v3/index.ts';
 import { inspectFleet } from '../../src/v3/fleet.ts';
 import { qualify } from '../../src/v3/routes.ts';
 import { VERSION } from '../../src/version.ts';

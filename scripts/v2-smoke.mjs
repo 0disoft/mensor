@@ -41,7 +41,7 @@ return {total:ctx.input.qty+1}},success:o=>({location:'/ok/'+o.total.toFixed()})
 draft:{authorize:()=>true,execute:ctx=>ctx.input.normalized.trim(),success:()=>({location:'/ok'})}
 });`,
   );
-  await write('current.ts', `import { defineForm, defineActions, bindFields } from '@0disoft/typehtml';
+  await write('current.ts', `import { defineForm, defineActions, bindFields } from '@0disoft/typehtml/v3';
 const form = await defineForm({
   format: 'typehtml-form/4', id: 'p', retired: [],
   fields: { f17: { name: 'qty', required: true, type: 'integer' } },

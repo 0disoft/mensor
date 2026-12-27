@@ -14,7 +14,7 @@ import {
   type Fields,
   type Snapshot,
   applyPatch,
-} from '../../src/public.ts';
+} from '../../src/v3/index.ts';
 
 const qty = { name: 'qty', type: 'integer', required: true } as const;
 const key = { name: 'id', type: 'string', required: true } as const;

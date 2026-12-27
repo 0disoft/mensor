@@ -13,7 +13,7 @@ import {
   type Graph,
   type Rule,
   type ValidationReuse,
-} from '../../src/public.ts';
+} from '../../src/v3/index.ts';
 import { base } from './graph.test.ts';
 const origin = 'https://example.test';
 const common = {

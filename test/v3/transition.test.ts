@@ -11,7 +11,7 @@ import {
   MEDIA,
   type Graph,
   type ProbeFactory,
-} from '../../src/public.ts';
+} from '../../src/v3/index.ts';
 import { base } from './graph.test.ts';
 
 const origin = 'https://test.example';

@@ -9,7 +9,7 @@ import {
   rowRule,
   snapshot,
   type Graph,
-} from '../src/public.ts';
+} from '../src/v3/index.ts';
 
 const origin = 'https://a.test';
 const segments = new Intl.Segmenter('ko', { granularity: 'grapheme' });

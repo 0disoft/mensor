@@ -8,7 +8,7 @@ const [dist, size, mode] = process.argv.slice(2);
 const n = Number(size);
 assert.ok([10, 50, 100].includes(n) && ['sparse', 'full'].includes(mode));
 const root = pathToFileURL(resolve(dist) + '/');
-const { defineForm, reviewForward, releaseMatrix } = await import(new URL('public.js', root));
+const { defineForm, reviewForward, releaseMatrix } = await import(new URL('v3/index.js', root));
 const { VERSION } = await import(new URL('version.js', root));
 const compile = path => defineForm({
   format: 'typehtml-form/4', id: 'order', retired: [],

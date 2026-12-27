@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { applyRename, previewRename, compareForms, defineForm, decode, bindFields, snapshot, createEditSession,
-  validationAddress } from '../../src/public.ts';
+  validationAddress } from '../../src/v3/index.ts';
 import { base } from './graph.test.ts';
 
 const fields = {
