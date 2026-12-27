@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/typehtml",
-  "version": "3.9.0",
+  "version": "4.0.0",
   "type": "module",
   "description": "Typed native HTML forms, server validation, and form contract diagnostics",
   "license": "MIT",
@@ -31,6 +31,14 @@
     "./v1": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./v4": {
+      "types": "./dist/v4/index.d.ts",
+      "import": "./dist/v4/index.js"
+    },
+    "./v4/browser": {
+      "types": "./dist/v4/browser.d.ts",
+      "import": "./dist/v4/browser.js"
     },
     "./v3": {
       "types": "./dist/v3/index.d.ts",
@@ -121,6 +129,7 @@
     "docs/MIGRATING_V1.md",
     "docs/MIGRATING_V2.md",
     "docs/MIGRATING_V3.md",
+    "docs/MIGRATING_V4.md",
     "docs/API.md",
     "docs/FORM_INTEGRATIONS.md",
     "docs/DEVELOPER_TOOLS.md",
@@ -139,6 +148,7 @@
   },
   "scripts": {
     "test": "bun test",
+    "v4:smoke": "node scripts/v4-smoke.mjs",
     "typecheck": "tsc --noEmit",
     "build": "bun scripts/build.ts",
     "prepack": "bun run build",

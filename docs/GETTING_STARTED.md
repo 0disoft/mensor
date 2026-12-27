@@ -12,13 +12,15 @@ TypeHTML is a server-side form boundary library and a static form checker. Start
 
 Use npm or Bun to install dependencies. Choose --runtime node or --runtime bun independently from --package-manager npm or --package-manager bun. The installed CLI defaults to Bun and the standalone kit defaults to Node/npm. The v2 and v3 starters run ESM directly. The plain, rich and contract Node starters compile TypeScript before starting.
 
-## Start with v3.9.0
+## Start with the v3 compatibility example
+
+For new v4 projects, follow [the v4 guide](MIGRATING_V4.md).
 
 From the source checkout, use the packed library even before publication.
 
 ```sh
 bun run pack
-node dist/cli.js init purchase --profile v3 --with-verify --runtime node --package-manager npm --package-source artifacts/0disoft-typehtml-3.9.0.tgz
+node dist/cli.js init purchase --profile v3 --with-verify --runtime node --package-manager npm --package-source artifacts/0disoft-typehtml-4.0.0.tgz
 cd purchase
 npm install
 npm run generate
@@ -224,7 +226,7 @@ Edit `form.json`, regenerate, and keep the HTML field names and constraints alig
 
 ## Existing projects
 
-Install `@0disoft/typehtml` (or a local tarball), import `defineForm` and `createFormHandler` from `@0disoft/typehtml`, and connect the returned handler to a matching POST route. Keep your current renderer, router, authentication system, and package manager.
+Install `@0disoft/typehtml` (or a local tarball), import `defineForm` and `createFormHandler` from `@0disoft/typehtml/v1`, and connect the returned handler to a matching POST route. Keep your current renderer, router, authentication system, and package manager.
 
 The [API guide](API.md) covers the handler hooks. Hooks must call your real policies and persistence code. A project that has no authenticated accounts must explicitly choose how it represents a public requester; TypeHTML does not infer access policy from field names.
 

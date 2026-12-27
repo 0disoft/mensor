@@ -1,4 +1,5 @@
-export * from './v3/index.ts';
+export * from './v4/index.ts';
+export * as v4 from './v4/index.ts';
 export * as v3 from './v3/index.ts';
 export * as v2 from './v2/index.ts';
 export { createTemporaryUploadStore } from './form/upload-storage.ts';

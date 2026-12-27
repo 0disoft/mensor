@@ -1,6 +1,6 @@
 # TypeHTML 3.0 through 3.4 migration and rollback
 
-The package root, /v3 and the v3 namespace compile typehtml-form/4. Use /v3/browser for the browser subset. Existing v2 applications must import their form APIs from @0disoft/typehtml/v2. Keep shared utilities such as escapeHtml and createTemporaryUploadStore at the root. The /v1 entry and root defineWireForm remain available. The v2 starter still generates v2 forms.
+On 4.x, the root uses [v4](MIGRATING_V4.md). The /v3 entry and the v3 namespace compile typehtml-form/4. Use /v3/browser for the browser subset. Existing v2 applications must import their form APIs from @0disoft/typehtml/v2. Keep shared utilities such as escapeHtml and createTemporaryUploadStore at the root. The /v1 entry and root defineWireForm remain available. The v2 starter still generates v2 forms.
 
 ## Freeze the source
 

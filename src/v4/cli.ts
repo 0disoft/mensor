@@ -1,0 +1,66 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { load } from '../v2/cli.ts';
+import * as v3 from '../v3/graph.ts';
+import { defineForm, type Definition } from './graph.ts';
+import { migrateV3 } from './migration.ts';
+import { buildManifest, doctor, verify, preflightDraft, type Verification, type Checkpoint } from './release.ts';
+import type { Draft } from './edit.ts';
+
+export async function run(args: string[]) {
+  const command = args[0]!;
+  const options = new Map<string, string>();
+  const flags: Record<string, string[]> = {
+    migrate: ['from', 'scopes', 'to'],
+    manifest: ['contract', 'build', 'to'],
+    doctor: ['contract', 'html'],
+    verify: ['contract', 'config', 'previous', 'checkpoint'],
+    draft: ['contract', 'from'],
+  };
+  if (!Object.hasOwn(flags, command)) throw new TypeError('unknown v4 command');
+  for (let i = 2; i < args.length; i += 2) {
+    const flag = args[i]!,
+      value = args[i + 1];
+    if (
+      !flag.startsWith('--') ||
+      !flags[command]!.includes(flag.slice(2)) ||
+      options.has(flag.slice(2)) ||
+      !value ||
+      value.startsWith('--')
+    )
+      throw new TypeError('invalid or duplicate option: ' + flag);
+    options.set(flag.slice(2), value);
+  }
+  function option(k: string) {
+    const value = options.get(k);
+    if (!value) throw new TypeError('missing --' + k);
+    return value;
+  }
+  async function save(name: string, data: unknown) {
+    if (options.has(name)) await writeFile(option(name), JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
+  }
+  if (command === 'migrate') {
+    const old = await v3.defineForm((await load(option('from'))) as unknown as v3.Definition);
+    const result = await migrateV3(old, (await load(option('scopes'))) as Record<string, string>);
+    await save('to', result.definition);
+    return result.definition;
+  }
+  const graph = await defineForm((await load(option('contract'))) as unknown as Definition);
+  if (command === 'manifest') {
+    const result = buildManifest(graph, option('build'));
+    await save('to', result);
+    return result;
+  }
+  if (command === 'doctor') {
+    const result = await doctor(graph, await readFile(option('html'), 'utf8'));
+    if (result.problems.length) process.exitCode = 2;
+    return result;
+  }
+  if (command === 'draft') return preflightDraft(graph, (await load(option('from'))) as unknown as Draft);
+  const result = await verify(
+    graph,
+    (await load(option('config'))) as unknown as Verification,
+    options.has('previous') ? ((await load(option('previous'))) as unknown as Checkpoint) : undefined,
+  );
+  await save('checkpoint', result.checkpoint);
+  return result;
+}

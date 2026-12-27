@@ -1,0 +1,101 @@
+# TypeHTML 4.0 migration and rollback
+
+## Pick a boundary
+
+The root and `@0disoft/typehtml/v4` compile `typehtml-form/5`. Use `/v4/browser` in clients with the same package instance as the compiler. Keep v3 code, including previously generated starters, on `@0disoft/typehtml/v3` and `/v3/browser`. Move v3 graph, action, field, edit, release and rename imports there. Shared utilities such as escapeHtml, createTemporaryUploadStore and the legacy generated defineWireForm symbol remain at the root. The v1 and v2 subpaths still work. The v3 CLI commands and `init --profile v3` continue to generate v3 data.
+
+For an ordinary form, change the definition format, recompile, regenerate the action URL with formProps and upgrade the enhanced client and server together. bindFields still uses application names and emits stable field IDs. Use defineActions or createRouter. Native 303 and 422, upload handling and ordinary keyed receipts retain their own semantics. State editing uses a distinct atomic store. The same document must never be writable through an independent ordinary submission.
+
+## Minimal state editor
+
+```ts
+import {
+  defineForm, snapshot, initialize, memoryStore, createEditRouter,
+  createEditSession, submitEdit, current
+} from '@0disoft/typehtml';
+
+const graph = await defineForm({
+  format: 'typehtml-form/5', id: 'supply', retired: [],
+  fields: { n: { name: 'quantity', type: 'integer', minimum: 1, required: true } },
+  actions: { save: {
+    path: '/supply', executionVersion: '1', output: 'opaque',
+    patch: true, documentScope: 'orders', requestKey: true,
+    limits: { maxValueBytes: 8192, maxBytes: 32768 },
+  } },
+});
+const plan = graph.plans.save!;
+const store = memoryStore(); // Process-local demonstration only.
+const initial = snapshot(plan, { documentId: 'order-1', epoch: crypto.randomUUID() },
+  [{ key: 'n', value: '1' }]);
+await initialize(store, plan, initial);
+const origin = 'https://example.test';
+const route = createEditRouter(graph, {
+  store, allowedOrigins: [origin], retention: 256,
+  authenticate: () => ({ id: 'demo' }), csrfToken: () => 'demo-token',
+  principalScope: p => p.id,
+  access: ctx => ctx.principal.id === 'demo' && ctx.documentId === 'order-1',
+  authorize: ctx => ctx.principal.id === 'demo',
+  location: () => '/saved',
+});
+const session = createEditSession(plan, initial);
+const patch = session.prepare(crypto.randomUUID(), [{
+  opId: crypto.randomUUID(), dependsOn: [], reads: ['n'],
+  change: { op: 'set', name: 'n', values: ['3'] },
+}]);
+const result = await submitEdit(plan, patch, 'demo-token', 'commit', {
+  origin,
+  send(request) {
+    // In-process example. A browser supplies Origin on a real POST.
+    const headers = new Headers(request.headers);
+    headers.set('origin', origin);
+    return route(new Request(request, { headers }));
+  },
+});
+if (result.status === 'confirmed') session.commit(result.receipt);
+const saved = await current(store, plan, 'order-1');
+```
+
+Replace all demo identity and token hooks. Do not expose current(), storage or migration helpers directly to clients. Only project an authorized snapshot. access is the mandatory current document permission check on every request, including lookup and duplicate receipt replay. authorize checks a new validated mutation. Use tenant-qualified document IDs and principal scopes. location is a pure same-origin redirect builder. It can be called before publication. No business side effects belong in validation, access, authorize or location.
+
+## Wire and operations
+
+- Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.
+- State actions require patch, unique documentScope, requestKey and opaque output. They accept URL-encoded text changes only. Mixed graphs pass EditHooks as the last argument of defineActions or createRouter. createEditRouter mounts only edit endpoints. Disallowed prior steps, transport limits, rule bindings, CSRF and origin checks still apply.
+- A store key combines form ID, document scope and document ID. Node names are aliases. Do not reuse an epoch after reinitializing a document. Snapshot /4 includes commit and the row generation map. Use rowAddress(collection, businessKey) to build canonical paths, including every parent. patchEnvelope derives generation guards for the target, its parents, reads and before anchor. Moves preserve identity. Inserts derive a new identity from the non-reusable operation ID.
+- Patch /4 carries baseCommit, batchId and 1–256 ordered operations. Declare dependencies on earlier operations in the same batch. Reads describe the exact wire values before that operation. The server always compares the whole base commit. No automatic merge occurs. applyPatch returns a preview at the base commit. Only the store publishes the next commit.
+- For a native submission render the entries from editBody(plan, patch, token, 'commit') as escaped hidden controls. Do not send additional fields or _bc_revision. Allow room for the patch JSON and its URL encoding. The browser helpers for ordinary forms use submit and readResult. State editing uses submitEdit, including for manual lookup.
+- Keep the exact immutable patch until confirmation. On lost acknowledgement, call submitEdit with 'lookup' and the same patch, authenticated as the same owner. A confirmed receipt /4 records the original commit, not the latest document. Reopen from the authorized current snapshot before further editing if the document has advanced. Unknown does not prove a write failed. Expired requires resynchronization. A conflict needs review. Never invent a fresh ID to retry an uncertain operation. For rejected edits discard the local session only after preserving unsent work. There is no automatic retry or rebase in 4.0.
+- The default receipt window is 256 commits per document. expireThrough additionally retires an explicit prefix. Tombstone IDs and operation IDs remain reserved. Keep backups and restrict storage access. Receipts, drafts and preflight inputs may contain actual field values. Use synthetic fixtures for CI.
+
+## Atomic adapter and ownership
+
+Use sqliteStore(db) with an existing Bun SQLite Database or a Node DatabaseSync supporting prepare, exec, get and run. Node's built-in SQLite availability depends on the runtime. Neither module is imported by the portable entry. Use a dedicated connection in autocommit mode. A single conditional INSERT or UPDATE on typehtml_documents_v4 persists the entire document, row identities, commit history and replay fence. The reference adapter is intended for modest document histories. Stored ID sets can grow, and updates serialize the document record. memoryStore does not survive restart.
+
+Custom stores must advertise typehtml-atomic/1 and implement load and linearizable compareExchange. Null version means create only. A false result must publish nothing. The host must durably commit before returning true, prevent out-of-band writes, and return immutable state. The SDK cannot prove a custom implementation is atomic. This contract covers document writes only. External payments, messages, multiple stores and unrelated host transactions are outside the boundary.
+
+## Cutover
+
+1. Pin the old runtime. Inventory live routes, pending tabs, persisted drafts and receipts. Back up the original definition and data. Quiesce old writes, drain in-flight requests and reconcile outstanding effects. Do not translate old receipts into v4 confirmations.
+2. Supply an explicit map from every patch action ID to its unique scope. Ordinary-only graphs use an empty object. The converter refuses typed patch outputs. Review these manually. Keep the form and wire IDs, retired IDs, aliases, constraints, validator and execution versions.
+3. Use migrateV3(oldGraph, scopes), then migration(oldGraph, newGraph, actionId). For offline cutover use importDocument once per frozen original. For staged cutover use stageLegacy, direct **all** old writes through legacyWrite with expected revision and authorized validated entries, then activate with the final reviewed revision. The CAS rejects a racing old writer. The product must fence the original database and old routes itself. Reopen stale clients. A change to document scope creates a separate storage key and requires a new cutover.
+4. Keep old drafts for manual comparison only. captureDraft creates typehtml-draft/2 for a v4 base plus a pending patch. No v3 draft establishes an old write's commit status.
+5. Before release, verify both the old and new consumers. A v4 checkpoint never substitutes for v3 evidence or vice versa.
+
+## Rollback
+
+If still staged, keep the v3 writer. After activation use pauseWrites, review the returned version, snapshot, receipts and unresolved external requests, then call releaseToV3(store, id, reviewedVersion). It projects only the exact reviewed contract, checks wire values, assigns a fresh v3 revision and atomically switches writer. Keep the stored record and use its legacy snapshot and legacyWrite on the rollback path. Previously issued v3 revisions cannot write. This is a one-way release. A new migration requires a new reviewed baseline. If the round trip fails, leave writes paused and investigate. Only use resumeWrites before releasing ownership. Never overwrite newer commits with an old backup.
+
+## Structural checks
+
+```sh
+typehtml migrate v4 --from old.json --scopes scopes.json --to new.json
+typehtml manifest v4 --contract new.json --build local
+typehtml doctor v4 --contract new.json --html form.html
+typehtml draft v4 --contract new.json --from draft.json
+typehtml verify v4 --contract new.json --config verify.json --checkpoint first.json
+typehtml verify v4 --contract new.json --config verify.json --previous first.json
+```
+
+Use buildManifest for typehtml-manifest/3. Verification /8 requires environment, build, extensions, drafts and evidence. Each evidence /3 item binds environment, build, graph digest (contract), action ID, actionDigest and extensions. Use kind template with html for ordinary forms or kind commit with base, saved, floor and receipt for edits. The check reconstructs the submitted changes against the base and compares the supplied saved state. The checkpoint /4 fingerprint covers all inputs. Matching inputs still undergo validation. Extensions may list required features in required. Unknown requirements stop verification. Unknown metadata never enables a new write operation.
+
+This is structural preflight. It cannot establish who produced a fixture, validate external business logic, or certify a production fleet. See scripts/probes/v4-commit.mjs for a working fixture. Run bun run pack, bun run package:smoke, node scripts/v3-starter-smoke.mjs and node scripts/v4-smoke.mjs from the checkout.

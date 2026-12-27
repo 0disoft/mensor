@@ -19,6 +19,11 @@ Usage:
   typehtml verify --workspace <file> --incremental <checkpoint> --environment <key> [--format json|text]
   typehtml verify --explain (--config <file> | --workspace <file>) [--format json|text]
   typehtml lsp --config <file> [--html-root <directory>]
+  typehtml migrate v4 --from <v3.json> --scopes <scopes.json> [--to <new-v4.json>]
+  typehtml manifest v4 --contract <file> --build <id> [--to <file>]
+  typehtml doctor v4 --contract <file> --html <file>
+  typehtml draft v4 --contract <file> --from <draft.json>
+  typehtml verify v4 --contract <file> --config <file> [--previous <file>] [--checkpoint <new-file>]
   typehtml migrate v3 --from <v2.json> --execution-version <id> --validation-version <id> [--to <new-v3.json>]
   typehtml rename v3 --contract <file> --changes <list.json> [--to <history.json>]
   typehtml rename v3 --contract <file> (--apply | --reverse) <history.json> --to <new.json>
@@ -64,6 +69,11 @@ async function main(): Promise<void> {
   }
   if (args.length === 1 && ['--version', '-v'].includes(args[0]!)) {
     process.stdout.write(`${VERSION}\n`);
+    return;
+  }
+  if (args[1] === 'v4' && ['manifest','migrate','doctor','draft','verify'].includes(args[0]!)) {
+    try { console.log(JSON.stringify(await (await import('./v4/cli.ts')).run(args),null,2)); }
+    catch (error) { console.error(String(error)); process.exitCode = 2; }
     return;
   }
   if (args[1] === 'v3' && ['manifest','migrate','impact','doctor','rename','verify','release'].includes(args[0]!)) {

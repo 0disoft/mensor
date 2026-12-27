@@ -1,5 +1,7 @@
 # Public API
 
+The package root and /v4 now use [the v4 contract](MIGRATING_V4.md). For older contracts use /v3, /v2 or /v1. The schema handler reference below covers the legacy APIs.
+
 Opt-in streaming file forms use `uploads`, `multipart`, and an optional request-owned `uploadStore`. See [Uploads](UPLOADS.md) for lifecycle, payload/count limits, strict UTF-8, and durable storage responsibilities. Existing URL-encoded forms are unchanged.
 
 `prepareFormTransport(fields)` creates the immutable `typehtml-transport/1` wire contract shared by schema handlers and HTML helpers. It records canonical names/paths, scalar or repeated cardinality, presence/count limits, and missing-value behavior (`absent`, `false`, or `empty-array`). `resolveTransportField(transport, name)` performs an exact indexed lookup; it never infers a path from a submitted key. Caller-owned declarations remain mutable and are never cached; only owned frozen snapshots are reused. Existing required-field and minimum-count error precedence is preserved.

@@ -92,7 +92,7 @@ export async function inspectControls(graph: Graph, html: string, onIssue?: (iss
         supplied.add(c.name);
         const protocol = [
           '_bc_csrf',
-          '_bc_revision',
+          ...('protocol' in plan && plan.protocol === 'typehtml-transport/4' && plan.action.patch ? ['_bc_lookup'] : ['_bc_revision']),
           ...(plan.action.patch ? ['_bc_patch'] : []),
           ...(plan.action.requestKey ? ['_bc_request'] : []),
         ].includes(c.name);
@@ -149,7 +149,7 @@ export async function inspectControls(graph: Graph, html: string, onIssue?: (iss
           warningAt('ROW_KEY', plan.id, name, form.location);
       for (const name of [
         '_bc_csrf',
-        ...(plan.action.patch ? ['_bc_patch', '_bc_revision'] : []),
+        ...(plan.action.patch ? ('protocol' in plan && plan.protocol === 'typehtml-transport/4' ? ['_bc_patch'] : ['_bc_patch', '_bc_revision']) : []),
         ...(plan.action.requestKey ? ['_bc_request'] : []),
       ])
         if (!supplied.has(name)) problemAt('MISSING', plan.id, name);

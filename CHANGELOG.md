@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.0.0
+
+- Breaking change to the root compiler, browser protocol and stateful editing API. See [migration and rollback](docs/MIGRATING_V4.md). Existing v3 consumers must use /v3.
+- Added generation-bound patches, atomic document stores, manual receipt lookup, migration fences and structural preflight. Native non-edit submissions retain their HTML and multipart behavior.
+
 ## 3.9.0
 
 - Follow collection and row identity aliases in the purchase starter, including during verification. Keep CLI help synchronized with supported starter options.
