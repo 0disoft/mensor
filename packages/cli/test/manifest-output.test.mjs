@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -24,4 +24,33 @@ test("an exclusive-create collision preserves the other file and the prior artif
   await writeManifestAtomic(root, "manifest.json", "next");
   assert.equal(await readFile(output, "utf8"), "next");
   assert.equal(await readFile(existing, "utf8"), "another writer");
+});
+
+test("concurrent artifacts can share newly created parent directories", async t => {
+  const { writeManifestAtomic } = await import("../dist/src/manifest-output.js");
+  const root = await workspace(t);
+  const names = Array.from({ length: 16 }, (_, index) => index + ".json");
+  const results = await Promise.allSettled(names.map(name =>
+    writeManifestAtomic(root, "new/build/" + name, name)
+  ));
+  for (const result of results) assert.equal(result.status, "fulfilled");
+  const directory = path.join(root, "new", "build");
+  assert.deepEqual((await readdir(directory)).sort(), names.sort());
+  for (const name of names) assert.equal(await readFile(path.join(directory, name), "utf8"), name);
+  await assert.rejects(writeManifestAtomic(root, "new/build/0.json/child", "bad"), /only directories/u);
+  assert.equal(await readFile(path.join(directory, "0.json"), "utf8"), "0.json");
+});
+
+test("concurrent partial bundles still reserve their final directory exclusively", async t => {
+  const { writePartialBundle } = await import("../dist/src/manifest-output.js");
+  const root = await workspace(t);
+  const results = await Promise.allSettled([0, 1].map(id =>
+    writePartialBundle(root, "new/bundle", "manifest" + id, "inclusion" + id)
+  ));
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.notEqual(winner, -1);
+  assert.equal(results[1 - winner].reason.code, "EEXIST");
+  for (const name of ["manifest", "inclusion"]) {
+    assert.equal(await readFile(path.join(root, "new", "bundle", name + ".json"), "utf8"), name + winner);
+  }
 });

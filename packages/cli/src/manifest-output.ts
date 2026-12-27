@@ -86,7 +86,12 @@ async function ensureSafeParent(root: string, parent: string): Promise<void> {
     current = path.join(current, segment);
     let entry = await lstatOrUndefined(current);
     if (entry === undefined) {
-      await mkdir(current);
+      try {
+        await mkdir(current);
+      } catch (error) {
+        if (!isNodeError(error) || error.code !== "EEXIST") throw error;
+        // Another writer may have created this segment. Validate it below.
+      }
       entry = await lstat(current);
     }
     if (entry.isSymbolicLink() || !entry.isDirectory()) {
