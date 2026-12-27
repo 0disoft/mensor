@@ -1,4 +1,4 @@
-export { checkProject, compileProject, snapshotProject, indexProjectImpact } from "./check-project.js";
+export { checkProject, checkProjectSplit, compileProject, snapshotProject, indexProjectImpact } from "./check-project.js";
 export { extractStaticHtmlFormDocument } from "./html-forms.js";
 export type {
   CheckProjectFailure,

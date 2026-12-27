@@ -49,6 +49,7 @@ export interface StaticHtmlFormIndexProvider {
 }
 
 export function createStaticHtmlFormIndexProvider(options: {
+  readonly concurrency?: 1 | 2 | 4;
   readonly producerVersion: string;
   readonly readSource: (documentPath: string) => Promise<string>;
   readonly timing?: CompilerTiming;
@@ -90,8 +91,18 @@ export function createStaticHtmlFormIndexProvider(options: {
       if (index === undefined) {
         index = (async (): Promise<FormIndex> => {
           const indexedDocuments: FormDocumentFact[] = [];
-          for (const documentPath of uniquePaths) {
-            indexedDocuments.push(await getDocument(documentPath));
+          const width = options.concurrency ?? 1;
+          for (let i = 0; i < uniquePaths.length; i += width) {
+            if (width === 1) {
+              indexedDocuments.push(await getDocument(uniquePaths[i]!));
+              continue;
+            }
+            // Preserve the first failure in canonical path order.
+            const batch = await Promise.allSettled(uniquePaths.slice(i, i + width).map(getDocument));
+            for (const item of batch) {
+              if (item.status === "rejected") throw item.reason;
+              indexedDocuments.push(item.value);
+            }
           }
           const validate = (): FormIndex => {
             const serialized = serializeFormIndex({

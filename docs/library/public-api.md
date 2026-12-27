@@ -1,5 +1,13 @@
 # Public API
 
+## 1.4 split checks
+
+checkProjectSplit(options: CheckProjectOptions, count: 2 | 4) resolves to
+{ result: CheckProjectResult, merged: boolean }. Other counts reject with
+RangeError. The flag records completion of the local merge. Inspect result
+for the actual verdict, including subsequent global failures. See the
+[adoption guide](../releasing/1.4.0.md).
+
 ## 1.3 incremental checks
 
 createIncrementalChecker(options?: IncrementalOptions) returns an IncrementalChecker.

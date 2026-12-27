@@ -36,6 +36,7 @@ import {
   type CompilerPerformanceMetrics,
   type CompilerPhase,
 } from "./compiler-timing.js";
+import { planFeatures, runShards } from "./feature-shards.js";
 import type { IncrementalPass } from "./incremental-state.js";
 import { buildImpactIndex } from "./impact-index.js";
 import { collectEvidence } from "./action-evidence.js";
@@ -69,7 +70,7 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.3.0";
+const defaultProducerVersion = "1.4.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
@@ -146,11 +147,19 @@ export async function runIncrementalPass(options: CheckProjectOptions, pass: Inc
   return publicCheckResult(await checkProjectInternal(options, undefined, 8, pass));
 }
 
+export async function checkProjectSplit(options: CheckProjectOptions, count: 2 | 4) {
+  if (count !== 2 && count !== 4) throw new RangeError("Expected two or four jobs.");
+  const split = { count, merged: false };
+  const analysis = await checkProjectInternal(options, undefined, 8, undefined, split);
+  return { result: publicCheckResult(analysis), merged: split.merged };
+}
+
 async function checkProjectInternal(
   options: CheckProjectOptions,
   timing?: CompilerTiming,
   readConcurrency = 8,
   pass?: IncrementalPass,
+  split?: { count: 2 | 4; merged: boolean },
 ): Promise<ProjectAnalysisResult> {
   try {
     const reportVersion = options.reportVersion ?? 3;
@@ -260,6 +269,7 @@ async function checkProjectInternal(
       pass?.extract,
     );
     const formIndexProvider = createStaticHtmlFormIndexProvider({
+      concurrency: split?.count ?? 1,
       producerVersion,
       readSource,
       ...(timing === undefined ? {} : { timing }),
@@ -316,6 +326,7 @@ async function checkProjectInternal(
       });
     }
     validateProjectFeatures(parsedFeatures);
+    const jobs = split && planFeatures(parsedFeatures.map(item => item.feature), split.count);
     featureOwners.push(...parsedFeatures.map((parsedFeature) => ({
       id: parsedFeature.feature.feature.id,
       root: path.posix.dirname(parsedFeature.path),
@@ -370,10 +381,10 @@ async function checkProjectInternal(
     }
 
     pass?.select(project, inputs);
-    for (const parsedFeature of parsedFeatures) {
+    const checkFeature = async (parsedFeature: ParsedFeature) => {
       const reused = pass?.reusable(parsedFeature.path, parsedFeature.feature);
-      const start = diagnostics.length;
-      diagnostics.push(
+      const local: Diagnostic[] = [];
+      local.push(
         ...measureSync(
           timing,
           "ruleEvaluation",
@@ -386,7 +397,7 @@ async function checkProjectInternal(
           ),
         ),
       );
-      diagnostics.push(
+      local.push(
         ...(await measure(
           timing,
           "ruleEvaluation",
@@ -400,7 +411,7 @@ async function checkProjectInternal(
         )),
       );
       if (routeIndex !== undefined && routeIndexPath !== undefined) {
-        diagnostics.push(
+        local.push(
           ...measureSync(
             timing,
             "ruleEvaluation",
@@ -417,7 +428,7 @@ async function checkProjectInternal(
           ),
         );
       }
-      diagnostics.push(
+      local.push(
         ...measureSync(
           timing,
           "ruleEvaluation",
@@ -430,9 +441,17 @@ async function checkProjectInternal(
           }),
         ),
       );
-      const local = diagnostics.splice(start);
-      actions.push(...await collectEvidence(parsedFeature.feature, parsedFeature.path, formIndex, routeIndex, discovered, sourceFacts, local, reused));
-      diagnostics.push(...local);
+      const evidence = await collectEvidence(parsedFeature.feature, parsedFeature.path, formIndex, routeIndex, discovered, sourceFacts, local, reused);
+      return { actions: evidence, diagnostics: local };
+    };
+
+    const parts = jobs && await runShards(jobs,
+      index => checkFeature(parsedFeatures[index]!));
+    if (split) split.merged = parts !== undefined;
+    for (const [index, feature] of parsedFeatures.entries()) {
+      const outcome = parts ? parts[index]! : await checkFeature(feature);
+      actions.push(...outcome.actions);
+      diagnostics.push(...outcome.diagnostics);
     }
 
     diagnostics.push(

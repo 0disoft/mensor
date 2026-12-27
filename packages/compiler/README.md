@@ -99,3 +99,10 @@ is advisory and cannot replace the full check.
 
 Reuse `createIncrementalChecker({ verify: true })` and call `await checker.check({ root })` to compare against a full check. Optional `cacheDirectory` enables persistence.
 Use a trusted private directory outside the project. Discard the cache to start over.
+
+## Local split checks
+
+Use `await checkProjectSplit({ root }, 2)` for two concurrent feature jobs
+sharing one snapshot. Four jobs are also supported. Inspect `result` for
+the ordinary check verdict. A false `merged` means no split result was used.
+Keep `checkProject` when concurrency does not reduce elapsed time.

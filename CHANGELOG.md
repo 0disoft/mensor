@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.0] - Release candidate
+
+Verify exact feature and action coverage in concurrent local checks and
+retain global validation. See [split checks](docs/releasing/1.4.0.md).
+
 ## [1.3.0] - Release candidate
 
 Reuse verified actions in opt-in incremental checks. Private disk caching

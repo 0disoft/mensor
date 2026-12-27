@@ -1,5 +1,12 @@
 # Validation
 
+## 1.4 split checks
+
+The check suite compares two and four local jobs against a single check,
+including clean actions, collisions, missing handlers and global diagnostics.
+Run pnpm performance:split separately to time all three widths. Stop rollout
+on drift or no wall-clock gain. See [protocol](docs/releasing/1.4.0.md).
+
 ## 1.3 incremental checks
 
 Run pnpm performance:incremental for 30 paired trials per shape. Require

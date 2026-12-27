@@ -1,5 +1,14 @@
 # System Boundary
 
+## 1.4 split checks
+
+A single compiler invocation owns the snapshot, verified indexes and source
+facts. Feature jobs share those reads and produce local evidence. Assignment
+identity is scoped to one plan in memory. No files, network workers or caller
+supplied receipts enter the merge. The coordinator preserves feature order
+and runs global module, ownership and manifest rules on the full project.
+See [split checks](../releasing/1.4.0.md).
+
 ## 1.3 incremental checks
 
 IncrementalPass tracks consumed content digests and widens reverse traversal

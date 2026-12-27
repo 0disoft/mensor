@@ -1,5 +1,12 @@
 # Product Specification
 
+## 1.4 split checks
+
+[Split checks](../releasing/1.4.0.md) require exact coverage of all planned
+features and actions, including passing actions. Missing, foreign or duplicate
+results cannot produce a merged verdict. The ordinary check remains the
+reference for canonical results and global diagnostics.
+
 ## 1.3 incremental checks
 
 [Incremental checks](../releasing/1.3.0.md) must preserve all check verdicts,

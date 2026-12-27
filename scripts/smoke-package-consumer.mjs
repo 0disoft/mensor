@@ -91,7 +91,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCheckOutputV2, parseFormIndex, parseRouteIndex, parseRuntimeManifest, serializeFormIndex, serializeRouteIndex, serializeRuntimeManifest } from "@0disoft/mensor-contract";
 import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { compileProject } from "@0disoft/mensor-compiler";
+import { checkProject, checkProjectSplit, compileProject } from "@0disoft/mensor-compiler";
 import { extractHonoJsxFormDocument } from "@0disoft/mensor-compiler/hono-jsx";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 
@@ -180,6 +180,11 @@ const runtimeManifestSchema = JSON.parse(
   await readFile(new URL(runtimeManifestSchemaUrl), "utf8")
 );
 assert.equal(runtimeManifestSchema.$id, "runtime-manifest-v1.schema.json");
+const input = { root: path.resolve("valid") };
+const serial = await checkProject(input);
+for (const count of [2, 4]) {
+  assert.deepEqual(await checkProjectSplit(input, count), { result: serial, merged: true });
+}
 const compiled = await compileProject({ root: path.resolve("valid") });
 assert.equal(compiled.ok, true);
 if (compiled.ok) assert.equal(compiled.manifest.actions.length, 1);
