@@ -371,3 +371,13 @@ and action are normalized compiler facts before any rule runs.
 Version `1` project, feature, diagnostic, and RouteIndex contracts became
 public preview surfaces in `0.1.0`. FormIndex v1 became public in `0.7.0`.
 Check Output v2 is additive and does not change those revision-1 schemas.
+
+## Evidence comparison (1.1)
+
+Use `mensor snapshot . --json` to record a reviewed baseline and a candidate.
+Run `mensor compare . --baseline baseline.json --current current.json --json`
+with matching analyzer versions. The compiler exposes `snapshotProject` and
+`compareEvidenceFiles`. The contract package exposes `compareEvidence` on
+JSON text, `parseEvidenceSnapshot`, `parseActionRenames`, `parseEvidenceComparison` and the schemas
+`evidence-snapshot-v1.schema.json`, `action-renames-v1.schema.json` and
+`evidence-comparison-v1.schema.json`.

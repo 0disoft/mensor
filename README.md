@@ -14,17 +14,17 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `1.0.0` is the current release candidate. The last published preview
+Version `1.1.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 1.0.0 is published, use the following command. For local evaluation use
+After 1.1.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@1.0.0
+pnpm add --save-dev @0disoft/mensor-cli@1.1.0
 ```
 
 Before the first check, create `mensor.project.jsonc` at the application root
@@ -68,12 +68,26 @@ pnpm exec mensor index-hono-routes . --source src/routes.ts --receiver app
 pnpm exec mensor index-ts-forms . --source src/views.ts --tag html
 ```
 
-See the [1.0 migration](docs/releasing/1.0.0.md), [`0.10.2` release note](docs/releasing/0.10.2.md), the
+See the [1.1 evidence comparison guide](docs/releasing/1.1.0.md), [1.0 migration](docs/releasing/1.0.0.md), [`0.10.2` release note](docs/releasing/0.10.2.md), the
 [`0.10.1` release note](docs/releasing/0.10.1.md), the
 [release runbook](docs/releasing/runbook.md), the [`0.10.0` migration
 note](docs/releasing/0.10.0.md), and the prior
 [`0.2.0` release audit](docs/product/0.2.0-release-audit.md) for the publication
 process and compatibility boundary.
+
+## Review Evidence Changes
+
+From a passing revision, save a snapshot outside the source tree. Run the
+same analyzer after the edit, without replacing the baseline.
+
+```text
+pnpm exec mensor snapshot . --json > baseline.json
+pnpm exec mensor snapshot . --json > candidate.json
+pnpm exec mensor compare . --baseline baseline.json --current candidate.json --json
+```
+
+The standalone comparison checks for removed actions, changed targets and
+weaker inspection even when both checks passed. Keep the ordinary check in CI.
 
 ## Contract Path Bases
 

@@ -5,6 +5,7 @@ import {
   actionRegistryKey,
   type ActionEvidence,
   type ContentDigest,
+  type EvidenceSnapshot,
   parseFeatureContract,
   parseFormIndex,
   parseProjectContractV2,
@@ -65,12 +66,13 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.0.0";
+const defaultProducerVersion = "1.1.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
   readonly report: DiagnosticReportV3;
   readonly manifest?: RuntimeManifestV2;
+  readonly snapshot: () => EvidenceSnapshot;
   readonly inputFiles: () => readonly string[];
 }
 
@@ -83,6 +85,13 @@ interface ParsedFeature {
 type ProjectAnalysisResult = ProjectAnalysisSuccess | CheckProjectFailure;
 export async function checkProject(options: CheckProjectOptions): Promise<CheckProjectResult> {
   return publicCheckResult(await checkProjectInternal(options));
+}
+
+export async function snapshotProject(options: CheckProjectOptions): Promise<
+  { readonly ok: true; readonly snapshot: EvidenceSnapshot } | CheckProjectFailure
+> {
+  const result = await checkProjectInternal(options);
+  return result.ok ? { ok: true, snapshot: result.snapshot() } : result;
 }
 
 export interface MeasuredCheckProjectResult {
@@ -437,6 +446,20 @@ async function checkProjectInternal(
       : undefined;
     return {
       ok: true, report, ...(manifest ? { manifest } : {}),
+      // Capture the actual parsed inputs of this check. No second filesystem walk.
+      snapshot: () => ({
+        schemaVersion: 1, report,
+        targets: parsedFeatures.flatMap(({ feature }) => feature.actions.map(action => ({
+          key: [feature.feature.id, action.id] as const,
+          handlerExport: action.handler.export, formId: action.form.id,
+          documentPath: action.form.documentPath ?? null,
+          page: project.deployment === "manifest" && project.emitPages !== false && action.form.documentPath !== undefined,
+        }))).sort((a, b) => compareText(actionRegistryKey(a.key), actionRegistryKey(b.key))),
+        scope: {
+          routeSources: project.routeSources ?? [], formIndexEvidence: project.formIndexEvidence ?? [],
+          fileRoles: project.fileRoles, boundaries: project.boundaries ?? [], ownershipRules: project.ownershipRules ?? [],
+        },
+      }),
       inputFiles: () => [...new Set([...explicitInputs, ...sourceTextCache.keys()])].sort(compareText),
     };
   } catch (error) {

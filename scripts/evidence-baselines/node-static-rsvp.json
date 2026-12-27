@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "report": {
+    "schemaVersion": 3,
+    "producer": {
+      "name": "mensor",
+      "version": "1.1.0"
+    },
+    "analysisId": "sha256:328cf4ec8c599f9a54418c047975c1db5e4e2473d6872ff18ade2376d1ffbf20",
+    "deployment": "external",
+    "actions": [
+      {
+        "key": [
+          "rsvp",
+          "rsvp.respond"
+        ],
+        "path": "/rsvp",
+        "form": {
+          "file": "src/features/rsvp/views/index.html",
+          "range": {
+            "start": {
+              "line": 9,
+              "character": 6
+            },
+            "end": {
+              "line": 9,
+              "character": 60
+            }
+          },
+          "contentDigest": "sha256:8788456cdeb623ef966dc27f4a4b62252da2b72f73e4bad19fbabb26212591b6"
+        },
+        "handler": {
+          "file": "src/features/rsvp/server/create-rsvp.mjs",
+          "range": {
+            "start": {
+              "line": 0,
+              "character": 16
+            },
+            "end": {
+              "line": 0,
+              "character": 26
+            }
+          },
+          "contentDigest": "sha256:ab4d5231a37947d18d8ac788c84b520f4c19e22cdb9786c978b09a2abb0bbce3"
+        },
+        "registration": {
+          "file": "src/features/rsvp/routes/rsvp.mjs",
+          "contentDigest": "sha256:7a085b9e13e485c82e4f94e321b0ac3b589a60fa4213d10a0ac78b3c9d26e28d",
+          "range": {
+            "start": {
+              "line": 16,
+              "character": 4
+            },
+            "end": {
+              "line": 21,
+              "character": 5
+            }
+          }
+        },
+        "call": {
+          "start": {
+            "line": 30,
+            "character": 4
+          },
+          "end": {
+            "line": 30,
+            "character": 49
+          }
+        },
+        "state": "verified",
+        "reasons": []
+      }
+    ],
+    "status": "passed",
+    "inspection": {
+      "filePlacement": {
+        "state": "checked",
+        "basis": "file-roles"
+      },
+      "forms": {
+        "state": "checked",
+        "basis": "static-html-form-index"
+      },
+      "handlers": {
+        "state": "checked",
+        "basis": "static-module-facts"
+      },
+      "moduleBoundaries": {
+        "state": "checked",
+        "basis": "module-graph"
+      },
+      "ownership": {
+        "state": "not-configured",
+        "basis": "ownership-rules"
+      },
+      "routes": {
+        "state": "checked",
+        "basis": "route-index"
+      },
+      "runtimeSemantics": {
+        "state": "out-of-scope",
+        "basis": "none"
+      }
+    },
+    "diagnostics": [],
+    "summary": {
+      "errorCount": 0,
+      "warningCount": 0
+    }
+  },
+  "targets": [
+    {
+      "key": [
+        "rsvp",
+        "rsvp.respond"
+      ],
+      "handlerExport": "createRsvp",
+      "formId": "rsvp-response",
+      "documentPath": "/rsvp",
+      "page": false
+    }
+  ],
+  "scope": {
+    "routeSources": [
+      {
+        "file": "src/features/rsvp/routes/rsvp.mjs",
+        "receiver": "request",
+        "kind": "node"
+      }
+    ],
+    "formIndexEvidence": [],
+    "fileRoles": [
+      {
+        "role": "server",
+        "withinFeature": "server"
+      },
+      {
+        "role": "route",
+        "withinFeature": "routes"
+      },
+      {
+        "role": "view",
+        "withinFeature": "views"
+      },
+      {
+        "role": "database",
+        "withinFeature": "database"
+      }
+    ],
+    "boundaries": [
+      {
+        "id": "route-no-database",
+        "mode": "direct",
+        "from": [
+          "route"
+        ],
+        "deny": [
+          "database"
+        ]
+      }
+    ],
+    "ownershipRules": []
+  }
+}

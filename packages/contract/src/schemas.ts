@@ -4,6 +4,9 @@ import {
   type ValidateFunction,
 } from "ajv/dist/2020.js";
 
+import comparisonSchema from "../spec/evidence-comparison-v1.schema.json" with { type: "json" };
+import snapshotSchema from "../spec/evidence-snapshot-v1.schema.json" with { type: "json" };
+import renamesSchema from "../spec/action-renames-v1.schema.json" with { type: "json" };
 import ProjectContractV2Schema from "../spec/project-contract-v2.schema.json" with { type: "json" };
 import RouteIndexV2Schema from "../spec/route-index-v2.schema.json" with { type: "json" };
 import RuntimeManifestV2Schema from "../spec/runtime-manifest-v2.schema.json" with { type: "json" };
@@ -97,3 +100,7 @@ export const validateRouteIndexV2 = ajv.compile<import("./next.js").RouteIndexV2
 export const validateRuntimeManifestV2 = ajv.compile<import("./next.js").RuntimeManifestV2>(RuntimeManifestV2Schema);
 
 export const validateCheckOutputV3 = ajv.compile<import("./next.js").CheckOutputV3>(CheckOutputV3Schema);
+
+export const validateEvidenceSnapshot = ajv.compile<import("./evidence.js").EvidenceSnapshot>(snapshotSchema);
+export const validateActionRenames = ajv.compile<import("./evidence.js").ActionRenames>(renamesSchema);
+export const validateEvidenceComparison = ajv.compile<import("./evidence.js").EvidenceComparison>(comparisonSchema);

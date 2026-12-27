@@ -104,3 +104,4 @@ export type {
   TextDecoder,
 } from "./types.js";
 export * from "./next.js";
+export * from "./evidence.js";

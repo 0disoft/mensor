@@ -17,6 +17,8 @@ evidence.
 
 ```text
 mensor check [root] [--config <path>] [--json] [--report-version 3] [--sarif]
+mensor snapshot [root] [--config <path>] [--json]
+mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--json]
 mensor migrate [root] [--config <path>] [--json]
 mensor index-node-routes [root] --source <path> --receiver request [--out <path>] [--json]
 mensor compile [root] [--config <path>] [--out <path>] [--json]
@@ -84,6 +86,10 @@ An external deployment requires a complete RouteIndex v2 for the declared
 source and receiver pairs. Manifest deployments use generated dispatch.
 Runtime behavior remains outside the static inspection boundary.
 
+Snapshot prints JSON including the complete check and declared scope.
+Compare never runs the application or recomputes either input. See the
+[comparison rules](../releasing/1.1.0.md) for separate exit and approval rules.
+
 The migrate command prints a read-only v1 upgrade plan. It never chooses
 the deployment, writes a project, or promotes old evidence.
 
@@ -149,7 +155,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "status": "error",
   "failure": {

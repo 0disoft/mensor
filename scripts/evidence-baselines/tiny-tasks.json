@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "report": {
+    "schemaVersion": 3,
+    "producer": {
+      "name": "mensor",
+      "version": "1.1.0"
+    },
+    "analysisId": "sha256:a1d66909e8e66c387db556091f60797646cfc7c1c4e2a9459e62f67e861f673a",
+    "deployment": "manifest",
+    "actions": [
+      {
+        "key": [
+          "tasks",
+          "tasks.create"
+        ],
+        "path": "/tasks",
+        "form": {
+          "file": "src/features/tasks/views/index.html",
+          "range": {
+            "start": {
+              "line": 3,
+              "character": 4
+            },
+            "end": {
+              "line": 3,
+              "character": 41
+            }
+          },
+          "contentDigest": "sha256:3206f0e2a9730b262e97862408f36ef01e0bf556431e1bb028f234267a3b149a"
+        },
+        "handler": {
+          "file": "src/features/tasks/server/create-task.ts",
+          "range": {
+            "start": {
+              "line": 0,
+              "character": 16
+            },
+            "end": {
+              "line": 0,
+              "character": 26
+            }
+          },
+          "contentDigest": "sha256:d9b4c6a850162fb87e9b24c5bac6f1557c5d74efd90687eb596274e874953f49"
+        },
+        "registration": null,
+        "call": null,
+        "state": "verified",
+        "reasons": []
+      }
+    ],
+    "status": "passed",
+    "inspection": {
+      "filePlacement": {
+        "state": "checked",
+        "basis": "file-roles"
+      },
+      "forms": {
+        "state": "checked",
+        "basis": "static-html-form-index"
+      },
+      "handlers": {
+        "state": "checked",
+        "basis": "static-module-facts"
+      },
+      "moduleBoundaries": {
+        "state": "not-configured",
+        "basis": "module-graph"
+      },
+      "ownership": {
+        "state": "not-configured",
+        "basis": "ownership-rules"
+      },
+      "routes": {
+        "state": "not-configured",
+        "basis": "route-index"
+      },
+      "runtimeSemantics": {
+        "state": "out-of-scope",
+        "basis": "none"
+      }
+    },
+    "diagnostics": [],
+    "summary": {
+      "errorCount": 0,
+      "warningCount": 0
+    }
+  },
+  "targets": [
+    {
+      "key": [
+        "tasks",
+        "tasks.create"
+      ],
+      "handlerExport": "createTask",
+      "formId": "create-task",
+      "documentPath": "/tasks",
+      "page": true
+    }
+  ],
+  "scope": {
+    "routeSources": [],
+    "formIndexEvidence": [],
+    "fileRoles": [
+      {
+        "role": "server",
+        "withinFeature": "server"
+      },
+      {
+        "role": "route",
+        "withinFeature": "routes"
+      },
+      {
+        "role": "view",
+        "withinFeature": "views"
+      }
+    ],
+    "boundaries": [],
+    "ownershipRules": []
+  }
+}

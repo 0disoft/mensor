@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.0] - Release candidate
+
+Add read-only evidence snapshots and comparison, explicit rename approvals
+and a separate pull-request gate. See [1.1](docs/releasing/1.1.0.md).
+
 ## [1.0.0] - Release candidate
 
 Project v2, RouteIndex v2, RuntimeManifest v2 and Check Output v3 share qualified action keys. See [migration](docs/releasing/1.0.0.md).

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import {
   parseCheckOutputV2,
+  parseEvidenceSnapshot,
   parseDiagnosticReport,
   parseFeatureContract,
   parseFormIndex,
@@ -78,6 +79,9 @@ for (const file of [
   "runtime-manifest-v1.schema.json",
   "runtime-manifest-v2.schema.json",
   "check-output-v3.schema.json",
+  "action-renames-v1.schema.json",
+  "evidence-comparison-v1.schema.json",
+  "evidence-snapshot-v1.schema.json",
   "route-index-v2.schema.json",
   "feature-contract-v1.schema.json",
   "diagnostic-report-v1.schema.json",
@@ -106,5 +110,13 @@ for (const fixture of fixtures) {
       : parseProjectContractV2(text);
   if (!parsed.ok) {
     throw new Error(`${fixture} must satisfy its declared parser contract.`);
+  }
+}
+
+for (const name of ["tiny-tasks", "hono-static-tasks", "node-static-rsvp"]) {
+  const text = await readFile(new URL(`./evidence-baselines/${name}.json`, import.meta.url), "utf8");
+  const snapshot = parseEvidenceSnapshot(text);
+  if (!snapshot.ok || snapshot.value.report.status !== "passed") {
+    throw new Error(`Invalid evidence baseline for ${name}.`);
   }
 }

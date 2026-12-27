@@ -7,6 +7,8 @@ import {
   checkProject,
   compileProject,
   planMigration,
+  snapshotProject,
+  compareEvidenceFiles,
   type CompilerFailure,
 } from "@0disoft/mensor-compiler";
 
@@ -57,9 +59,11 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare> [root] [options]
 
 Commands:
+  snapshot           Print the check and comparison scope as JSON.
+  compare            Compare two snapshots or Check Output v3 reports.
   migrate            Print a read-only v1 migration plan as JSON.
   check              Check project contracts against static source facts.
   compile            Check contracts and atomically write a runtime manifest.
@@ -69,6 +73,9 @@ Commands:
   index-hono-jsx-forms Produce a FormIndex from explicit HonoX TSX routes.
 
 Options:
+  --baseline <path>  Passing baseline for compare (root-relative).
+  --current <path>   Current check for compare (root-relative).
+  --renames <path>   Reviewed one-to-one action moves for compare.
   --config <path>    Root-relative project contract path.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
@@ -92,6 +99,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       strict: true,
       options: {
         config: { type: "string" },
+        baseline: { type: "string", multiple: true },
+        current: { type: "string", multiple: true },
+        renames: { type: "string", multiple: true },
         help: { type: "boolean", short: "h" },
         json: { type: "boolean" },
         out: { type: "string" },
@@ -168,7 +178,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   const command = parsed.positionals[0];
   if (
     (
-      command !== "check" && command !== "migrate" &&
+      command !== "check" && command !== "migrate" && command !== "snapshot" && command !== "compare" &&
       command !== "compile" &&
       command !== "index-hono-routes" && command !== "index-node-routes" &&
       command !== "index-ts-forms" &&
@@ -178,12 +188,18 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, compile, migrate, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, compile, migrate, snapshot, compare, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
   }
 
+  const baseline = stringArray(parsed.values["baseline"]);
+  const current = stringArray(parsed.values["current"]);
+  const renames = stringArray(parsed.values["renames"]);
+  if (command !== "compare" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
+    return writeUsageFailure(options, "--baseline, --current and --renames require compare.", json, reportVersion);
+  }
   if (command !== "check" && reportVersionValue !== undefined) {
     return writeUsageFailure(
       options,
@@ -200,7 +216,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if ((command === "check" || command === "migrate") && parsed.values["out"] !== undefined) {
+  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare") && parsed.values["out"] !== undefined) {
     return writeUsageFailure(
       options,
       "--out is available only for compile and index commands.",
@@ -283,6 +299,30 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     typeof configValue === "string"
       ? configValue.replaceAll("\\", "/")
       : undefined;
+  if (command === "compare") {
+    if (config !== undefined || baseline?.length !== 1 || !baseline[0] || current?.length !== 1 ||
+        !current[0] || (renames && (renames.length > 1 || renames[0] === ""))) {
+      return writeUsageFailure(options, "Use compare --baseline <file> --current <file> [--renames <file>].", json, reportVersion);
+    }
+    const result = await compareEvidenceFiles({
+      root, baseline: baseline[0], current: current[0], ...(renames?.[0] ? { renames: renames[0] } : {}),
+    });
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    const { comparison } = result;
+    if (json) options.stdout(JSON.stringify(comparison, null, 2) + "\n");
+    else {
+      options.stdout("Evidence comparison (" + comparison.coverage + "): " + comparison.status + "\n");
+      for (const change of comparison.changes) {
+        const label = change.key ? JSON.stringify(change.key) : "project";
+        options.stdout(change.kind + " " + label + " " + change.field + " " +
+          JSON.stringify(change.before) + " -> " + JSON.stringify(change.after) + "\n");
+      }
+    }
+    return comparison.status === "passed" ? 0 : comparison.status === "regressed" ? 1 : 2;
+  }
   if (command === "migrate") {
     const result = await planMigration(root, config);
     if (!result.ok) {
@@ -440,6 +480,16 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     producerVersion: cliVersion,
     ...(config === undefined ? {} : { configFile: config }),
   };
+  if (command === "snapshot") {
+    const result = await snapshotProject(checkOptions);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion, config ?? "mensor.project.jsonc");
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(JSON.stringify(result.snapshot, null, 2) + "\n");
+    const status = result.snapshot.report.status;
+    return status === "passed" ? 0 : status === "failed" ? 1 : 2;
+  }
   if (command === "compile") {
     const outputValue = parsed.values["out"];
     const output = typeof outputValue === "string"

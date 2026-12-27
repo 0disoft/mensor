@@ -1,5 +1,9 @@
 # Public API
 
+## 1.1 evidence comparison
+
+The optional [comparison step](../releasing/1.1.0.md) uses snapshotProject to capture the same parsed inputs as check. The compiler exposes compareEvidenceFiles for bounded file access. The contract package exposes compareEvidence, parseEvidenceSnapshot and parseActionRenames for in-memory consumers. Baselines and mappings are reviewed inputs. Existing check verdicts are independent of this step.
+
 - Status: Active
 - Owner: Maintainer
 

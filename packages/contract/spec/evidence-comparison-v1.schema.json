@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evidence-comparison-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "coverage",
+    "analyzerVersion",
+    "baselineId",
+    "currentId",
+    "currentStatus",
+    "status",
+    "changes"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "coverage": {
+      "enum": [
+        "snapshot",
+        "report"
+      ]
+    },
+    "analyzerVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "baselineId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "currentId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "currentStatus": {
+      "enum": [
+        "passed",
+        "failed",
+        "unverified"
+      ]
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "regressed",
+        "unverified"
+      ]
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "key",
+          "field",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "removed",
+              "added",
+              "renamed",
+              "target_changed",
+              "weakened",
+              "deployment_changed",
+              "scope_removed",
+              "scope_added",
+              "basis_changed"
+            ]
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

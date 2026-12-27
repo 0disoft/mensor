@@ -1,4 +1,4 @@
-export { checkProject, compileProject } from "./check-project.js";
+export { checkProject, compileProject, snapshotProject } from "./check-project.js";
 export { extractStaticHtmlFormDocument } from "./html-forms.js";
 export type {
   CheckProjectFailure,
@@ -15,3 +15,4 @@ export type {
 } from "./types.js";
 export { extractRouteFacts, HonoRouteIndexError } from "./route-facts.js";
 export { planMigration } from "./migration.js";
+export { compareEvidenceFiles } from "./compare-files.js";

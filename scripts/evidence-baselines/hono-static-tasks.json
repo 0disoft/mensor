@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "report": {
+    "schemaVersion": 3,
+    "producer": {
+      "name": "mensor",
+      "version": "1.1.0"
+    },
+    "analysisId": "sha256:78e87c121487453a3f85a8de270bb5500acad5b5b06d3b55394eae84927af73c",
+    "deployment": "external",
+    "actions": [
+      {
+        "key": [
+          "tasks",
+          "tasks.create"
+        ],
+        "path": "/tasks",
+        "form": {
+          "file": "src/features/tasks/views/index.html",
+          "range": {
+            "start": {
+              "line": 10,
+              "character": 6
+            },
+            "end": {
+              "line": 10,
+              "character": 43
+            }
+          },
+          "contentDigest": "sha256:a191dd524b03b9b10644dd0471fd45c8fc0dc05fa436708fca5ebd6db6bb444d"
+        },
+        "handler": {
+          "file": "src/features/tasks/server/create-task.mjs",
+          "range": {
+            "start": {
+              "line": 0,
+              "character": 16
+            },
+            "end": {
+              "line": 0,
+              "character": 26
+            }
+          },
+          "contentDigest": "sha256:42141abcf5693503c14ac6ad45b0204f43502e2c5ab2b95939680b8d40a9a91f"
+        },
+        "registration": {
+          "file": "src/features/tasks/routes/tasks.mjs",
+          "contentDigest": "sha256:686ea07ef975e6faa065a540159b2bdc017651eb34975f8a75d06ab5707d0584",
+          "range": {
+            "start": {
+              "line": 7,
+              "character": 2
+            },
+            "end": {
+              "line": 14,
+              "character": 4
+            }
+          }
+        },
+        "call": {
+          "start": {
+            "line": 12,
+            "character": 4
+          },
+          "end": {
+            "line": 12,
+            "character": 49
+          }
+        },
+        "state": "verified",
+        "reasons": []
+      }
+    ],
+    "status": "passed",
+    "inspection": {
+      "filePlacement": {
+        "state": "checked",
+        "basis": "file-roles"
+      },
+      "forms": {
+        "state": "checked",
+        "basis": "static-html-form-index"
+      },
+      "handlers": {
+        "state": "checked",
+        "basis": "static-module-facts"
+      },
+      "moduleBoundaries": {
+        "state": "checked",
+        "basis": "module-graph"
+      },
+      "ownership": {
+        "state": "not-configured",
+        "basis": "ownership-rules"
+      },
+      "routes": {
+        "state": "checked",
+        "basis": "route-index"
+      },
+      "runtimeSemantics": {
+        "state": "out-of-scope",
+        "basis": "none"
+      }
+    },
+    "diagnostics": [],
+    "summary": {
+      "errorCount": 0,
+      "warningCount": 0
+    }
+  },
+  "targets": [
+    {
+      "key": [
+        "tasks",
+        "tasks.create"
+      ],
+      "handlerExport": "createTask",
+      "formId": "create-task",
+      "documentPath": "/tasks",
+      "page": false
+    }
+  ],
+  "scope": {
+    "routeSources": [
+      {
+        "file": "src/features/tasks/routes/tasks.mjs",
+        "receiver": "app",
+        "kind": "hono"
+      }
+    ],
+    "formIndexEvidence": [],
+    "fileRoles": [
+      {
+        "role": "server",
+        "withinFeature": "server"
+      },
+      {
+        "role": "route",
+        "withinFeature": "routes"
+      },
+      {
+        "role": "view",
+        "withinFeature": "views"
+      },
+      {
+        "role": "database",
+        "withinFeature": "database"
+      }
+    ],
+    "boundaries": [
+      {
+        "id": "route-no-database",
+        "mode": "direct",
+        "from": [
+          "route"
+        ],
+        "deny": [
+          "database"
+        ]
+      }
+    ],
+    "ownershipRules": []
+  }
+}

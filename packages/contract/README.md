@@ -50,3 +50,13 @@ Use schemas/check-output-v3.schema.json for current checks. The v2 reader is ret
 - [RuntimeManifest v1](https://github.com/0disoft/mensor/blob/main/docs/architecture/runtime-manifest-v1.md)
 
 Mensor is licensed under Apache-2.0.
+
+## Evidence comparison (1.1)
+
+Use `mensor snapshot . --json` to record a reviewed baseline and a candidate.
+Run `mensor compare . --baseline baseline.json --current current.json --json`
+with matching analyzer versions. The compiler exposes `snapshotProject` and
+`compareEvidenceFiles`. The contract package exposes `compareEvidence` on
+JSON text, `parseEvidenceSnapshot`, `parseActionRenames`, `parseEvidenceComparison` and the schemas
+`evidence-snapshot-v1.schema.json`, `action-renames-v1.schema.json` and
+`evidence-comparison-v1.schema.json`.
