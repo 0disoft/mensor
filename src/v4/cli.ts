@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, open, readFile, unlink } from 'node:fs/promises';
 import { load } from '../v2/cli.ts';
 import * as v3 from '../v3/graph.ts';
 import { defineForm, type Definition } from './graph.ts';
@@ -36,19 +36,47 @@ export async function run(args: string[]) {
     if (!value) throw new TypeError('missing --' + k);
     return value;
   }
-  async function save(name: string, data: unknown) {
-    if (options.has(name)) await writeFile(option(name), JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
+  async function save(outputs: Record<string, unknown>) {
+    const created = [];
+    try {
+      for (const [name, data] of Object.entries(outputs)) {
+        if (!options.has(name)) continue;
+        const path = option(name);
+        const body = JSON.stringify(data, null, 2) + '\n';
+        const file = await open(path, 'wx');
+        try {
+          const { dev, ino } = await file.stat({ bigint: true });
+          created.push({ path, dev, ino });
+          await file.writeFile(body);
+        } finally {
+          await file.close();
+        }
+      }
+    } catch (cause) {
+      const failures = [];
+      for (const { path, dev, ino } of created.reverse()) {
+        try {
+          const current = await lstat(path, { bigint: true });
+          if (current.dev === dev && current.ino === ino) await unlink(path);
+        } catch (error) {
+          if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) failures.push(error);
+        }
+      }
+      if (failures.length)
+        throw new AggregateError([cause, ...failures], `Failed to clean up v4 outputs after ${String(cause)}`);
+      throw cause;
+    }
   }
   if (command === 'migrate') {
     const old = await v3.defineForm((await load(option('from'))) as unknown as v3.Definition);
     const result = await migrateV3(old, (await load(option('scopes'))) as Record<string, string>);
-    await save('to', result.definition);
+    await save({ to: result.definition });
     return result.definition;
   }
   const graph = await defineForm((await load(option('contract'))) as unknown as Definition);
   if (command === 'manifest') {
     const result = buildManifest(graph, option('build'));
-    await save('to', result);
+    await save({ to: result });
     return result;
   }
   if (command === 'doctor') {
@@ -71,7 +99,6 @@ export async function run(args: string[]) {
     options.has('previous') ? ((await load(option('previous'))) as unknown as Checkpoint) : undefined,
   );
   if (result.recovery.gate === 'hold' || result.recovery.gate === 'block') process.exitCode = 2;
-  await save('collect-recovery', config);
-  await save('checkpoint', result.checkpoint);
+  await save({ 'collect-recovery': config, checkpoint: result.checkpoint });
   return result;
 }

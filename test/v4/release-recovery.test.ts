@@ -1,4 +1,8 @@
 import { test, expect } from 'bun:test';
+import { mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { run } from '../../src/v4/cli.ts';
 import * as sdk from '../../src/public.ts';
 
 const action = {
@@ -89,6 +93,32 @@ const config: sdk.Verification = {
 };
 const evidence = await sdk.collectRecoveryEvidence(graph, inputs);
 const required = { ...config, recovery: { mode: 'required' as const, policy, evidence } };
+
+test('failed checkpoint creation preserves existing files and permits retry with the same outputs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'typehtml-recovery-'));
+  try {
+    const contract = join(dir, 'contract.json');
+    const probe = join(dir, 'probe.json');
+    const recorded = join(dir, 'recorded.json');
+    const checkpoint = join(dir, 'checkpoint.json');
+    await writeFile(contract, JSON.stringify(graph.definition));
+    await writeFile(probe, JSON.stringify(required));
+    await writeFile(checkpoint, 'existing');
+    const verify = () => run([
+      'verify', 'v4', '--contract', contract, '--config', probe,
+      '--collect-recovery', recorded, '--checkpoint', checkpoint,
+    ]);
+    await expect(verify()).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(await readFile(checkpoint, 'utf8')).toBe('existing');
+    await expect(readFile(recorded)).rejects.toMatchObject({ code: 'ENOENT' });
+    await unlink(checkpoint);
+    await verify();
+    expect(JSON.parse(await readFile(recorded, 'utf8')).recovery.evidence).toEqual(evidence);
+    expect(JSON.parse(await readFile(checkpoint, 'utf8')).format).toBe('typehtml-verify-checkpoint/4');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test('structural evidence must agree within a document epoch, regardless of input order', async () => {
   const initial = config.evidence[0]!;
