@@ -145,20 +145,20 @@ function releasePage(report: ReturnType<typeof release>) {
   const order = directions.map((_, i) => i).sort((a, b) =>
     rank(directions[a]![2].status) - rank(directions[b]![2].status));
   const first = order[0];
-  const cells = directions.map(([, , row], index) =>
-    `<td><a href="#pair-${index}" data-state="${escapeHtml(row.status)}"><strong>${labels[index]}</strong>${escapeHtml(row.status)}</a></td>`
-  );
   const rows = order.map((index, position) => {
     const [client, server, row] = directions[index]!;
     const issues = row.actions.filter(action => action.status !== 'pass').map(action =>
       `<p><strong>${escapeHtml(action.action)}</strong> · ${escapeHtml(action.reason)}<br>${escapeHtml(action.remediation).replace(/^retain (\/.*)$/, 'Keep this route available<code class="route">$1</code>').replace(/^[a-z]/, letter => letter.toUpperCase())}</p>`
     );
-    return `<section tabindex="-1" id="pair-${index}"${index === first ? ' class="initial"' : ''}>
-      <h2>${labels[index]} <strong data-state="${escapeHtml(row.status)}">${escapeHtml(row.status)}</strong></h2>
-      <p>${client} client &rarr; ${server} server</p>
+    const build = (side: string) => side === 'Baseline' ? deployment?.baseline.build : deployment?.candidate.build;
+    return `<tr data-result="${row.status}">
+      <th scope="row"><a href="#pair-${index}" data-state="${row.status}">${labels[index]}</a></th>
+      <td><code>${escapeHtml(build(client) ?? client)}</code> &rarr; <code>${escapeHtml(build(server) ?? server)}</code><small>${client} client &rarr; ${server} server</small></td>
+      <td><strong data-state="${row.status}">${row.status}</strong></td>
+      <td><section tabindex="-1" aria-label="${labels[index]}" id="pair-${index}"${index === first ? ' class="initial"' : ''}>
       ${issues.join('') || '<p class="clear">No failing actions reported.</p>'}
       <nav aria-label="${labels[index]} navigation"><a href="#pair-${order[(position + order.length - 1) % order.length]}">Previous</a><a href="#matrix">Matrix</a><a href="#pair-${order[(position + 1) % order.length]}">Next</a></nav>
-    </section>`;
+    </section></td></tr>`;
   });
   const changes = diff.changes.map(change =>
     `<tr><th scope="row"><code>${escapeHtml(change.action)}</code></th><td><code>${escapeHtml(change.node)}</code></td><td><strong>${escapeHtml(change.risk)}</strong> &middot; ${escapeHtml(change.reason)}</td></tr>`
@@ -171,12 +171,39 @@ ${deployment ? `<p>${escapeHtml(deployment.environment)} &middot; <code>${escape
 ${summary ? `<div class="summary">${summary}</div>` : ''}
 </div>
 <div class="comparison"><table id="matrix" tabindex="-1"><caption>Compatibility by direction</caption>
-<thead><tr><th scope="col">Client</th><th scope="col">Baseline server</th><th scope="col">Candidate server</th></tr></thead>
-<tbody><tr><th scope="row">Baseline</th>${cells[0]}${cells[1]}</tr><tr><th scope="row">Candidate</th>${cells[2]}${cells[3]}</tr></tbody></table>
-<div class="pairs">${rows.join('')}</div></div>
+<thead><tr><th scope="col">Direction</th><th scope="col">Client &rarr; server</th><th scope="col">Result</th><th scope="col">Evidence and next steps</th></tr></thead>
+<tbody>${rows.join('')}</tbody></table></div>
 ${changes.length ? `<table><caption>Contract changes</caption><thead><tr><th scope="col">Action</th><th scope="col">Node</th><th scope="col">Risk and reason</th></tr></thead><tbody>${changes.join('')}</tbody></table>` : '<h2>Contract changes</h2><p>No changes detected.</p>'}
 </main><footer>This decision covers declared routes and supplied observations only.</footer>
 <script>
+const rows = Array.from(document.querySelectorAll('[data-result]'));
+const filters = document.createElement('div');
+filters.setAttribute('role','group');
+filters.setAttribute('aria-label','Filter directions');
+function filter(value) {
+  for (const row of rows) row.hidden = value !== 'all' && row.dataset.result !== value;
+  for (const button of filters.children) button.setAttribute('aria-pressed', String(value === button.value));
+}
+for (const [value,label] of Object.entries({all:'All', block:'Blocked', unknown:'Missing evidence', pass:'Passed'})) {
+  const count = rows.filter(row => value === 'all' || row.dataset.result === value).length;
+  if (!count) continue;
+  const button = document.createElement('button');
+  button.value = value;
+  button.textContent = label + ' ' + count;
+  button.onclick = () => filter(value);
+  filters.append(button);
+}
+if (filters.childElementCount > 2) {
+  document.querySelector('#matrix').before(filters);
+  filter('all');
+  window.addEventListener('hashchange', () => {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target?.closest('tr[hidden]')) {
+      filter('all');
+      target.focus();
+    }
+  });
+}
 if (navigator.clipboard?.writeText) {
   for (const target of document.querySelectorAll('#decision,code.route')) {
     const button = document.createElement('button');
