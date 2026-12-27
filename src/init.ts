@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { formHead, formStyle } from './render/document-style.ts';
+import { greetingHead, greetingStyle } from './render/document-style.ts';
 import { mkdir, mkdtemp, open, readdir, rename, rm, rmdir, writeFile, lstat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { isStarterProfile, profileNames, requireFeature, type StarterProfile } from './init-profiles.ts';
@@ -235,7 +235,7 @@ and 422 HTML. It uses synthetic data and needs no browser or listening server.
 }
 
 const INDEX_HTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">${formHead}<title>TypeHTML starter</title></head>
+<html lang="en"><head><meta charset="utf-8">${greetingHead}<title>TypeHTML starter</title></head>
 <body><main><h1>Send a greeting</h1>
 <p>Enter a name and choose how many greetings to send.</p>
 {{summary}}
@@ -256,7 +256,7 @@ const RICH_MANIFEST = { format: WIRE_FORM_FORMAT, id: 'greeting.create', path: '
 const RICH_PREVIEW = { ...RICH_MANIFEST, id: 'greeting.preview', path: '/preview' } as const;
 const RICH_LABELS = { 'contact.name': { label: 'Name' }, quantity: { label: 'Quantity' } };
 const RICH_HTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">${formHead}<title>TypeHTML starter</title></head>
+<html lang="en"><head><meta charset="utf-8">${greetingHead}<title>TypeHTML starter</title></head>
 <body><main><h1>Send a greeting</h1>
 <!-- typehtml:form -->
 </main></body></html>
@@ -389,7 +389,7 @@ function sessionFor(request: Request): Session | null {
   if (session === undefined || session.expiresAt <= Date.now()) { sessions.delete(id); return null; }
   return session;
 }
-const starterHead = ${JSON.stringify(formHead)};
+const starterHead = ${JSON.stringify(greetingHead)};
 function html(body: string, status = 200): Response {
   if (body.startsWith('<h1>')) {
     body = '<!doctype html><html lang="en"><meta charset="utf-8">' + starterHead +
@@ -398,7 +398,7 @@ function html(body: string, status = 200): Response {
   return new Response(body, { status, headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'none'; style-src 'sha256-${createHash('sha256').update(formStyle).digest('base64')}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'${withBrowser ? "; script-src 'self'; connect-src 'self'" : ''}",
+    'Content-Security-Policy': "default-src 'none'; style-src 'sha256-${createHash('sha256').update(greetingStyle).digest('base64')}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'${withBrowser ? "; script-src 'self'; connect-src 'self'" : ''}",
   } });
 }
 ${rich ? richRender(withScenarios, withBrowser, canonical) : PLAIN_RENDER}
