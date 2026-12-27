@@ -1,4 +1,4 @@
-# TypeHTML 4.0 migration and rollback
+# TypeHTML 4.x migration and rollback
 
 ## Pick a boundary
 
@@ -56,6 +56,29 @@ const saved = await current(store, plan, 'order-1');
 ```
 
 Replace all demo identity and token hooks. Do not expose current(), storage or migration helpers directly to clients. Only project an authorized snapshot. access is the mandatory current document permission check on every request, including lookup and duplicate receipt replay. authorize checks a new validated mutation. Use tenant-qualified document IDs and principal scopes. location is a pure same-origin redirect builder. It can be called before publication. No business side effects belong in validation, access, authorize or location.
+
+## Recovering a lost acknowledgement (4.1)
+
+Keep `submitEdit` for manual 4.0 behavior. To compare results without changing session state, call `lookupEdit(plan, patch, csrf, options)` with the original patch. The lookup sends `_bc_lookup=1` and `TypeHTML-Recovery: current`. Preserve both when forwarding requests. The server checks current `access`, the owner and the exact stored patch. Use a stable tenant and user identity for `principalScope`. Never share it across users.
+
+A confirmed lookup can include `current.commit` from the same atomic read as the receipt. Only grant `canReadCurrent(ctx)` when this principal may read **every field** of the current document. Otherwise the snapshot is omitted. Budget for both patch and snapshot within the client response limit. A 4.0 host or a document released to v3 supplies no current head. Missing head information never establishes freshness.
+
+After `session.prepare`, replace the example's submit and commit calls with the following browser flow. Start with `observe`, compare with manual lookup, then enable `auto`. Set `manual` (default) to disable recovery without changing storage.
+
+```ts
+import { savePending } from '@0disoft/typehtml/v4/browser';
+const saving = savePending(session, csrf, { recovery: 'auto' });
+// On subsequent input, replace the entire unsent list with session.stage(intents).
+const outcome = await saving;
+if (outcome.status === 'confirmed' && outcome.current &&
+    outcome.current.commit > outcome.receipt.commit) {
+  // Show the newer version separately and reconcile session.staged before saving again.
+}
+```
+
+A normal confirmation advances the session in all modes. A send failure or interrupted response stream triggers at most one read in observe or auto mode. Observe leaves a recovered receipt pending for explicit `session.commit(outcome.receipt)`. Auto commits only a verified receipt. Cancellation, denial and malformed responses do not authorize a retry. If lookup fails, retain the pending patch for manual lookup. No mode resends it.
+
+`getSnapshot()` advances to the historical acknowledgement. `session.staged` holds a separate in-memory list of later intents with fresh operation IDs. Use `prepareNext(freshBatchId)` only after checking freshness. If the server advanced, reopen from authorized state and review the edits manually. Clear the list with `stage([])` only when safe. The list is not included in captured drafts or persisted across reloads.
 
 ## Wire and operations
 

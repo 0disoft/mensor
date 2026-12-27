@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.0
+
+- Added [read-only recovery and optional automatic confirmation](docs/MIGRATING_V4.md#recovering-a-lost-acknowledgement-41) for lost edit acknowledgements. Current snapshots require explicit permission. Sessions preserve later staged intents separately. Existing v4 submissions and persisted formats remain unchanged.
+
 ## 4.0.0
 
 - Breaking change to the root compiler, browser protocol and stateful editing API. See [migration and rollback](docs/MIGRATING_V4.md). Existing v3 consumers must use /v3.
