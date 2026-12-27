@@ -57,7 +57,7 @@ function edit(name: string, batch: string, value = 'new') {
 const first = edit('n', 'first'),
   second = edit('m', 'second');
 const original = sdk.captureEditQueue(a, base, [first], policy);
-async function fixture() {
+async function fixture(undo = false) {
   const store = sdk.memoryStore();
   await sdk.initialize(store, a, base);
   const flags = { id: 'alice', allowed: true, writes: 0 };
@@ -72,6 +72,7 @@ async function fixture() {
       csrfToken: () => 'token',
       access: () => true,
       reapply: 'auto',
+      ...(undo && { undo: { fields: ['n'], allow: () => flags.allowed } }),
       authorize: (ctx) => {
         inputs.push(ctx.input);
         flags.writes++;
@@ -141,6 +142,35 @@ test('A to B to A: lost B acknowledgement, repeated transfer and delayed A submi
   expect(f.flags.writes).toBe(1);
   expect((await f.state(a)).snapshot.commit).toBe(1);
 });
+test('rollback permits undo of a mapped receipt under the active batch identity', async () => {
+  const f = await fixture(true);
+  await f.activate();
+  const mapped = await f.transfer('A', original);
+  if (mapped.status !== 'ready') throw Error('expected mapped draft');
+  const saved = await sdk.submitEdit(b, mapped.draft.patch, 'token', 'commit', f.next);
+  expect(saved.status).toBe('confirmed');
+  await f.rollback();
+  const recovered = await sdk.lookupEdit(a, first, 'token', f.old);
+  if (recovered.status !== 'confirmed') throw Error('expected recovered receipt');
+  expect(recovered.receipt.patch).toEqual(first);
+  const preview = () => sdk.previewUndo(a, recovered.receipt, 'opfirst', 'token', f.old);
+  const proposal = await preview();
+  expect(proposal.status).toBe('preview');
+  if (proposal.status !== 'preview') throw Error('expected undo preview');
+  expect((await f.state(a)).snapshot.commit).toBe(1);
+  f.flags.allowed = false;
+  await expect(preview()).rejects.toThrow('404');
+  f.flags.allowed = true;
+  const result = await sdk.commitUndo(a, proposal, 'token', f.old);
+  expect(result.status).toBe('confirmed');
+  expect(await sdk.commitUndo(a, proposal, 'token', f.old)).toEqual(result);
+  const state = await f.state(a);
+  expect(state.snapshot.entries).toEqual(base.entries);
+  expect(state.snapshot.commit).toBe(2);
+  expect(state.history[1]?.compensates).toEqual({ commit: 1, opId: 'opfirst' });
+  expect((await preview()).status).toBe('conflict');
+});
+
 test('confirmed prefix closes before mapping the independent unsent tail', async () => {
   const f = await fixture();
   const draft = sdk.captureEditQueue(a, base, [first, second], policy);

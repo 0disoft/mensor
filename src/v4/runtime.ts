@@ -237,6 +237,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           );
           if (original && deployment?.links.some((l) => l.before === patch.batchId || l.after === patch.batchId))
             return result('conflict');
+          let mappedPreview: (typeof state.history)[number] | undefined;
           if (link && deployment) {
             if (link.owner !== owner) denied();
             if (
@@ -251,17 +252,21 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
               if (mapped.owner !== owner) denied();
               if (
                 original ||
-                ref ||
+                (ref && !preview) ||
                 mapped.receipt.patch.baseCommit !== patch.baseCommit ||
                 canonicalJson(mapped.receipt.patch.changes) !== canonicalJson(patch.changes)
               )
                 return result('conflict');
-              return confirmed({ ...mapped.receipt, patch });
+              if (!preview) return confirmed({ ...mapped.receipt, patch });
+              mappedPreview = mapped;
             }
           }
-          const prior = state.history.find((h) => h.receipt.patch.batchId === patch.batchId);
+          const prior = mappedPreview ?? state.history.find((h) => h.receipt.patch.batchId === patch.batchId);
           if (prior && prior.owner !== owner) denied();
-          if (prior && canonicalJson(prior.receipt.patch) !== canonicalJson(patch)) return result('conflict');
+          const priorReceipt = mappedPreview
+            ? { ...mappedPreview.receipt, patch: { ...mappedPreview.receipt.patch, batchId: patch.batchId } }
+            : prior?.receipt;
+          if (priorReceipt && canonicalJson(priorReceipt.patch) !== canonicalJson(patch)) return result('conflict');
           if (prior && !preview) {
             if (ref && (prior.compensates?.commit !== ref.commit || prior.compensates.opId !== ref.opId))
               return result('conflict');
@@ -391,7 +396,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             denied();
           request.signal.throwIfAborted();
           if (proof?.invalidated()) return result('conflict');
-          if (preview && prior) return result('confirmed', prior.receipt, state.floor, undefined, patch);
+          if (preview && priorReceipt) return result('confirmed', priorReceipt, state.floor, undefined, patch);
           const inverses = hooks.undo && !ref ? captureInverses(plan, base, patch, hooks.undo.fields) : [];
           const receipt: Receipt = freeze({ format: 'typehtml-receipt/4', commit: next.commit, patch });
           const protection = policy && boundary(store, state, limit, policy, hooks.validationReuse?.cache);
