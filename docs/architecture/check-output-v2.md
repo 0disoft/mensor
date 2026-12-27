@@ -1,6 +1,10 @@
 # Check Output v2 Inspection Contract
 
-- Status: Implemented in 0.2.0
+- Status: Historical 0.x behavior
+
+For Check Output v3, see the [1.x contract guide](../releasing/1.0.0.md)
+and [current API](../library/public-api.md).
+
 - Authority: ADR-0034
 - Schema: `packages/contract/spec/check-output-v2.schema.json`
 

@@ -86,7 +86,7 @@ exports:
 
 `DiagnosticReport` remains the revision-1 compatibility name.
 `DiagnosticReportV1`, `DiagnosticReportV2`, `CheckFailureEnvelopeV2`, and
-`CheckOutputV2` make revision selection explicit for new consumers.
+`CheckOutputV2` remain available for archived artifacts. Current consumers use CheckOutputV3.
 
 Each parser returns `ContractResult<T>`. Syntax, duplicate-key, and schema
 failures are values with deterministic issues; they are not thrown exceptions.
@@ -244,10 +244,10 @@ second hand-maintained schema copy is forbidden.
 
 ## Compatibility
 
-All packages use a shared `0.x` version initially. The unpublished source
-history has no compatibility promise. Beginning with the first public package
-release, every breaking public change requires release notes and migration
-guidance.
+The four public packages share one release version. The 1.x line keeps the
+1.0 deployment, registry key and check contracts. Breaking public changes
+require a major release, release notes and migration guidance. Older version
+entries below describe historical behavior.
 
 Serialized contracts carry their own schema version. Package version and
 schema version do not advance together unless both implementation and wire

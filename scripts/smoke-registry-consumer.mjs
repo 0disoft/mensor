@@ -132,6 +132,11 @@ assert.equal(JSON.parse(formatDiagnosticReportSarif({
   diagnostics: [],
   summary: { errorCount: 0, warningCount: 0 }
 })).version, "2.1.0");
+for (const id of ["project-contract-v2", "route-index-v2", "runtime-manifest-v2", "check-output-v3"]) {
+  const name = id + ".schema.json";
+  const url = import.meta.resolve("@0disoft/mensor-contract/schemas/" + name);
+  assert.equal(JSON.parse(await readFile(new URL(url), "utf8")).$id, name);
+}
 const schemaUrl = import.meta.resolve(
   "@0disoft/mensor-contract/schemas/route-index-v1.schema.json"
 );
@@ -259,6 +264,7 @@ assert.equal(await response.text(), "ok\\n");
   assert.equal(validV3.code, 0, validV3.stderr);
   const validV3Report = JSON.parse(validV3.stdout);
   assert.equal(validV3Report.schemaVersion, 3);
+  assert.deepEqual(JSON.parse(valid.stdout), validV3Report);
   assert.equal(validV3Report.inspection.routes.state, "not-configured");
 
   const compiled = await capture(

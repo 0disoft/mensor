@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkProject, compileProject, planMigration } from "@0disoft/mensor-compiler";
@@ -200,4 +200,121 @@ test("unverified wins over a form error, retaining both diagnostics and SARIF lo
   const { formatDiagnosticReportSarif } = await import("../../cli/dist/src/index.js");
   const run = JSON.parse(formatDiagnosticReportSarif(result.data)).runs[0];
   assert.equal(run.results.find(d => d.ruleId === "route.target_unverified").locations[0].physicalLocation.artifactLocation.uri, source);
+});
+
+test("a regenerated route cannot prove an unreachable or competing imported call", async t => {
+  for (const [fixture, kind, receiver, source, name, other] of [
+    ["hono-static-tasks", "hono", "app", tasks + "/routes/tasks.mjs", "createTask", "renderTaskPage"],
+    ["node-static-rsvp", "node", "request", "src/features/rsvp/routes/rsvp.mjs", "createRsvp", "renderRsvpPage"],
+  ]) {
+    const { read, write, cli } = await workspace(t, fixture);
+    const original = await read(source);
+    for (const prefix of ["return null;", "throw new Error();", "if (enabled) return " + other + "();",
+      "enabled && " + other + "();", "const result = enabled ? " + other + "() : null;"]) {
+      await write(source, original.replace(name + "(dependencies.store", prefix + " " + name + "(dependencies.store"));
+      assert.equal((await cli("index-" + kind + "-routes", "--source", source, "--receiver", receiver)).code, 0);
+      const result = await cli("check");
+      assert.equal(result.code, 2, fixture + " " + prefix);
+      assert.equal(result.data.status, "unverified");
+      assert.ok(parseCheckOutputV3(JSON.stringify(result.data)).ok);
+    }
+  }
+});
+
+test("two contracts cannot claim a single external POST even when targeting the same export", async t => {
+  const { read, write, cli } = await workspace(t,"hono-static-tasks");
+  const file = tasks + "/feature.mensor.jsonc";
+  const feature = JSON.parse(await read(file));
+  feature.actions.push({...feature.actions[0],id:"tasks.second"});
+  await write(file,feature);
+  const result = await cli("check");
+  assert.equal(result.code,2);
+  assert.equal(result.data.failure.code,"route.duplicate_action_route");
+});
+
+test("a static external index cannot substitute facts while retaining the source digest", async t => {
+  const { read, write, cli } = await workspace(t);
+  const { extractStaticHtmlFormDocument } = await import("@0disoft/mensor-compiler");
+  const { serializeFormIndex } = await import("@0disoft/mensor-contract");
+  const file = tasks + "/views/index.html";
+  const html = await read(file);
+  const fact = extractStaticHtmlFormDocument(file,html);
+  const altered = html.replace('name="title"', 'name="other"');
+  await write(file,altered);
+  fact.contentDigest = extractStaticHtmlFormDocument(file,altered).contentDigest;
+  await write("forms.json",serializeFormIndex({ schemaVersion:1, producer:{name:"test",version:"1"},documents:[fact] }));
+  await write(config,{...JSON.parse(await read(config)),formIndex:"forms.json"});
+  for (const command of ["check","compile"]) {
+    const result = await cli(command);
+    assert.equal(result.code,2);
+    assert.equal(result.data.failure.code,"form_index.static_mismatch");
+  }
+});
+
+test("indexing keeps project contracts and features intact, including on Node profile errors",async t=>{
+  const {read,cli} = await workspace(t,"hono-static-tasks");
+  const args = ["index-hono-routes","--source",tasks+"/routes/tasks.mjs","--receiver","app","--out"];
+  for (const file of [config,tasks+"/feature.mensor.jsonc"]) {
+    const original = await read(file);
+    assert.equal((await cli(...args,file)).code,2);
+    assert.equal(await read(file),original);
+  }
+  const missing = await cli("index-node-routes","--source","absent.mjs","--receiver","request");
+  assert.equal(missing.code,3);
+  assert.equal(missing.data.failure.kind,"filesystem");
+  assert.doesNotMatch(missing.data.failure.message,/Hono/u);
+});
+
+test("migration refuses an archived form index without its template source", async t => {
+  const {root,read,write,cli} = await workspace(t);
+  await mkdir(path.join(root,"src/views"));
+  const project = JSON.parse(await read(config));
+  delete project.deployment;
+  project.version = 1;
+  project.formIndex = "forms.json";
+  await write(config,project);
+  await write("forms.json",await readFile(new URL("../../contract/test/fixtures/form-index-v1.json",import.meta.url),"utf8"));
+  const result = await cli("migrate");
+  assert.equal(result.code,3);
+  assert.equal(result.data.failure.file,"src/views/tasks.ts");
+  assert.deepEqual(JSON.parse(await read(config)),project);
+});
+
+test("contract readers reject reversed ranges and conflicting route profiles", async t => {
+  const {read,write,cli} = await workspace(t,"hono-static-tasks");
+  const report = (await cli("check")).data;
+  const reverse = {start:{line:4,character:0},end:{line:2,character:1}};
+  report.actions[0].call = reverse;
+  assert.equal(parseCheckOutputV3(JSON.stringify(report)).ok,false);
+  const index = JSON.parse(await read("mensor.route-index.json"));
+  index.routes.find(r => r.target).target.range = reverse;
+  assert.throws(()=>serializeRouteIndexV2(index));
+  const project = JSON.parse(await read(config));
+  project.routeSources.push({...project.routeSources[0],kind:"node"});
+  await write(config,project);
+  const result = await cli("check");
+  assert.equal(result.code,2);
+  assert.match(JSON.stringify(result.data),/one router profile/u);
+});
+
+test("missing TS sources use the filesystem exit and the current failure envelope",async t=>{
+  const {cli} = await workspace(t);
+  const result = await cli("index-ts-forms","--source","missing.ts","--tag","html");
+  assert.equal(result.code,3);
+  assert.equal(result.data.failure.kind,"filesystem");
+  assert.ok(parseCheckOutputV3(JSON.stringify(result.data)).ok);
+});
+
+test("the documented RSVP authoring pair checks and compiles against its example sources", async t => {
+  const {root,cli} = await workspace(t,"node-static-rsvp");
+  const docs = new URL("../../../docs/authoring/rsvp/",import.meta.url);
+  await cp(new URL(config,docs),path.join(root,config));
+  await cp(new URL("feature.mensor.jsonc",docs),path.join(root,"src/features/rsvp/feature.mensor.jsonc"));
+  const result = await cli("check");
+  assert.equal(result.code,0,JSON.stringify(result.data));
+  const artifact = await cli("compile");
+  assert.equal(artifact.code,0);
+  assert.equal(artifact.data.analysisId,result.data.analysisId);
+  assert.equal(artifact.data.pages[0].path,"/rsvp");
+  assert.equal(artifact.data.actions[0].handlerId,actionRegistryKey(["rsvp","rsvp.respond"]));
 });

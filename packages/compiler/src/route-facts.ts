@@ -23,7 +23,7 @@ export function extractRouteFacts(
   if (sourceStructuralDepthExceeds(sourceText, maxSourceStructuralDepth)) {
     throw new HonoRouteIndexError(
       "route_indexer.source_too_deep",
-      `Hono source structural depth exceeds ${maxSourceStructuralDepth}.`,
+      `Route source structural depth exceeds ${maxSourceStructuralDepth}.`,
       file,
     );
   }
@@ -39,7 +39,7 @@ export function extractRouteFacts(
   if (diagnostics.length > 0) {
     throw new HonoRouteIndexError(
       "route_indexer.source_syntax_invalid",
-      "Hono source contains syntax errors and cannot be indexed.",
+      "Route source contains syntax errors and cannot be indexed.",
       file,
     );
   }
@@ -237,7 +237,7 @@ function sourceRange(file: ts.SourceFile, node: ts.Node): SourceRange {
 
 // Accept one named import called directly in the callback's outer block.
 // A nested branch, alias through a local variable or ambiguous binding has no proof.
-function directTarget(file: ts.SourceFile, callback?: ts.Expression): LinkedRoute["target"] {
+function directTarget(file: ts.SourceFile, callback: ts.Expression | undefined, skipGuards = 0): LinkedRoute["target"] {
   if (!callback || (!ts.isFunctionExpression(callback) && !ts.isArrowFunction(callback))) return null;
   const bindings = new Map<string, { name: string; specifier: string }>();
   for (const statement of file.statements) {
@@ -254,9 +254,28 @@ function directTarget(file: ts.SourceFile, callback?: ts.Expression): LinkedRout
     }
   }
   const body = callback.body;
-  const expressions = ts.isBlock(body)
-    ? body.statements.flatMap(s => (ts.isExpressionStatement(s) || ts.isReturnStatement(s)) && s.expression ? [s.expression] : [])
-    : [body];
+  // The Node profile verifies the four dispatch statements separately.
+  // GET renderer calls are not candidates for the POST target.
+  const statements = ts.isBlock(body) ? body.statements.slice(skipGuards) : [];
+  const expressions: ts.Expression[] = [];
+  if (!ts.isBlock(body)) expressions.push(body);
+  for (const statement of statements) {
+    if ((ts.isExpressionStatement(statement) || ts.isReturnStatement(statement)) && statement.expression) {
+      expressions.push(statement.expression);
+    }
+    if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) break;
+  }
+  // A direct call does not prove uniqueness if a different branch, an
+  // initializer or a short-circuit expression also calls a named import.
+  const pending: ts.Node[] = ts.isBlock(body) ? [...statements] : [body];
+  let importedCalls = 0;
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && bindings.has(node.expression.text)) {
+      if (++importedCalls > 1) return null;
+    }
+    node.forEachChild(child => { pending.push(child); });
+  }
   const matches: NonNullable<LinkedRoute["target"]>[] = [];
   for (const expression of expressions) {
     const call = ts.isAwaitExpression(expression) ? expression.expression : expression;
@@ -315,7 +334,7 @@ function nodeRoutes(file: ts.SourceFile, scope: RouteScope, digest: ContentDiges
       if (!route || !get || !post || test(get, scope.receiver + ".method", ts.SyntaxKind.EqualsEqualsEqualsToken) !== "GET" ||
           test(post, scope.receiver + ".method", ts.SyntaxKind.ExclamationEqualsEqualsToken) !== "POST") continue;
       for (const method of ["GET", "POST"] as const) {
-        const target = method === "POST" ? directTarget(file, cb) : null;
+        const target = method === "POST" ? directTarget(file, cb, 4) : null;
         routes.push({
           method, path: route, receiver: scope.receiver, target, reason: target ? null : "no-single-direct-import",
           source: { file: scope.file, contentDigest: digest, range: sourceRange(file, method === "GET" ? get : post) },

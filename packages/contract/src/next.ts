@@ -3,7 +3,7 @@ import type {
   IndexedRoute, ProjectContract, RouteIndex, RuntimeAction, RuntimeManifest, SourceRange,
 } from "./types.js";
 import { compareText } from "./compare.js";
-import { compareRoutes, routeIndexSemanticIssues } from "./route-index.js";
+import { compareRoutes, portableSourcePath, rangeIsOrdered, routeIndexSemanticIssues } from "./route-index.js";
 import { canonicalRuntimeManifest, runtimeManifestSemanticIssues } from "./runtime-manifest.js";
 import { parseAndValidate, reportSemanticIssues } from "./validate.js";
 import {
@@ -76,7 +76,13 @@ export interface DiagnosticReportV3 extends Omit<DiagnosticReportV2, "schemaVers
 export type CheckOutputV3 = DiagnosticReportV3 | (Omit<CheckFailureEnvelopeV2, "schemaVersion"> & { readonly schemaVersion: 3 });
 
 export function parseProjectContractV2(text: string): ContractResult<ProjectContractV2> {
-  return parseAndValidate(text, validateProjectContractV2);
+  const result = parseAndValidate(text, validateProjectContractV2);
+  if (!result.ok) return result;
+  const scopes = result.value.routeSources ?? [];
+  if (new Set(scopes.map(s => JSON.stringify([s.file, s.receiver]))).size !== scopes.length) {
+    return invalid("Choose one router profile per source and receiver.");
+  }
+  return result;
 }
 
 function invalid(message: string): ContractResult<never> {
@@ -89,7 +95,8 @@ export function parseCheckOutputV3(text: string): ContractResult<CheckOutputV3> 
   const report = parsed.value;
   const unknown = report.actions.some(a => a.state === "unverified");
   const errors = report.diagnostics.length;
-  const codes = new Set<string>(report.diagnostics.map(d => d.code));
+  const codes = new Set(report.diagnostics.flatMap(d => "actionId" in d.facts
+    ? [JSON.stringify([d.facts.actionId, d.code])] : []));
   const issues = reportSemanticIssues({
     ...report, status: report.diagnostics.length ? "failed" : "passed",
   });
@@ -99,7 +106,9 @@ export function parseCheckOutputV3(text: string): ContractResult<CheckOutputV3> 
       report.status !== (unknown ? "unverified" : errors ? "failed" : "passed") ||
       new Set(report.actions.map(a => actionRegistryKey(a.key))).size !== report.actions.length ||
       report.actions.some(a => (a.state === "verified") !== (a.reasons.length === 0) ||
-        a.reasons.some(reason => !codes.has(reason)) ||
+        a.reasons.some(reason => !codes.has(JSON.stringify([a.key[1], reason]))) ||
+        !rangeIsOrdered(a.handler.range) || !rangeIsOrdered(a.form.range) ||
+        (a.registration && !rangeIsOrdered(a.registration.range)) || (a.call && !rangeIsOrdered(a.call)) ||
         (a.state === "unverified") !== a.reasons.includes("route.target_unverified") ||
         (report.deployment === "manifest" && (a.registration !== null || a.call !== null)) ||
         (a.call !== null && a.registration === null) ||
@@ -151,7 +160,8 @@ export function serializeRouteIndexV2(value: RouteIndexV2): string {
   const files = value.files.map(({ file, kind, receiver, contentDigest }) => ({ file, kind, receiver, contentDigest }))
     .sort((a,b) => compareText(a.file,b.file) || compareText(a.receiver,b.receiver) || compareText(a.kind,b.kind));
   const scopes = new Map(files.map(f => [JSON.stringify([f.file,f.receiver]), f.contentDigest]));
-  if (scopes.size !== files.length || value.routes.some(r =>
+  if (scopes.size !== files.length || files.some(f => !portableSourcePath(f.file)) || value.routes.some(r =>
+    (r.target && !rangeIsOrdered(r.target.range)) ||
     scopes.get(JSON.stringify([r.source.file,r.receiver])) !== r.source.contentDigest ||
     (r.target === null) !== (r.reason !== null))) throw new TypeError("Invalid route coverage or target.");
   const range = ({ start, end }: SourceRange) => ({

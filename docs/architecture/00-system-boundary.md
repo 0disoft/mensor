@@ -53,7 +53,12 @@ separate traversal. Uncertain results cannot authorize skipping inspection.
 
 The optional [comparison step](../releasing/1.1.0.md) uses snapshotProject to capture the same parsed inputs as check. The compiler exposes compareEvidenceFiles for bounded file access. The contract package exposes compareEvidence, parseEvidenceSnapshot and parseActionRenames for in-memory consumers. Baselines and mappings are reviewed inputs. Existing check verdicts are independent of this step.
 
-## 1.0 release candidate
+## 1.x contract baseline
+
+The compiler re-extracts complete static HTML claims from indexed source,
+checks the entire POST inventory and validates one router profile per file
+and receiver. Changes to these checks invalidate the private disk cache.
+Verification discards a divergent record before returning the full result.
 
 [The 1.0 contract and migration guide](../releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
 
@@ -130,7 +135,7 @@ internal/agent-runner -> internal/fixture-kit ------^          ^
 @0disoft/mensor-reference-runtime ------------------------------+
 ```
 
-The contract package has no filesystem or parser dependency. The compiler does
+The contract package parses and validates data without filesystem access. The compiler does
 not depend on the CLI. Published packages never depend on fixture, runner, or
 benchmark code.
 
@@ -140,7 +145,8 @@ The inspected repository is untrusted input. The compiler must not execute its
 source or config, invoke package loaders, follow symlinks outside the root,
 access the network, or include source literals in canonical diagnostics.
 
-All configured paths are root-relative. Absolute paths, `..` escapes, and
+Inspected project inputs are root-relative. The optional trusted cache lives
+outside the project. Absolute input paths, `..` escapes, and
 symlink escapes fail closed. Source discovery has explicit file-count,
 per-file byte, aggregate byte, and directory-depth limits. Parser nesting
 limits remain parser-owned and must be explicit before support for more complex

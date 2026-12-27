@@ -1,5 +1,6 @@
+import { parseFeatureContract, parseProjectContract, parseProjectContractV2 } from "@0disoft/mensor-contract";
 import { readFileSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -88,7 +89,7 @@ Options:
   --export <name>    Select an export in --file, even if unchanged.
   --baseline-index <path>  Baseline impact index for rollout.
   --current-index <path>   Current impact index for rollout.
-  --baseline <path>  Baseline for compare, compatibility or impact (root-relative).
+  --baseline <path>  Baseline for compare, compatibility, rollout or impact (root-relative).
   --current <path>   Current artifact (root-relative).
   --renames <path>   Reviewed one-to-one action moves for compare.
   --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
@@ -98,8 +99,8 @@ Options:
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
   --feature <id>     Compile selected features. Repeatable. --out must name a new directory.
   --out <path>       Root-relative output path.
-  --source <path>    Hono source path; repeat for multiple files.
-  --receiver <name>  Hono receiver identifier; repeat for multiple receivers.
+  --source <path>    Route or form source path; repeat for multiple files.
+  --receiver <name>  Router receiver identifier; repeat for multiple receivers.
   --tag <name>       Tagged-template identifier; repeat for multiple tags.
   --jsx-config <path> Standalone Hono JSX TypeScript configuration.
   --build-config <path> Explicit static HonoX Vite configuration.
@@ -331,7 +332,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   if (command !== "index-hono-routes" && command !== "index-node-routes" && parsed.values["receiver"] !== undefined) {
     return writeUsageFailure(
       options,
-      "--receiver is available only for index-hono-routes.",
+      "--receiver is available only for index-hono-routes and index-node-routes.",
       json,
       reportVersion,
     );
@@ -473,17 +474,18 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         producerVersion: cliVersion,
       });
       if (await outputOverlapsInputs(root, output, sources)) {
-        return writeUsageFailure(options, "--out must not replace an indexing input. Choose a separate artifact path.", json, reportVersion);
+        return writeUsageFailure(options, "--out must not replace an indexing input or project contract. Choose a separate artifact path.", json, reportVersion);
       }
       await writeCanonicalArtifactAtomic(root, output, produced.text);
       options.stdout(json ? produced.text : `Wrote ${command === "index-node-routes" ? "Node" : "Hono"} RouteIndex to ${output}.\n`);
       return 0;
     } catch (error) {
       if (error instanceof HonoRouteIndexError) {
+        const io = ["route_indexer.root_invalid", "route_indexer.source_read_failed", "route_indexer.source_changed"].includes(error.code);
         writeFailure(
           options,
           {
-            kind: "configuration",
+            kind: io ? "filesystem" : "configuration",
             code: error.code,
             message: error.message,
             ...(error.file === undefined ? {} : { file: error.file }),
@@ -491,14 +493,14 @@ export async function runCli(options: RunCliOptions): Promise<number> {
           json,
           reportVersion,
         );
-        return 2;
+        return io ? 3 : 2;
       }
       writeFailure(
         options,
         {
           kind: "filesystem",
           code: "route_indexer.output_write_failed",
-          message: "The Hono RouteIndex could not be written atomically.",
+          message: "The RouteIndex could not be written atomically.",
           file: output,
         },
         json,
@@ -550,17 +552,18 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         ? produced.value.documents.map((document) => document.path)
         : sources;
       if (await outputOverlapsInputs(root, output, inputFiles)) {
-        return writeUsageFailure(options, "--out must not replace an indexing input. Choose a separate artifact path.", json, reportVersion);
+        return writeUsageFailure(options, "--out must not replace an indexing input or project contract. Choose a separate artifact path.", json, reportVersion);
       }
       await writeCanonicalArtifactAtomic(root, output, produced.text);
       options.stdout(json ? produced.text : `Wrote ${command === "index-hono-jsx-forms" ? "Hono JSX" : "TypeScript"} FormIndex to ${output}.\n`);
       return 0;
     } catch (error) {
       if (error instanceof TypeScriptTemplateFormIndexError) {
+        const io = ["form_indexer.root_invalid", "form_indexer.source_read_failed", "form_indexer.source_changed"].includes(error.code);
         writeFailure(
           options,
           {
-            kind: "configuration",
+            kind: io ? "filesystem" : "configuration",
             code: error.code,
             message: error.message,
             ...(error.file === undefined ? {} : { file: error.file }),
@@ -568,7 +571,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
           json,
           reportVersion,
         );
-        return 2;
+        return io ? 3 : 2;
       }
       writeFailure(
         options,
@@ -644,7 +647,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         {
           kind: "filesystem",
           code: "cli.manifest_write_failed",
-          message: "The runtime manifest could not be written atomically.",
+          message: features.length ? "Partial output needs a new, unused directory under the project root. Check --out and write permissions."
+            : "The runtime manifest could not be written atomically.",
           file: output,
         },
         json,
@@ -726,6 +730,15 @@ async function outputOverlapsInputs(root: string, output: string, inputs: readon
     throw error;
   });
   if (resolvedDestination === undefined) return false;
+  const relative = path.relative(await realpath(root), resolvedDestination);
+  if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)) {
+    if (/^(?:mensor\.project|feature\.mensor)\.jsonc?$/iu.test(path.basename(relative))) return true;
+    const info = await stat(resolvedDestination);
+    if (info.isFile() && info.size <= 1_048_576) {
+      const prior = await readFile(resolvedDestination, "utf8");
+      if (parseProjectContractV2(prior).ok || parseProjectContract(prior).ok || parseFeatureContract(prior).ok) return true;
+    }
+  }
   for (const input of inputPaths) {
     if (path.relative(await realpath(input), resolvedDestination) === "") return true;
   }
@@ -734,7 +747,7 @@ async function outputOverlapsInputs(root: string, output: string, inputs: readon
 
 function normalizeRelativeOutput(value: string): string | undefined {
   if (
-    value.length === 0 ||
+    value.length === 0 || value.includes(":") || value.includes("\0") ||
     path.isAbsolute(value) ||
     path.win32.isAbsolute(value)
   ) {

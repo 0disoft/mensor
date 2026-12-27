@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cp, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
@@ -157,6 +158,14 @@ test("private disk cache is optional, read across sessions, and repaired after c
   data.data.actions[0].path = "/incorrect";
   await writeFile(file,JSON.stringify(data));
   assert.equal((await run()).stats.mode,"fallback");
+  // Simulate a producer bug that wrote an internally consistent but wrong verdict.
+  const divergent = JSON.parse(await readFile(file,"utf8"));
+  divergent.data.actions[0].path = "/incorrect";
+  divergent.digest = "sha256:" + createHash("sha256").update(JSON.stringify(divergent.data)).digest("hex");
+  await writeFile(file,JSON.stringify(divergent));
+  assert.equal((await run()).stats.mode,"fallback");
+  assert.deepEqual(await readdir(cacheDirectory),[]);
+  assert.equal((await run()).stats.mode,"cold");
   const forbidden = path.join(root,"no-cache");
   const unsafe = await check({},createIncrementalChecker({cacheDirectory:forbidden}));
   assert.equal(unsafe.stats.storage,"unavailable");

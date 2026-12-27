@@ -56,8 +56,8 @@ feature slots.
 ### `@0disoft/mensor-cli`
 
 Owns argument parsing, config selection, stdout and stderr behavior, exit
-status, atomic artifact writes, and the explicitly invoked Hono RouteIndex
-and TypeScript tagged-template FormIndex producers. It delegates all checking
+status, atomic artifact writes, and the explicitly invoked Hono and Node RouteIndex
+and TypeScript and Hono JSX FormIndex producers. It delegates all checking
 behavior to the compiler. Only the explicit producers parse caller-selected
 source; `check` and `compile` do not launch them.
 
@@ -65,17 +65,14 @@ The CLI package also owns the pure SARIF projection and `check --sarif`
 selection. SARIF formatting consumes completed diagnostics and must not add
 compiler analysis, source reads, host metadata, or environment-dependent data.
 
-The current executable exposes `mensor check [root] [--config <path>] [--json]
-[--report-version <1|2>]`, `mensor compile [root] [--config <path>] [--out
-<path>] [--json]`, plus the narrow `mensor index-hono-routes` and
-`mensor index-ts-forms` and `mensor index-hono-jsx-forms` producers. It maps
-results to the documented `0/1/2/3` exit statuses. Report revision selection
-stays in the CLI shell; inspection and manifest derivation remain
-compiler-owned.
+The [command contract](../cli/command-contract.md) defines check output v3,
+compile, migration, the four explicit index commands, evidence and impact
+review, compatibility and rollout. The CLI owns exit codes and file writes.
+The compiler owns all analysis and derives the deployment manifest.
 
 ### `@0disoft/mensor-reference-runtime`
 
-Owns bounded RuntimeManifest v1 consumption through Web `Request` and
+Owns bounded RuntimeManifest v2 consumption through Web `Request` and
 `Response`. It serves embedded static GET pages and dispatches URL-encoded POST
 actions only after an injected action guard succeeds and input decodes and
 validates. It depends on the contract package, never the compiler, and does not

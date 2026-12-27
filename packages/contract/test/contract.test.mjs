@@ -57,7 +57,11 @@ test("parses the valid project, feature, and report fixtures", async () => {
 });
 
 test("parses the maintained canonical RSVP authoring contracts", async () => {
-  const project = parseProjectContract(
+  const archived = parseProjectContract(
+    await readFile(new URL("mensor.project-v1.jsonc", authoringRoot), "utf8"),
+  );
+  assert.equal(archived.ok, true);
+  const project = parseProjectContractV2(
     await readFile(new URL("mensor.project.jsonc", authoringRoot), "utf8"),
   );
   const feature = parseFeatureContract(
@@ -65,6 +69,7 @@ test("parses the maintained canonical RSVP authoring contracts", async () => {
   );
 
   assert.equal(project.ok, true);
+  assert.equal(project.value.deployment, "manifest");
   assert.equal(feature.ok, true);
 });
 

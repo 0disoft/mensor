@@ -30,13 +30,13 @@ export async function produceHonoRouteIndex(
   if (options.sources.length === 0) {
     throw new HonoRouteIndexError(
       "route_indexer.source_required",
-      "At least one root-relative Hono source file is required.",
+      "At least one root-relative route source file is required.",
     );
   }
   if (options.receivers.length === 0) {
     throw new HonoRouteIndexError(
       "route_indexer.receiver_required",
-      "At least one Hono receiver identifier is required.",
+      "At least one router receiver identifier is required.",
     );
   }
   const receivers = new Set<string>();
@@ -44,7 +44,7 @@ export async function produceHonoRouteIndex(
     if (!identifierPattern.test(receiver)) {
       throw new HonoRouteIndexError(
         "route_indexer.receiver_invalid",
-        `Hono receiver ${JSON.stringify(receiver)} must be a JavaScript identifier.`,
+        `Router receiver ${JSON.stringify(receiver)} must be a JavaScript identifier.`,
       );
     }
     receivers.add(receiver);
@@ -96,7 +96,7 @@ async function readSource(
   if (!isWithin(root, absolutePath)) {
     throw new HonoRouteIndexError(
       "route_indexer.source_outside_root",
-      "Hono source must stay inside the selected project root.",
+      "Route source must stay inside the selected project root.",
       relativePath,
     );
   }
@@ -108,7 +108,7 @@ async function readSource(
     if (!before.isFile() || before.size > maxSourceBytes) {
       throw new HonoRouteIndexError(
         "route_indexer.source_size_invalid",
-        `Hono source must be a regular file no larger than ${maxSourceBytes} bytes.`,
+        `Route source must be a regular file no larger than ${maxSourceBytes} bytes.`,
         relativePath,
       );
     }
@@ -117,7 +117,7 @@ async function readSource(
     if (bytes.length > maxSourceBytes || !sameIdentity(before, after)) {
       throw new HonoRouteIndexError(
         "route_indexer.source_changed",
-        "Hono source changed while it was being indexed.",
+        "Route source changed while it was being indexed.",
         relativePath,
       );
     }
@@ -127,7 +127,7 @@ async function readSource(
     } catch {
       throw new HonoRouteIndexError(
         "route_indexer.source_encoding_invalid",
-        "Hono source must contain valid UTF-8.",
+        "Route source must contain valid UTF-8.",
         relativePath,
       );
     }
@@ -141,7 +141,7 @@ async function readSource(
     }
     throw new HonoRouteIndexError(
       "route_indexer.source_read_failed",
-      "Hono source could not be read safely.",
+      "Route source could not be read safely.",
       relativePath,
     );
   } finally {
@@ -169,14 +169,14 @@ async function assertSafeSourcePath(
     } catch {
       throw new HonoRouteIndexError(
         "route_indexer.source_read_failed",
-        "Hono source path could not be inspected.",
+        "Route source path could not be inspected.",
         relativePath,
       );
     }
     if (entry.isSymbolicLink()) {
       throw new HonoRouteIndexError(
         "route_indexer.source_symlink_unsupported",
-        "Hono source paths must not contain symbolic links.",
+        "Route source paths must not contain symbolic links.",
         relativePath,
       );
     }
@@ -184,7 +184,7 @@ async function assertSafeSourcePath(
     if ((final && !entry.isFile()) || (!final && !entry.isDirectory())) {
       throw new HonoRouteIndexError(
         "route_indexer.source_type_invalid",
-        "Hono source path must contain directories followed by one regular file.",
+        "Route source path must contain directories followed by one regular file.",
         relativePath,
       );
     }
@@ -199,7 +199,7 @@ function normalizeSourcePath(value: string): string {
   ) {
     throw new HonoRouteIndexError(
       "route_indexer.source_not_relative",
-      "Hono source paths must be relative to the selected project root.",
+      "Route source paths must be relative to the selected project root.",
       value,
     );
   }
@@ -211,7 +211,7 @@ function normalizeSourcePath(value: string): string {
   ) {
     throw new HonoRouteIndexError(
       "route_indexer.source_not_canonical",
-      "Hono source must be one canonical root-relative JavaScript or TypeScript path.",
+      "Route source must be one canonical root-relative JavaScript or TypeScript path.",
       value,
     );
   }

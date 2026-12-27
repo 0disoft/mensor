@@ -4,11 +4,14 @@
 
 ## Sources of Truth
 
+See the [1.8 release review](releasing/1.8.0-review.md) for current acceptance evidence and outstanding gates.
+
 - Product identity and outcomes: `docs/product/00-product-brief.md`
 - MVP requirements and acceptance criteria: `docs/product/02-spec.md`
 - Component and trust boundaries: `docs/architecture/00-system-boundary.md`
-- Runtime manifest artifact: `docs/architecture/runtime-manifest-v1.md`
-- Reference runtime consumer: `docs/architecture/reference-runtime-v1.md`
+- Current runtime and dispatch: [1.x contract guide](releasing/1.0.0.md)
+- Archived runtime manifest artifact: `docs/architecture/runtime-manifest-v1.md`
+- Archived reference runtime consumer: `docs/architecture/reference-runtime-v1.md`
 - Non-negotiable engineering rules: `docs/engineering/00-project-invariants.md`
 - Operational and release expectations: `docs/ops/00-operational-contract.md`
 - Package ownership and dependency direction: `docs/monorepo/workspace-boundaries.md`
@@ -30,7 +33,7 @@
 - Form codec expansion migration note: `releasing/0.3.0.md`
 - Reference runtime migration note: `releasing/0.4.0.md`
 - Compile command migration note: `releasing/0.5.0.md`
-- Hono RouteIndex producer: `architecture/hono-route-index-producer-v1.md`
+- Archived Hono RouteIndex producer: `architecture/hono-route-index-producer-v1.md`
 - Hono producer migration note: `releasing/0.6.0.md`
 - FormIndex v1 migration note: `releasing/0.7.0.md`
 - TypeScript tagged-template producer: `architecture/typescript-template-form-index-producer-v1.md`
@@ -87,8 +90,9 @@
 - Response-artifact observations: `../internal/agent-runner/observations/codex-subagents-response-v1-oracle-v3-replay/`
 - FormIndex v0 design: `docs/architecture/form-index-v0.md`
 - FormIndex v1 public contract: `docs/architecture/form-index-v1.md`
-- RouteIndex v1 contract: `docs/architecture/route-index-v1.md`
-- Accepted Check Output v2 inspection design:
+- Current application and runtime contracts: `docs/releasing/1.0.0.md`
+- Archived RouteIndex v1 contract: `docs/architecture/route-index-v1.md`
+- Historical Check Output v2 inspection design:
   `docs/architecture/check-output-v2.md`
 - FormIndex boundary decision: `docs/adr/0030-form-index-is-the-template-fact-boundary.md`
 - Public FormIndex input decision: `docs/adr/0039-form-index-v1-is-a-public-source-bound-input.md`

@@ -48,7 +48,7 @@ See [impact acceptance](docs/releasing/1.2.0.md).
 
 The test suite covers evidence comparison, rename approval and unchanged check output. Package smoke invokes snapshot and compare from a local installation. The separate pull-request workflow job compares three maintained deployments with versioned baselines. See [comparison acceptance](docs/releasing/1.1.0.md).
 
-## 1.0 release candidate
+## 1.x contract baseline
 
 [The 1.0 contract and migration guide](docs/releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
 

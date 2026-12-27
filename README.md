@@ -50,8 +50,9 @@ pnpm exec mensor check . --json --report-version 3
 
 Exit `0` means the configured checks passed; revision 3 also reports which
 checks ran in `inspection`. Exit `1` reports source/contract mismatches in
-`diagnostics`. Exit `2` reports configuration problems in `failure`; correct
-those before interpreting a check as a pass. For a concrete correction, see
+`diagnostics`. Exit `2` can mean a configuration failure or a completed `unverified` report.
+Inspect `status` before reading `failure` or `diagnostics`. Exit `3` indicates
+a filesystem or internal failure. For a concrete correction, see
 [check, correct, and recheck](packages/contract/spec/README.md#check-correct-and-recheck).
 Application runtime tests remain separate.
 

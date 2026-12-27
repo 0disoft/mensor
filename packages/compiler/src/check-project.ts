@@ -358,6 +358,18 @@ async function checkProjectInternal(
       });
     }
     validateProjectFeatures(parsedFeatures);
+    if (project.deployment === "external") {
+      const claims = new Map<string, string>();
+      for (const { feature, path } of parsedFeatures) {
+        for (const action of feature.actions) {
+          const key = actionRegistryKey([feature.feature.id, action.id]);
+          const prior = claims.get(action.route.path);
+          if (prior) throw new InputFailure("configuration", "route.duplicate_action_route",
+            "POST " + action.route.path + " is claimed by both " + prior + " and " + key + ".", path);
+          claims.set(action.route.path, key);
+        }
+      }
+    }
     const jobs = split && planFeatures(parsedFeatures.map(item => item.feature), split.count);
     featureOwners.push(...parsedFeatures.map((parsedFeature) => ({
       id: parsedFeature.feature.feature.id,
@@ -398,6 +410,20 @@ async function checkProjectInternal(
         discovered: new Set([...discovered, ...snapshot.evidenceFiles]),
         readSource,
       });
+      // Digest and range checks alone cannot prove that supplied HTML
+      // facts describe the bytes we are about to publish.
+      const claimed = formIndex.documents.filter(d =>
+        d.sourceKind === "mensor/static-html" && d.inspection.state === "complete");
+      if (claimed.length) {
+        const actual = await formIndexProvider.getIndex(claimed.map(d => d.path));
+        const byPath = new Map(actual.documents.map(d => [d.path, d]));
+        for (const document of claimed) {
+          if (JSON.stringify(byPath.get(document.path)) !== JSON.stringify(document)) {
+            throw new InputFailure("configuration", "form_index.static_mismatch",
+              "Static HTML facts differ from the source. Regenerate the FormIndex.", document.path);
+          }
+        }
+      }
       const indexedPaths = new Set(formIndex.documents.map((document) => document.path));
       const missingTemplate = projectTemplatePaths.find((template) =>
         !indexedPaths.has(template)

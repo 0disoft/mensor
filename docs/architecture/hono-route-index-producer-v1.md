@@ -1,6 +1,10 @@
 # Hono RouteIndex Producer v1
 
-- Status: Implemented explicit producer
+- Status: Historical 0.x behavior
+
+For the Hono and Node RouteIndex v2 producers, see the [1.x contract guide](../releasing/1.0.0.md)
+and [current API](../library/public-api.md).
+
 - Authority: ADR-0038
 - Output: RouteIndex v1
 

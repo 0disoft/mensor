@@ -1,5 +1,5 @@
 import {
-  actionRegistryKey, parseFeatureContract, parseProjectContract, parseRouteIndex,
+  actionRegistryKey, parseFeatureContract, parseFormIndex, parseProjectContract, parseRouteIndex,
 } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
 import { compareText, InputFailure } from "./paths.js";
@@ -41,6 +41,12 @@ export async function planMigration(root: string, configFile = "mensor.project.j
           decisions.push("Review dynamic page for " + to + " before selecting a deployment.");
         }
       }
+    }
+    if (project.formIndex) {
+      const old = parseFormIndex(await read(project.formIndex));
+      if (!old.ok) throw new InputFailure("configuration", "migration.form_index", "Expected canonical v1 FormIndex.", project.formIndex);
+      for (const document of old.value.documents) await read(document.path);
+      decisions.push("Regenerate the FormIndex from the original templates and verify all evidence paths.");
     }
     const routeFiles: string[] = [];
     if (project.routeIndex) {

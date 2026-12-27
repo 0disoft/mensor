@@ -107,7 +107,7 @@ export function routeIndexSemanticIssues(value: RouteIndex): readonly ContractIs
   return issues;
 }
 
-function portableSourcePath(value: string): boolean {
+export function portableSourcePath(value: string): boolean {
   return value.split("/").every((segment) =>
     segment.length > 0
     && segment !== "."
@@ -135,7 +135,7 @@ function comparePositions(left: SourcePosition, right: SourcePosition): number {
   return left.line - right.line || left.character - right.character;
 }
 
-function rangeIsOrdered(range: SourceRange): boolean {
+export function rangeIsOrdered(range: SourceRange): boolean {
   return comparePositions(range.start, range.end) <= 0;
 }
 

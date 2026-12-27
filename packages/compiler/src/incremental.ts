@@ -61,14 +61,14 @@ async function load(store: Location): Promise<StoredEvidence | undefined> {
   }
   const text = await readProjectFile(store.directory, store.file, maxBytes);
   const record = JSON.parse(text);
-  if (record.version !== 1 || record.digest !== createContentDigest(JSON.stringify(record.data))) {
+  if (record.version !== 2 || record.digest !== createContentDigest(JSON.stringify(record.data))) {
     throw new Error("Damaged incremental cache.");
   }
   return record.data as StoredEvidence;
 }
 
 async function save(store: Location, data: StoredEvidence): Promise<void> {
-  const text = JSON.stringify({ version: 1, digest: createContentDigest(JSON.stringify(data)), data });
+  const text = JSON.stringify({ version: 2, digest: createContentDigest(JSON.stringify(data)), data });
   if (Buffer.byteLength(text) > maxBytes) throw new Error("Incremental cache too large.");
   const temporary = path.join(store.directory, randomUUID() + ".tmp");
   try {
@@ -113,6 +113,8 @@ export function createIncrementalChecker(settings: IncrementalOptions = {}): Inc
         const reference = await checkProject(options);
         if (JSON.stringify(result) !== JSON.stringify(reference)) {
           previous = undefined;
+          // Do not let a later unverified run reuse a known divergent record.
+          if (store) await unlink(path.join(store.directory, store.file)).catch(() => { pass.stats.storage = "unavailable"; });
           return { result: reference, stats: { ...pass.stats, mode: "fallback" } };
         }
         pass.stats.verified = true;

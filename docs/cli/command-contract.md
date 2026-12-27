@@ -54,15 +54,16 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
   `--json`. The default is revision `3`. It is valid only for `check`.
 - `--out` selects the artifact path relative to `root` and defaults to
   `.mensor/manifest.json` for `compile`, `mensor.route-index.json` for
-  `index-hono-routes`, and `mensor.form-index.json` for both form index commands.
+  `index-hono-routes` and `index-node-routes`, and `mensor.form-index.json` for both form index commands.
 - `--source` is repeatable for index commands. `--receiver` is
   repeatable for both route commands; `--tag` is repeatable only for
   `index-ts-forms`. Each command requires all of its named inputs.
 - `--jsx-config`, `--build-config` and `--renderer` are required only for
   `index-hono-jsx-forms` and rejected by other commands.
-- Paths supplied through flags must resolve inside `root`.
+- Artifact and configuration paths must resolve inside `root`. The optional
+  private cache directory must be absolute and outside the project.
 - Index output paths must be distinct from every selected source and activation
-  input. Selecting an input as `--out` is a usage failure (exit 2) before any
+  input. Existing project and feature contracts are protected too. Selecting an input as `--out` is a usage failure (exit 2) before any
   artifact write; the input bytes are preserved. Path equality follows the host
   filesystem path rules, including case-insensitive Windows paths.
 - Environment variables do not alter contract or rule behavior in the MVP.
@@ -124,7 +125,12 @@ targets are rejected.
 The output must not replace a project/feature contract, configured index, or
 source file consumed by compilation. Such a collision is a usage failure
 (exit 2) and leaves the input untouched. The compiler supplies this input list;
-the CLI does not rescan the project or reparse contracts to check it.
+the CLI also checks an existing destination for project or feature contract
+content within the default input size limit. It does not rescan the tree.
+
+For `index-node-routes`, select a returned request function with explicit
+pathname rejection, GET return and POST rejection guards. Use its request
+parameter name as the receiver. See the [bounded profiles](../releasing/1.0.0.md).
 
 On a clean `index-hono-routes`, human mode names the root-relative RouteIndex
 path and JSON mode writes the canonical RouteIndex v2 bytes after the same
@@ -156,7 +162,8 @@ activation evidence fails consumer freshness checks. Unsupported form syntax
 produces incomplete evidence, not a guessed complete form. Inputs are never
 executed; successful indexing is not a runtime-behavior attestation.
 
-JSX activation/input failures use status `2`; atomic output failures use `3`.
+Invalid JSX activation or source syntax exits 2. All indexers exit 3 for
+missing or unreadable sources, changes during reads or failed output writes.
 Its output must be a portable relative `.json` path distinct from every input.
 
 - `0`: checking or compilation completed with no error diagnostics

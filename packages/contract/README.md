@@ -33,21 +33,22 @@ const projectSchema = import.meta.resolve(
   "@0disoft/mensor-contract/schemas/project-contract-v2.schema.json",
 );
 const checkOutputSchema = import.meta.resolve(
-  "@0disoft/mensor-contract/schemas/check-output-v2.schema.json",
+  "@0disoft/mensor-contract/schemas/check-output-v3.schema.json",
 );
 const runtimeManifestSchema = import.meta.resolve(
   "@0disoft/mensor-contract/schemas/runtime-manifest-v2.schema.json",
 );
 ```
 
-Use schemas/check-output-v3.schema.json for current checks. The v2 reader is retained for archived checks.
+Use the v3 schema for current checks. The v2 reader and `schemas/check-output-v2.schema.json` remain available for archived checks.
 
 ## Documentation
 
 - [Contract authoring](https://github.com/0disoft/mensor/blob/main/packages/contract/spec/README.md)
 - [Public API and compatibility](https://github.com/0disoft/mensor/blob/main/docs/library/public-api.md)
-- [RouteIndex v1](https://github.com/0disoft/mensor/blob/main/docs/architecture/route-index-v1.md)
-- [RuntimeManifest v1](https://github.com/0disoft/mensor/blob/main/docs/architecture/runtime-manifest-v1.md)
+- [Current contracts and migration](https://github.com/0disoft/mensor/blob/main/docs/releasing/1.0.0.md)
+- [Archived RouteIndex v1](https://github.com/0disoft/mensor/blob/main/docs/architecture/route-index-v1.md)
+- [Archived RuntimeManifest v1](https://github.com/0disoft/mensor/blob/main/docs/architecture/runtime-manifest-v1.md)
 
 Mensor is licensed under Apache-2.0.
 

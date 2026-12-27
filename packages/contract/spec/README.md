@@ -1,6 +1,6 @@
 # Contract Specifications
 
-## 1.0 release candidate
+## 1.x contract baseline
 
 [The 1.0 contract and migration guide](../../../docs/releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
 
@@ -46,6 +46,9 @@ value is explicit in the authoring contract.
 - `runtime-manifest-v2.schema.json`: source-free GET page and POST action runtime artifact
 - `check-output-v3.schema.json`: reports and pre-report error envelopes
   with compiler-derived inspection states
+- `evidence-snapshot-v1.schema.json`, `action-renames-v1.schema.json` and
+  `evidence-comparison-v1.schema.json` for reviewed comparisons
+- `impact-index-v1.schema.json` and `impact-report-v1.schema.json` for reverse dependency analysis
 
 ## Complete Authoring Example
 
@@ -361,9 +364,9 @@ failure. A fresh index that lacks an action's exact `POST` route emits
 `route.missing`. Extra routes are allowed. The compiler never executes or
 loads an index producer, and producer identity is not a trust grant.
 
-When `routeIndex` is omitted, route facts are unavailable and Mensor does not
-run `route.missing`. A zero-diagnostic report must not be interpreted as route
-coverage in that configuration.
+Manifest deployments omit `routeIndex` and validate generated dispatch. External
+deployments require it. Each file and receiver pair has one router profile,
+including sources with no registrations. Source and target ranges must be ordered.
 
 HTML parser nodes are not contract values. Source ranges, field names, method,
 and action are normalized compiler facts before any rule runs.

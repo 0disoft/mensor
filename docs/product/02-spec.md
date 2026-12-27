@@ -47,7 +47,13 @@ separate traversal. Uncertain results cannot authorize skipping inspection.
 
 The optional [comparison step](../releasing/1.1.0.md) uses snapshotProject to capture the same parsed inputs as check. The compiler exposes compareEvidenceFiles for bounded file access. The contract package exposes compareEvidence, parseEvidenceSnapshot and parseActionRenames for in-memory consumers. Baselines and mappings are reviewed inputs. Existing check verdicts are independent of this step.
 
-## 1.0 release candidate
+## 1.x contract baseline
+
+One POST path can belong to only one action in either deployment. The
+external router profile requires one direct named import call on the POST
+path. A competing import or a call after an unconditional return or throw
+cannot verify a target. Static HTML evidence from an index must match facts
+extracted from the source.
 
 [The 1.0 contract and migration guide](../releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
 
@@ -90,9 +96,9 @@ that source alone cannot prove, including feature identity, architectural role,
 form-to-action linkage, field decoding, and enforced boundaries.
 
 The current machine-readable contract is defined by
-`packages/contract/spec/project-contract-v1.schema.json`,
+`packages/contract/spec/project-contract-v2.schema.json`,
 `packages/contract/spec/feature-contract-v1.schema.json`, and
-`packages/contract/spec/diagnostic-report-v1.schema.json`. The valid and invalid reference inputs
+`packages/contract/spec/check-output-v3.schema.json`. The valid and invalid reference inputs
 live under `fixtures/`.
 
 ## First Vertical Slice
@@ -236,7 +242,7 @@ snippets. Debug information belongs on an explicitly non-canonical stderr path.
 13. `mensor check --json` writes one JSON document and one LF to stdout and
     maps clean, diagnostic, configuration, and internal outcomes to exit codes
     `0`, `1`, `2`, and `3` without stdout contamination.
-14. `mensor compile` emits RuntimeManifest v1 only after a clean check and
+14. `mensor compile` emits RuntimeManifest v2 only after a clean check and
     atomically replaces one root-relative output. Diagnostic, configuration,
     and filesystem failures preserve existing output.
 15. Named file inputs, named submitters, and submitter route overrides emit
@@ -380,19 +386,19 @@ snippets. Debug information belongs on an explicitly non-canonical stderr path.
     blind spot opened the design gate for a serialized `RouteIndex`; it did not
     authorize framework execution, a generic plugin API, or a framework-specific
     extractor.
-53. The optional project `routeIndex` selects a canonical RouteIndex v1 artifact
-    containing static GET/POST paths, source files, SHA-256 digests, and UTF-16
+53. External projects require `routeIndex` and `routeSources`. Their RouteIndex v2
+    contains static GET/POST paths, source files, SHA-256 digests, and UTF-16
     ranges. The compiler validates freshness before semantic rules. Stale input
     fails with a `route_index.*` configuration failure, while a fresh index
     missing an action's exact route emits `route.missing`. The compiler never
     executes or discovers an index producer.
-54. The explicit `mensor index-hono-routes` command may produce RouteIndex v1
+54. The explicit `mensor index-hono-routes` command produces RouteIndex v2
     from caller-selected source files and receiver identifiers without changing
     the compiler boundary. It accepts only direct or chained static Hono `get`
     and `post` calls. Dynamic paths, mounted/composed routers, `on`, `all`,
-    optional chains, invalid source, and empty extraction fail before atomic
-    output replacement. The command is never discovered or launched by
-    `check` or `compile`.
+    optional chains and invalid source fail before atomic replacement. Files
+    with no registrations still appear in the coverage list. Neither `check`
+    nor `compile` launches the producer.
 55. The explicit `mensor index-ts-forms` command may produce FormIndex v1 from
     caller-selected TypeScript or JavaScript files and identifier tags. It
     indexes no-substitution templates through the same pure HTML extractor as
@@ -425,7 +431,7 @@ required `inspection` object with closed `checked`, `not-configured`, and
 `out-of-scope` states. It distinguishes missing optional RouteIndex, boundary,
 and ownership evidence from runtime semantics that Mensor never executes.
 
-The 1.0 candidate requires Check Output v3. A passed check covers all declared
+The 1.x compiler requires Check Output v3. A passed check covers all declared
 actions in its deployment mode. External delivery requires explicit v2 route
 coverage and direct-target evidence. Manifest delivery checks generated
 dispatch and page conflicts before success. A missing target proof yields
@@ -433,7 +439,7 @@ unverified and exit 2. Keep runtime application tests independent.
 
 ## Next Product Validation Gate
 
-The current public preview is `0.10.2`, with four published packages: contract,
+The last documented preview was `0.10.2`. Its four published packages were contract,
 compiler, CLI, and reference runtime. Release closure, exact release commit,
 same-SHA hosted checks, and publication evidence are recorded in
 `docs/releasing/0.10.2.md`. The manually dispatched release workflow directly
@@ -548,7 +554,7 @@ and cannot stand in for throughput evidence.
   another attestation or eligibility layer before the first agent-authored
   build trial.
 
-- Reference runtime: RuntimeManifest v1 and its bounded Request/Response
+- Reference runtime: RuntimeManifest v2 and its bounded Request/Response
   consumer are implemented. Authentication, CSRF policy, sessions,
   persistence, and deployment remain host-owned.
 - Dynamic template adapters: the public FormIndex ingestion boundary is
