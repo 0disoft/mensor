@@ -23,6 +23,7 @@ export {
   expireThrough,
   pauseWrites,
   resumeWrites,
+  type HistorySegment,
   type AtomicStore,
   type RecordState,
   type Receipt,
@@ -34,4 +35,5 @@ export type { Address, Issue } from '../v2/address.ts';
 export { InMemoryIdempotencyStore } from '../form/idempotency-memory.ts';
 export type { Receipts, AsyncReceipts } from '../v2/receipt.ts';
 export * from './release.ts';
+export { restoreHistory, type HistoryPolicy } from './compaction.ts';
 export { createRuleCache, rowRule, type RuleCache, type RowCheck, type ValidationReuse } from './reuse.ts';

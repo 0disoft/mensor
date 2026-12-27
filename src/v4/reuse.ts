@@ -13,7 +13,7 @@ export type ValidationReuse<P> = {
   deterministic: Readonly<Record<string, Readonly<{ version: string; mode?: 'shadow' | 'reuse' }>>>;
   scope(ctx: EditAccess<P>): string | null;
 };
-type Stamp = { commit: number; verified: boolean };
+type Stamp = { commit: number; verified: boolean; document: string };
 class Ledger {
   readonly stamps = new Map<string, Stamp>();
   readonly ids = new WeakMap<object, number>();
@@ -59,6 +59,19 @@ export function createRuleCache(limit = 4096): RuleCache {
   });
   ledgers.set(handle, ledger);
   return handle;
+}
+
+function documentScope(ledger: Ledger, store: AtomicStore, s: RecordState['snapshot']) {
+  return JSON.stringify([ledger.id(store), s.contractDigest, s.documentScope, s.documentId, s.epoch]);
+}
+export function validationFloor(cache: RuleCache, store: AtomicStore, snapshot: RecordState['snapshot']) {
+  const ledger = ledgers.get(cache);
+  if (!ledger) throw new TypeError('expected a v4 server rule cache');
+  const document = documentScope(ledger, store, snapshot);
+  let floor = snapshot.commit;
+  for (const stamp of ledger.stamps.values())
+    if (stamp.document === document) floor = Math.min(floor, stamp.commit);
+  return floor;
 }
 
 // A watermark is advanced only after a successful store CAS. Intervening commits can
@@ -110,6 +123,7 @@ export function validationProof<P extends object>(
   if (ledger.disabled || plan.action.binding || plan.multipart || !plan.action.rules) return;
   const scope = policy.scope(ctx);
   if (typeof scope !== 'string' || !scope.trim()) return;
+  const document = documentScope(ledger, store, state.snapshot);
   const generation = ledger.epoch;
   const { signal } = request;
   const staged = new Map<string, Stamp>();
@@ -143,7 +157,7 @@ export function validationProof<P extends object>(
       ]);
       const prior = ledger.stamps.get(key);
       const full = () => {
-        staged.set(key, { commit: state.snapshot.commit + 1, verified: false });
+        staged.set(key, { document, commit: state.snapshot.commit + 1, verified: false });
         return rule(input, signal);
       };
       if (!prior) return full();
@@ -191,7 +205,7 @@ export function validationProof<P extends object>(
         : skip()
           ? []
           : await unchanged(() => rule(input, signal));
-      staged.set(key, { commit: state.snapshot.commit + 1, verified });
+      staged.set(key, { document, commit: state.snapshot.commit + 1, verified });
       return issues;
     };
   };

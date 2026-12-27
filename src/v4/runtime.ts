@@ -16,8 +16,9 @@ import { type Plan, type Graph, type Definition, type ActionInput, source } from
 import { applyChanges, applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
 import { captureInverses, compensation, type UndoReference } from './undo.ts';
 import { validationProof, type ValidationReuse } from './reuse.ts';
+import { boundary, checkPolicy, publishHistory, type HistoryPolicy } from './compaction.ts';
 import { decide } from './reapply.ts';
-import { assertStore, current, replace, retained, type AtomicStore, type Receipt } from './store.ts';
+import { assertStore, current, retained, type AtomicStore, type Receipt } from './store.ts';
 
 type Async<T> = T | Promise<T>;
 export type Context<P> = Omit<CoreContext<P>, 'plan'> & { readonly plan: Plan };
@@ -35,6 +36,7 @@ export type EditAccess<P> = Readonly<{
 export type EditHooks<P extends object> = Shared<P> & {
   store: AtomicStore;
   retention?: number;
+  compaction?: HistoryPolicy;
   validationReuse?: ValidationReuse<P>;
   reapply?: 'observe' | 'auto';
   undo?: {
@@ -81,6 +83,8 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
   const store = hooks.store;
   assertStore(store);
   const limit = hooks.retention ?? 256;
+  const policy = hooks.compaction;
+  if (policy) checkPolicy(store, policy);
   if (!Number.isSafeInteger(limit) || limit < 1) throw new TypeError('expected positive receipt retention');
   const routes = new Map<string, (request: Request) => Promise<Response>>();
   for (const plan of Object.values(graph.plans)) {
@@ -343,32 +347,33 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           if (preview && prior) return result('confirmed', prior.receipt, state.floor, undefined, patch);
           const inverses = hooks.undo && !ref ? captureInverses(plan, base, patch, hooks.undo.fields) : [];
           const receipt: Receipt = freeze({ format: 'typehtml-receipt/4', commit: next.commit, patch });
-          const floor = Math.max(state.floor, next.commit - limit);
+          const protection = policy && boundary(store, state, limit, policy, hooks.validationReuse?.cache);
+          const floor = protection?.floor ?? Math.max(state.floor, next.commit - limit);
           const response = result('confirmed', receipt, floor);
           try {
-            await replace(
-              store,
-              plan,
-              state,
-              retained(
-                {
-                  ...state,
-                  snapshot: next,
-                  history: [
-                    ...state.history,
-                    {
-                      owner,
-                      receipt,
-                      ...(original && { original }),
-                      ...(ref && { compensates: ref }),
-                      ...(inverses.length && { inverses }),
-                    },
-                  ],
-                  used: [...state.used, ...patch.changes.map((op) => op.opId)],
-                },
-                floor,
-              ),
+            const { segment, ...rest } = state;
+            const updated = retained(
+              {
+                ...rest,
+                ...(protection && {
+                  segment: { ...(segment ?? { base, prefix: [] }), migrating: protection.migrating },
+                }),
+                snapshot: next,
+                history: [
+                  ...state.history,
+                  {
+                    owner,
+                    receipt,
+                    ...(original && { original }),
+                    ...(ref && { compensates: ref }),
+                    ...(inverses.length && { inverses }),
+                  },
+                ],
+                used: [...state.used, ...patch.changes.map((op) => op.opId)],
+              },
+              floor,
             );
+            await publishHistory(store, plan, state, updated, policy?.every);
           } catch (error) {
             if (error instanceof FormHttpError && error.code === 'EDIT_CONFLICT') return result('conflict');
             throw error;

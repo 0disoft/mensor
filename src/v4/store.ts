@@ -5,7 +5,9 @@ import { copy, token, type Plan } from './graph.ts';
 import { checkSnapshot, type Snapshot, type Patch } from './edit.ts';
 
 export type Receipt = Readonly<{ format: 'typehtml-receipt/4'; patch: Patch; commit: number }>;
+export type HistorySegment = Readonly<{ base: Snapshot; prefix: readonly Receipt[] }>;
 export type RecordState = Readonly<{
+  segment?: HistorySegment & { previous?: string; migrating?: boolean };
   staged?: boolean;
   legacy?: import('../v3/protocol.ts').Snapshot;
   version: string;
@@ -26,6 +28,14 @@ type Awaitable<T> = T | Promise<T>;
 /** compareExchange must be linearizable and durable for durable hosts. Never retry a failed comparison. */
 export interface AtomicStore {
   readonly capability: 'typehtml-atomic/1';
+  // Optional: compare and switch the active record and its single isolated backup atomically.
+  archive?(key: string, version: string): Awaitable<HistorySegment | undefined>;
+  switchHistory?(
+    key: string,
+    version: string,
+    next: RecordState,
+    backup: HistorySegment | null,
+  ): Awaitable<boolean>;
   load(key: string): Awaitable<RecordState | undefined>;
   compareExchange(key: string, version: string | null, next: RecordState): Awaitable<boolean>;
 }
@@ -39,9 +49,21 @@ export function assertStore(store: AtomicStore) {
 }
 export function memoryStore(): AtomicStore {
   const states = new Map<string, RecordState>();
+  const backups = new Map<string, { version: string; segment: HistorySegment }>();
   return {
     capability: 'typehtml-atomic/1',
     load: (key) => states.get(key),
+    archive(key, version) {
+      const item = backups.get(key);
+      return item?.version === version ? item.segment : undefined;
+    },
+    switchHistory(key, version, next, backup) {
+      if (states.get(key)?.version !== version) return false;
+      if (backup) backups.set(key, { version, segment: backup });
+      else backups.delete(key);
+      states.set(key, next);
+      return true;
+    },
     compareExchange(key, version, next) {
       if ((states.get(key)?.version ?? null) !== version) return false;
       states.set(key, next);
@@ -61,6 +83,11 @@ export function sqliteStore(db: { prepare(sql: string): Statement; exec(sql: str
   db.exec(
     'CREATE TABLE IF NOT EXISTS typehtml_documents_v4 (id TEXT PRIMARY KEY, version TEXT NOT NULL, data TEXT NOT NULL)',
   );
+  function setupArchive() {
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS typehtml_history_v4 (id TEXT PRIMARY KEY, version TEXT NOT NULL, data TEXT NOT NULL)',
+    );
+  }
   function query<T>(sql: string, run: (stmt: Statement) => T) {
     const stmt = db.prepare(sql);
     try {
@@ -71,6 +98,43 @@ export function sqliteStore(db: { prepare(sql: string): Statement; exec(sql: str
   }
   return {
     capability: 'typehtml-atomic/1',
+    archive(key, version) {
+      setupArchive();
+      const row = query('SELECT data FROM typehtml_history_v4 WHERE id=? AND version=?', (s) =>
+        s.get(key, version),
+      );
+      if (row == null) return;
+      if (typeof row !== 'object' || !('data' in row) || typeof row.data !== 'string')
+        throw new TypeError('invalid history backup');
+      return freeze(JSON.parse(row.data) as HistorySegment);
+    },
+    switchHistory(key, version, next, backup) {
+      setupArchive();
+      const data = canonicalJson(next);
+      const old = backup && canonicalJson(backup);
+      db.exec('SAVEPOINT typehtml_history_switch');
+      try {
+        if (old !== null)
+          query('INSERT OR REPLACE INTO typehtml_history_v4(id,version,data) VALUES(?,?,?)', (s) =>
+            s.run(key, version, old),
+          );
+        else query('DELETE FROM typehtml_history_v4 WHERE id=?', (s) => s.run(key));
+        const changed = query('UPDATE typehtml_documents_v4 SET version=?,data=? WHERE id=? AND version=?', (s) =>
+          s.run(next.version, data, key, version),
+        );
+        if (Number(changed.changes) !== 1) {
+          db.exec('ROLLBACK TO typehtml_history_switch');
+          db.exec('RELEASE typehtml_history_switch');
+          return false;
+        }
+        db.exec('RELEASE typehtml_history_switch');
+        return true;
+      } catch (error) {
+        db.exec('ROLLBACK TO typehtml_history_switch');
+        db.exec('RELEASE typehtml_history_switch');
+        throw error;
+      }
+    },
     load(key) {
       const row = query('SELECT data FROM typehtml_documents_v4 WHERE id=?', (s) => s.get(key));
       if (row == null) return;
@@ -163,8 +227,18 @@ export async function resumeWrites(store: AtomicStore, plan: Plan, id: string) {
 }
 export function retained(state: RecordState, commit: number) {
   const removed = state.history.filter((h) => h.receipt.commit <= commit);
+  const segment = state.segment;
   return {
     ...state,
+    ...(segment && {
+      segment: {
+        ...segment,
+        prefix: [
+          ...segment.prefix,
+          ...removed.filter((h) => h.receipt.commit > segment.base.commit).map((h) => h.receipt),
+        ],
+      },
+    }),
     floor: commit,
     expired: [...state.expired, ...removed.map((h) => h.receipt.patch.batchId)],
     history: state.history.filter((h) => h.receipt.commit > commit),
@@ -174,6 +248,7 @@ export async function expireThrough(store: AtomicStore, plan: Plan, id: string, 
   const state = await current(store, plan, id);
   if (
     state.writer !== 'v4' ||
+    (state.segment && commit > state.floor) ||
     !Number.isSafeInteger(commit) ||
     commit < state.floor ||
     commit > state.snapshot.commit

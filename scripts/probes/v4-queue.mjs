@@ -47,6 +47,16 @@ const router = sdk.createEditRouter(graph, {
   location: () => '/saved',
   csrfToken: () => mode + '-token',
   reapply: 'auto',
+  retention: 1,
+  compaction: {
+    every: 2,
+    reconnect: 1,
+    undo: 0,
+    protect() {
+      const saved = JSON.parse(readFileSync(file, 'utf8'));
+      return { pending: saved ? [saved.extensions.queue.baseCommit] : [], migrating: false };
+    },
+  },
   validationReuse: {
     cache,
     deterministic: { check: { version: '1', mode: 'reuse' } },
@@ -107,6 +117,7 @@ assert.equal((await queue.sendNext('b', token, options)).status, 'confirmed');
 assert.equal(readFileSync(file, 'utf8'), 'null');
 const state = await sdk.current(store, plan, 'sheet');
 assert.equal(state.snapshot.commit, 2);
+assert.equal(state.floor, 0);
 assert.deepEqual(state.used, ['opa', 'opb']);
 assert.deepEqual(Object.fromEntries(state.snapshot.entries.map((e) => [e.key, e.value])), {
   hidden: 'private',
@@ -125,5 +136,21 @@ for (const batch of ['compare', 'reuse']) {
 }
 assert.equal(checks, 2);
 assert.deepEqual(cache.stats(), { size: 1, comparisons: 1, hits: 1, disabled: false });
+const compacted = await sdk.current(store, plan, 'sheet');
+assert.equal(compacted.segment.base.commit, 2);
+assert.equal(compacted.floor, 3);
+const late = state.history[0].receipt.patch;
+assert.equal((await browser.submitEdit(plan, late, token, 'commit', options)).status, 'expired');
 db.close();
+const reopened =
+  runtime === 'bun'
+    ? new (await import('bun:sqlite')).Database('queue-bun.db')
+    : new (await import('node:sqlite')).DatabaseSync('queue-node.db');
+const restored = await sdk.restoreHistory(sdk.sqliteStore(reopened), plan, 'sheet', compacted.version);
+assert.deepEqual(restored.snapshot, compacted.snapshot);
+assert.deepEqual(restored.used, compacted.used);
+assert.equal(restored.floor, 3);
+assert.equal(restored.segment.base.commit, 0);
+reopened.close();
+console.log(runtime, 'SQLite checkpoint, delayed replay and history rollback passed');
 console.log(runtime, 'queue restart before dispatch, after commit and after acknowledgement passed');
