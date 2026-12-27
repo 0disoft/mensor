@@ -1,5 +1,6 @@
+import { hasHistoryRange, readHistoryPatch } from './history.ts';
 import { affected } from '../v2/dependencies.ts';
-import { applyPatch, checkPatch, type Patch } from './edit.ts';
+import { applyPatch, type Patch } from './edit.ts';
 import type { Plan } from './graph.ts';
 import type { RecordState } from './store.ts';
 
@@ -40,13 +41,7 @@ export function decide(plan: Plan, state: RecordState, patch: Patch): ReapplyDec
     head.commit >= Number.MAX_SAFE_INTEGER
   )
     return 'unavailable';
-  if (
-    !Number.isSafeInteger(floor) ||
-    floor < 0 ||
-    patch.baseCommit < floor ||
-    history.length !== head.commit - floor
-  )
-    return 'history-gap';
+  if (!hasHistoryRange(state, patch.baseCommit)) return 'history-gap';
   if (
     state.expired.includes(patch.batchId) ||
     history.some((h) => h.receipt.patch.batchId === patch.batchId || h.original?.batchId === patch.batchId) ||
@@ -57,23 +52,8 @@ export function decide(plan: Plan, state: RecordState, patch: Patch): ReapplyDec
   const local = footprint(plan, patch);
   if (!local) return 'structure';
   for (let index = patch.baseCommit - floor; index < history.length; index++) {
-    const receipt = history[index]?.receipt;
-    const prior = receipt?.patch;
-    if (
-      !receipt ||
-      receipt.format !== 'typehtml-receipt/4' ||
-      receipt.commit !== floor + index + 1 ||
-      !prior ||
-      prior.baseCommit !== receipt.commit - 1 ||
-      prior.documentId !== head.documentId ||
-      prior.epoch !== head.epoch
-    )
-      return 'history-gap';
-    try {
-      checkPatch(plan, prior);
-    } catch {
-      return 'history-gap';
-    }
+    const prior = readHistoryPatch(plan, state, index);
+    if (!prior) return 'history-gap';
     const remote = footprint(plan, prior);
     if (!remote) return 'structure';
     if (intersects(local.fields, remote.fields) || intersects(local.rows, remote.rows)) return 'overlap';

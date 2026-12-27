@@ -1,8 +1,9 @@
+import { hasHistoryRange, readHistoryPatch } from './history.ts';
 import { affected } from '../v2/dependencies.ts';
 import type { Rule, RuleDispatch } from '../v2/rules.ts';
 import { rowSpec } from '../v3/reuse.ts';
 import { decodeRowKey } from '../form/row-address.ts';
-import { checkPatch, type Patch } from './edit.ts';
+import type { Patch } from './edit.ts';
 import type { Plan } from './graph.ts';
 import type { EditAccess } from './runtime.ts';
 import type { AtomicStore, RecordState } from './store.ts';
@@ -77,31 +78,12 @@ export function validationFloor(cache: RuleCache, store: AtomicStore, snapshot: 
 // A watermark is advanced only after a successful store CAS. Intervening commits can
 // belong to another principal, a different rule version or a router without reuse.
 function since(plan: Plan, state: RecordState, commit: number, pending: Patch) {
-  const { history, floor, snapshot } = state;
-  if (
-    !Number.isSafeInteger(floor) ||
-    floor < 0 ||
-    commit < floor ||
-    commit > snapshot.commit ||
-    history.length !== snapshot.commit - floor
-  )
-    return;
+  const { history, floor } = state;
+  if (!hasHistoryRange(state, commit)) return;
   const changes = [];
   for (let i = commit - floor; i < history.length; i++) {
-    const receipt = history[i]?.receipt;
-    if (!receipt || receipt.format !== 'typehtml-receipt/4' || receipt.commit !== floor + i + 1) return;
-    const patch = receipt.patch;
-    try {
-      checkPatch(plan, patch);
-    } catch {
-      return;
-    }
-    if (
-      patch.baseCommit !== floor + i ||
-      patch.documentId !== snapshot.documentId ||
-      patch.epoch !== snapshot.epoch
-    )
-      return;
+    const patch = readHistoryPatch(plan, state, i);
+    if (!patch) return;
     changes.push(...patch.changes);
   }
   changes.push(...pending.changes);
