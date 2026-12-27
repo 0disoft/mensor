@@ -4,6 +4,13 @@ import { associatedForm, attribute, collectElementIndex, controlInputType } from
 import { submissions } from "./partial-manifest.js";
 
 type Element = DefaultTreeAdapterTypes.Element;
+interface RadioGroup {
+  required: boolean;
+  validates: boolean;
+  checkedDisabled: boolean;
+  enabled: boolean;
+}
+
 interface Field {
   min: number;
   max: number;
@@ -53,7 +60,7 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
   if (!routes) return;
   const index = collectElementIndex(parse(page.html).childNodes);
   const forms = new Map<Element, Submission>();
-  const radio = new Map<Submission, Map<string, boolean>>();
+  const radio = new Map<Submission, Map<string, RadioGroup>>();
   for (const form of index.forms) {
     const formId = attribute(form, "id")!;
     const item: Submission = { page: page.path, formId, path: routes.get(formId)!,
@@ -64,9 +71,22 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
   for (const control of index.controls) {
     const owner = associatedForm(control, index);
     const item = owner && forms.get(owner);
-    if (!item || attribute(control, "disabled") !== null || index.disabledByAncestor.get(control)) continue;
+    if (!item) continue;
+    const disabled = attribute(control, "disabled") !== null || index.disabledByAncestor.get(control) === true;
     const name = attribute(control, "name");
     const type = controlInputType(control);
+    // Disabled radios participate in group validity but never supply a value.
+    if (type === "radio" && name) {
+      const groups = radio.get(item)!;
+      const group = groups.get(name) ?? {
+        required: false, validates: false, checkedDisabled: false, enabled: false,
+      };
+      groups.set(name, group);
+      group.required ||= attribute(control, "required") !== null && attribute(owner, "novalidate") === null;
+      group.validates ||= !disabled && attribute(control, "readonly") === null;
+      if (attribute(control, "checked") !== null) group.checkedDisabled = disabled;
+    }
+    if (disabled) continue;
     if (type === "reset" || type === "button") continue;
     if (type === "image" || attribute(control, "dirname") !== null ||
         attribute(control, "formnovalidate") !== null) item.uncertain = true;
@@ -76,15 +96,9 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
     const field = item.fields.get(name) ?? { min: 0, max: 0, values: [], open: false };
     item.fields.set(name, field);
     if (type === "radio") {
-      const seen = radio.get(item)!;
-      if (!seen.has(name)) {
-        field.max++;
-        seen.set(name, false);
-      }
-      if (required && !seen.get(name)) {
-        field.min++;
-        seen.set(name, true);
-      }
+      const group = radio.get(item)!.get(name)!;
+      if (!group.enabled) field.max++;
+      group.enabled = true;
       field.values.push(value ?? "on");
     } else if (type === "checkbox") {
       field.min += Number(required);
@@ -107,6 +121,11 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
       field.min++;
       field.max++;
       field.open = true;
+    }
+  }
+  for (const [item, groups] of radio) {
+    for (const [name, group] of groups) {
+      if (group.required && group.validates && !group.checkedDisabled) item.fields.get(name)!.min++;
     }
   }
   return [...forms.values()];

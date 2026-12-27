@@ -184,3 +184,25 @@ test("single-row selects supply a value even without the required attribute", as
     assert.equal(await submit(version, submits ? "choice=red" : ""), submits ? 200 : 400, attributes);
   }
 });
+
+test("radio group validity and submitted values account for disabled members separately", async () => {
+  const radio = attrs => '<input type="radio" name="choice" value="red" ' + attrs + '>';
+  for (const [controls, canOmit] of [
+    [radio("required") + radio("disabled checked"), true],
+    ["<fieldset disabled>" + radio("checked") + "</fieldset>" + radio("required"), true],
+    [radio("required readonly"), true],
+    [radio("disabled required") + radio(""), false],
+    [radio("required readonly") + radio(""), false],
+    [radio("disabled checked") + radio("required checked"), false],
+    [radio("required") + radio("disabled"), false],
+  ]) {
+    const html = '<form id="pick" method="post" action="/tasks">' + controls + '</form>';
+    const version = release({ choices: ["red"], html });
+    const report = compare(version, version);
+    assert.equal(report.status, canOmit ? "incompatible" : "compatible", controls);
+    assert.deepEqual(report.pairs[0].forms[0].issues,
+      canOmit ? [{ code: "required", field: "choice" }] : [], controls);
+    assert.equal(await submit(version, "choice=red"), 200);
+    if (canOmit) assert.equal(await submit(version, ""), 400);
+  }
+});
