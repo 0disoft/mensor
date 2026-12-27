@@ -64,6 +64,7 @@ export function renderStart(view: OrderPageView, csrfToken: string, beginPath: s
   return page(
     '주문 시작',
     `<h1>주문 시작</h1>
+<p class="guide">상품과 단가를 확인한 뒤 다음 화면에서 수량을 선택하세요.</p>
 ${productSummary(view)}
 <form id="begin-draft" method="post" action="${escapeHtml(beginPath)}" enctype="application/x-www-form-urlencoded" accept-charset="UTF-8">
 <input type="hidden" name="_bc_csrf" value="${escapeHtml(csrfToken)}">
@@ -89,8 +90,8 @@ export function renderForm(
   const hasErrors = quantityInvalid || productInvalid || state.formErrors.length > 0;
   return page(
     hasErrors ? '입력값을 확인해 주세요' : '주문서',
-    `<div class="checkout"><div><h1>주문서</h1>
-${productSummary(view)}</div><div>
+    `<div class="checkout"><h1>주문서</h1>
+${productSummary(view)}
 ${hasErrors ? `<section aria-labelledby="errors-title" role="alert"><h2 id="errors-title">수정할 항목</h2>
 ${quantityInvalid ? `<p><a href="#quantity">수량 입력란으로 이동</a></p>` : ''}
 ${productInvalid ? `<p>상품: ${(state.fieldErrors.productId ?? []).map(escapeHtml).join(', ')}</p>` : ''}
@@ -117,7 +118,7 @@ ${state.formErrors.map((error) => `<p>${escapeHtml(error)}</p>`).join('')}
 ${fieldErrors('quantity-error', state.fieldErrors.quantity)}
 ${productInvalid ? fieldErrors('productId-error', state.fieldErrors.productId) : ''}
 <button type="submit">주문 확정</button>
-</form></div></div>`,
+</form></div>`,
   );
 }
 
@@ -125,9 +126,9 @@ export function renderReceipt(receipt: PublicReceipt): string {
   return page(
     '주문 접수',
     `<h1>주문 접수</h1>
-<p class="receipt">주문 번호: <strong>${escapeHtml(receipt.orderId)}</strong></p>
 <p class="total">합계: ${money(receipt.totalMinor, receipt.currency)}</p>
-<p>상태: ${escapeHtml(receipt.state)}</p>`,
+<p class="receipt">주문 번호: <strong>${escapeHtml(receipt.orderId)}</strong></p>
+<p class="status">상태: ${escapeHtml(receipt.state)}</p>`,
   );
 }
 
@@ -145,7 +146,7 @@ export function renderErrorPage(
     '요청을 처리할 수 없습니다',
     `<h1>요청을 처리할 수 없습니다</h1>
 <p role="alert">${escapeHtml(message)}</p>
-${guidance === '' ? '' : `<p>${guidance}</p>`}
+${guidance === '' ? '' : `<p class="guide">${guidance}</p>`}
 <p class="status">상태: ${status}</p>
 ${link === undefined ? '' : `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>`}`,
   );
