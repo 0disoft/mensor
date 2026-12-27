@@ -138,6 +138,37 @@ A positive decision describes the lookup only. Check `result.outcome.status` for
 
 On transport loss, use `lookupEdit` with the prepared replacement if one exists. Preserve it until resolved. The sample variable is memory-only. After replacement confirmation reopen authorized current state, keeping later staged edits separate. Do not pass a replacement receipt to the original session's commit method. Disable the hook and return to manual review for rollback. Preserve the inspection header and form fields in any request adapter.
 
+## Restarting an edit queue (4.4)
+
+Opt in with `captureEditQueue`. Prepare ordered patches against **one original snapshot**. Keep dependent operations together in the same patch. Use a fresh operation ID and batch ID for each new edit and batch respectively. Only text set/unset operations are supported. The host supplies an opaque account and tenant scope and an allowlist of exact wire names, including reads and necessary row key fields. A projected base missing required fields is rejected. Never expand the allowlist just to satisfy validation.
+
+```ts
+import { captureEditQueue, openEditQueue, type QueueDraft } from '@0disoft/typehtml/v4/browser';
+
+const policy = { scope: authenticatedScope, fields: ['n'] };
+const initialQueue = captureEditQueue(plan, initial, [patch], policy);
+await persist(initialQueue); // Persist before the first dispatch.
+
+// On restart load only this user's record after authentication.
+const savedQueue: QueueDraft | null = await load();
+if (savedQueue) {
+  const queue = openEditQueue(plan, savedQueue, policy, persist);
+  const proposal = await queue.resume(freshCsrf);
+  if (proposal.status === 'ready' || proposal.status === 'reapply') {
+    // Use the exact batch ID after the user accepts this proposal.
+    const outcome = await queue.sendNext(proposal.batchId, freshCsrf);
+    if (outcome.status === 'confirmed') await queue.resume(freshCsrf);
+  }
+}
+```
+
+Provide one writer per storage key and an atomic `persist(draftOrNull)` callback. Resolve it after durable replacement or removal. The SDK does not choose storage. Persist only the returned queue draft, never a request, credentials, CSRF token, raw file or full controller. Use non-sensitive IDs. The v4 draft holds the projected base and first patch. `extensions.queue` holds the original commit, ordered tail, acknowledged count, last confirmed commit and any dispatched attempt. Up to 256 batches are allowed within JSON limits. Await `queue.append(patch)` to checkpoint later work, including while a request is in flight.
+
+- `resume` uses authenticated, read-only lookups. It checkpoints confirmed heads in order and returns one proposal. `ready` requires a current base and valid guards. `reapply` requires the 4.3 independence proof with server auto mode. Preserve the `TypeHTML-Queue: inspect` request and response headers. Earlier servers cannot offer a proposal.
+- `sendNext` rechecks the head, persists the exact outgoing batch before dispatch and runs the normal commit path. A replacement keeps the original operation IDs. After interruption, reopen the saved queue with a fresh token. A missing acknowledgement never triggers an automatic resend. `review` blocks the tail for manual reconciliation, including expiry, overlapping edits and uncertain attempts. Keep the queue until resolved.
+- `empty` means the persisted queue was cleared. A v4 draft without queue metadata returns `unsubmitted` and remains available as `queue.unsubmitted`. No past delivery is inferred. Earlier v3 drafts still require manual comparison.
+- Before disabling, call `queue.stop()`, await outstanding operations and keep unresolved records. Reopen for lookup and reconcile before returning to manual editing. Do not dispatch the outer draft separately. Browser storage deletion, cross-tab coordination and indefinite offline recovery are outside this contract.
+
 ## Wire and operations
 
 - Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.4.0
+
+- Added [restartable edit queues](docs/MIGRATING_V4.md#restarting-an-edit-queue-44) with host-controlled text persistence, ordered receipt lookup and explicit dispatch. Ordinary v4 drafts remain unsubmitted on open.
+
 ## 4.3.0
 
 - Added [opt-in reapplication](docs/MIGRATING_V4.md#reapplying-independent-edits-43) for stale, independent scalar edits. Inspect before enabling writes. Both the original operation IDs and a new batch reference are retained.

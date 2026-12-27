@@ -38,8 +38,13 @@ try {
   );
   run(0, 'node', 'example.js');
   await copyFile('scripts/probes/v4-commit.mjs', join(root, 'probe.mjs'));
+  await copyFile('scripts/probes/v4-queue.mjs', join(root, 'queue.mjs'));
   for (const runtime of ['node', 'bun']) {
     const cmd = (...args) => JSON.parse(run(0, runtime, cli, ...args));
+    run(70, runtime, 'queue.mjs', 'prepare', runtime);
+    run(71, runtime, 'queue.mjs', 'interrupt', runtime);
+    run(72, runtime, 'queue.mjs', 'recover', runtime);
+    console.log(run(0, runtime, 'queue.mjs', 'finish', runtime).trim());
     run(71, runtime, 'probe.mjs', 'interrupt', runtime);
     run(0, runtime, 'probe.mjs', 'recover', runtime);
     const migrated = cmd('migrate', 'v4', '--from', 'old.json', '--scopes', 'scopes.json');
