@@ -53,16 +53,25 @@ export function createBoundedChildSettlement(
         return;
       }
       terminationRequested = true;
-      (options.terminate ?? terminateProcessTree)(child);
-      graceTimer = setTimeout(() => {
+      const failed = (): void => {
         destroyProcessStreams(child);
         settle({ kind: "termination-failed" });
-      }, graceMs);
+      };
+      graceTimer = setTimeout(failed, graceMs);
+      try {
+        if (options.terminate) {
+          options.terminate(child);
+        } else {
+          terminateProcessTree(child, failed);
+        }
+      } catch {
+        failed();
+      }
     },
   };
 }
 
-function terminateProcessTree(child: ChildProcess): void {
+function terminateProcessTree(child: ChildProcess, failed: () => void): void {
   destroyProcessStreams(child);
   if (child.pid === undefined) {
     return;
@@ -80,6 +89,7 @@ function terminateProcessTree(child: ChildProcess): void {
         stdio: "ignore",
       },
     );
+    killer.once("error", failed);
     killer.unref();
     return;
   }

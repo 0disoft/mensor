@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { fileURLToPath } from "node:url";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 
@@ -44,3 +45,30 @@ function fakeChild() {
   child.stderr = new PassThrough();
   return child;
 }
+
+test("reports a missing Windows termination helper without crashing the runner", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const root = process.env.SystemRoot;
+  t.after(() => {
+    if (root === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = root;
+  });
+  process.env.SystemRoot = fileURLToPath(import.meta.url);
+  const child = fakeChild();
+  child.pid = 2147483647;
+  child.kill = () => true;
+  const settlement = createBoundedChildSettlement(child);
+  settlement.requestTermination();
+  assert.deepEqual(await settlement.promise, { kind: "termination-failed" });
+});
+
+test("a synchronous termination exception still settles and releases the streams", async () => {
+  const child = fakeChild();
+  const settlement = createBoundedChildSettlement(child, {
+    terminate() { throw new Error("termination unavailable"); },
+  });
+  settlement.requestTermination();
+  assert.deepEqual(await settlement.promise, { kind: "termination-failed" });
+  assert.ok(child.stdin.destroyed && child.stdout.destroyed && child.stderr.destroyed);
+});
