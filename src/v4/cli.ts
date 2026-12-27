@@ -4,6 +4,7 @@ import * as v3 from '../v3/graph.ts';
 import { defineForm, type Definition } from './graph.ts';
 import { migrateV3 } from './migration.ts';
 import { buildManifest, doctor, verify, preflightDraft, type Verification, type Checkpoint } from './release.ts';
+import { collectRecoveryEvidence } from './replay.ts';
 import type { Draft } from './edit.ts';
 
 export async function run(args: string[]) {
@@ -13,7 +14,7 @@ export async function run(args: string[]) {
     migrate: ['from', 'scopes', 'to'],
     manifest: ['contract', 'build', 'to'],
     doctor: ['contract', 'html'],
-    verify: ['contract', 'config', 'previous', 'checkpoint'],
+    verify: ['contract', 'config', 'previous', 'checkpoint', 'collect-recovery'],
     draft: ['contract', 'from'],
   };
   if (!Object.hasOwn(flags, command)) throw new TypeError('unknown v4 command');
@@ -56,11 +57,21 @@ export async function run(args: string[]) {
     return result;
   }
   if (command === 'draft') return preflightDraft(graph, (await load(option('from'))) as unknown as Draft);
+  let config = (await load(option('config'))) as unknown as Verification;
+  if (options.has('collect-recovery')) {
+    const { build, environment, recovery } = config;
+    if (!recovery || recovery.mode === 'off')
+      throw new TypeError('configure recovery observation or required mode before collection');
+    const evidence = await collectRecoveryEvidence(graph, { build, environment, policy: recovery.policy });
+    config = { ...config, recovery: { ...recovery, evidence } };
+  }
   const result = await verify(
     graph,
-    (await load(option('config'))) as unknown as Verification,
+    config,
     options.has('previous') ? ((await load(option('previous'))) as unknown as Checkpoint) : undefined,
   );
+  if (result.recovery.gate === 'hold' || result.recovery.gate === 'block') process.exitCode = 2;
+  await save('collect-recovery', config);
   await save('checkpoint', result.checkpoint);
   return result;
 }

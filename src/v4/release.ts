@@ -1,3 +1,4 @@
+import { assessRecovery, type RecoveryCheck } from './recovery.ts';
 import { checkQueue } from './queue.ts';
 import { canonicalJson } from '../contract/canonical-json.ts';
 import { v4Protocol } from '../form/action-protocol.ts';
@@ -63,6 +64,7 @@ export type Verification = Readonly<{
   extensions: Extensions;
   evidence: readonly Evidence[];
   drafts: readonly Draft[];
+  recovery?: RecoveryCheck;
 }>;
 export type Checkpoint = Readonly<{
   format: 'typehtml-verify-checkpoint/4';
@@ -73,7 +75,7 @@ export type Checkpoint = Readonly<{
 
 // Offline structural preflight only. It cannot authenticate a host-supplied observation.
 export async function verify(graph: Graph, config: Verification, previous?: Checkpoint) {
-  keys(config, ['format', 'environment', 'build', 'extensions', 'evidence', 'drafts']);
+  keys(config, ['format', 'environment', 'build', 'extensions', 'evidence', 'drafts', 'recovery']);
   if (config.format !== 'typehtml-verify/8' || !Array.isArray(config.evidence) || !Array.isArray(config.drafts))
     throw new TypeError('expected typehtml-verify/8');
   token(config.environment);
@@ -125,6 +127,7 @@ export async function verify(graph: Graph, config: Verification, previous?: Chec
   for (const action of manifest.actions)
     if (!covered.has(action.id)) throw new TypeError('missing evidence: ' + action.id);
   const drafts = config.drafts.map((d) => preflightDraft(graph, d));
+  const recovery = await assessRecovery(graph, config.environment, config.build, config.recovery);
   const checkpoint: Checkpoint = {
     format: 'typehtml-verify-checkpoint/4',
     environment: config.environment,
@@ -145,6 +148,7 @@ export async function verify(graph: Graph, config: Verification, previous?: Chec
   return {
     scope: 'structural-preflight',
     actions: covered.size,
+    recovery,
     drafts,
     checkpoint,
     unchanged: previous !== undefined && canonicalJson(previous) === canonicalJson(checkpoint),

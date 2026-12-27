@@ -121,6 +121,15 @@ save('verify', {
     },
   ],
 });
+const approval = await sdk.reviewEditTransition({ build: 'prior', graph }, { build: 'local', graph }, 'save');
+const policy = {
+  baseline: { build: 'prior', definition: graph.definition },
+  retention: 1,
+  compaction: { every: 1, undo: 1, reconnect: 1 },
+  fixtures: [{ approval, base: draft.base, patch: draft.patch }],
+};
+const structural = JSON.parse(readFileSync('verify.json', 'utf8'));
+save('recovery', { ...structural, recovery: { mode: 'required', policy } });
 const proposal = await browser.previewUndo(plan, outcome.receipt, 'change', 'token', options);
 assert.equal(proposal.status, 'preview');
 assert.equal((await sdk.current(store, plan, 's1')).snapshot.commit, 1);

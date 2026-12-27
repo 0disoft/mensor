@@ -35,6 +35,15 @@ export type { Address, Issue } from '../v2/address.ts';
 export { InMemoryIdempotencyStore } from '../form/idempotency-memory.ts';
 export type { Receipts, AsyncReceipts } from '../v2/receipt.ts';
 export * from './release.ts';
+export { collectRecoveryEvidence } from './replay.ts';
+export type {
+  RecoveryCase,
+  RecoveryCheck,
+  RecoveryInputs,
+  RecoveryPolicy,
+  RecoveryObservation,
+  RecoveryFixture,
+} from './recovery.ts';
 export {
   reviewEditTransition,
   createEditTransition,

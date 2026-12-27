@@ -58,6 +58,21 @@ try {
     assert.equal(cmd(...verify, '--checkpoint', checkpoint).actions, 1);
     assert.equal(cmd(...verify, '--previous', checkpoint).unchanged, true);
     run(2, runtime, cli, ...verify, '--previous', 'old.json');
+    assert.equal(cmd(...verify).recovery.status, 'unverified');
+    const gate = ['verify', 'v4', ...contract, '--config', 'recovery.json'];
+    const collected = runtime + '-observed.json';
+    assert.equal(JSON.parse(run(2, runtime, cli, ...gate)).recovery.gate, 'hold');
+    const report = cmd(...gate, '--collect-recovery', collected);
+    assert.equal(report.recovery.gate, 'pass');
+    assert.equal(report.recovery.checked, 16);
+    const config = JSON.parse(await readFile(join(root, collected), 'utf8'));
+    config.recovery.evidence[0].originalCommits = 2;
+    await writeFile(join(root, 'recovery.json'), JSON.stringify(config));
+    assert.equal(JSON.parse(run(2, runtime, cli, ...gate)).recovery.gate, 'block');
+    config.recovery.mode = 'observe';
+    await writeFile(join(root, 'recovery.json'), JSON.stringify(config));
+    assert.equal(cmd(...gate).recovery.status, 'blocked');
+    console.log(runtime, 'recovery off, hold, pass, block and observe passed');
     console.log(
       runtime,
       'v4 imports, interrupted SQLite commit, recovery, draft, migration, Doctor, evidence and checkpoint passed',
