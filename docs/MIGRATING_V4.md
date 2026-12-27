@@ -111,6 +111,33 @@ const replacement = rewriteEdit(plan, draft, latest, [{
 
 Supply a full change and read list for every operation in original order. For moves choose the row and the before key explicitly, omitting before only to append. Dependencies are remapped to fresh operation IDs. The new batch binds the reviewed commit and generations. Submit separately via `submitEdit` after confirmation. If the document advances again, repeat review. To disable this flow, omit these helpers and keep the generic conflict response. Wire, draft and storage formats are unchanged.
 
+## Reapplying independent edits (4.3)
+
+After a stale edit, keep the exact original patch. Use one authenticated identity throughout. Set `reapply: 'observe'` on the edit router hooks first. Record the returned decision without recording document contents. Omitting the hook disables this feature. Existing clients still receive ordinary conflicts.
+
+```ts
+import { reapplyEdit, type Patch } from '@0disoft/typehtml/v4/browser';
+
+const assessment = await reapplyEdit(plan, original, csrf);
+console.log(assessment.decision);
+```
+
+Only enable `reapply: 'auto'` on the server for hosts that declare every read and rule dependency accurately and retain atomic history. The client must also opt in. Keep the replacement for recovery before dispatch.
+
+```ts
+let pendingReplacement: Patch | undefined;
+const result = await reapplyEdit(plan, original, csrf, {
+  mode: 'auto',
+  onPrepared(patch) { pendingReplacement = patch; },
+});
+```
+
+The first request is a lookup with `TypeHTML-Reapply: inspect`. Unknown alone is insufficient. The server must have advanced beyond the original base with uninterrupted receipts, no prior batch or used operation IDs, and matching generation and value guards. It checks every intervening operation, including reverted changes. Only disjoint set/unset edits qualify. Shared rows (including ancestors), read or write paths, shared rule dependencies, structural operations, opaque bindings and rules without declared dependencies require manual review. An expired original requires resynchronization.
+
+A positive decision describes the lookup only. Check `result.outcome.status` for the actual result. A confirmed original needs no replacement. For auto reapplication a new batch keeps the exact operations and IDs, and carries `_bc_reapply` (original base commit, colon, original batch ID). The server repeats the proof against the current head, validates and authorizes the write, and atomically records the original reference with the receipt. An intervening write stops the attempt. No retry loop runs.
+
+On transport loss, use `lookupEdit` with the prepared replacement if one exists. Preserve it until resolved. The sample variable is memory-only. After replacement confirmation reopen authorized current state, keeping later staged edits separate. Do not pass a replacement receipt to the original session's commit method. Disable the hook and return to manual review for rollback. Preserve the inspection header and form fields in any request adapter.
+
 ## Wire and operations
 
 - Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.

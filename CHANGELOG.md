@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.3.0
+
+- Added [opt-in reapplication](docs/MIGRATING_V4.md#reapplying-independent-edits-43) for stale, independent scalar edits. Inspect before enabling writes. Both the original operation IDs and a new batch reference are retained.
+
 ## 4.2.0
 
 - Added [manual row conflict review](docs/MIGRATING_V4.md#reviewing-row-conflicts-42) for target, ancestor, anchor and read generations. Explicit rewrite choices get new batch and operation IDs. No automatic replay or wire changes.
