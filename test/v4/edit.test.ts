@@ -99,6 +99,19 @@ test('multi-field guards preserve value order, absent fields and earlier writes 
     .toThrow('EDIT_CONFLICT');
 });
 
+test('batched scalar edits track intermediate values and retain the base on a later conflict', () => {
+  const batch = api.patchEnvelope(plan, base, 'repeated', [set('3', 'one'), set('4', 'two')]);
+  const [first, second] = batch.changes;
+  expect(second!.reads).toEqual({ [row + '.q']: ['3'] });
+  const saved = api.applyPatch(plan, base, batch);
+  expect(saved.entries).toEqual([entries[0]!, { key: row + '.q', value: '4' }]);
+  expect(Object.isFrozen(saved.entries)).toBe(true);
+  expect(() => api.applyPatch(plan, base, {
+    ...batch, changes: [first!, { ...second!, reads: first!.reads }],
+  })).toThrow('EDIT_CONFLICT');
+  expect(base.entries).toEqual(entries);
+});
+
 test('v4 action identity and generation preconditions cover deletion, replacement and anchors', () => {
   expect(plan.url).toContain('/_th/v4/');
   const replacement = api.patchEnvelope(plan, base, 'swap', [

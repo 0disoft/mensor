@@ -163,15 +163,39 @@ function advance(plan: Plan, state: Snapshot, op: Operation, opId: string): Snap
   }
   return { ...state, entries, rows };
 }
+function batchAdvance(base: Snapshot, changes: readonly Pick<Intent, 'change'>[]): typeof advance {
+  if (changes.length < 2 || !changes.every(({ change }) => change.op === 'set')) return advance;
+  const positions = new Map<string, number>();
+  for (const [index, entry] of base.entries.entries())
+    positions.set(entry.key, positions.has(entry.key) ? -1 : index);
+  let entries: FormEntry[] | undefined;
+  return (plan, state, op, opId) => {
+    const index = positions.get(op.name);
+    if (index !== undefined && index >= 0) {
+      // Only a unique existing entry can be replaced without shifting any positions.
+      const replacement = replaceScalar(plan, { revision: 'base', entries: [state.entries[index]!] }, op);
+      if (replacement) {
+        entries ??= state.entries.slice();
+        entries[index] = replacement[0]!;
+        return { ...state, entries };
+      }
+    }
+    // An insertion or repeated field can invalidate every remaining position.
+    positions.clear();
+    return advance(plan, state, op, opId);
+  };
+}
+
 export function patchEnvelope(plan: Plan, base: Snapshot, batchId: string, intents: readonly Intent[]): Patch {
   checkSnapshot(plan, base);
   token(batchId);
   if (!intents.length || intents.length > 256) throw new TypeError('invalid change count');
   let state = base;
+  const step = batchAdvance(base, intents);
   const changes = intents.map(({ opId, change, dependsOn, reads }) => {
     token(opId);
     const guard = guards(plan, state, change, reads);
-    state = advance(plan, state, change, opId);
+    state = step(plan, state, change, opId);
     return { opId, change, dependsOn, ...guard };
   });
   const patch: Patch = copy({
@@ -238,10 +262,11 @@ export function applyChanges(plan: Plan, base: Snapshot, patch: Patch, published
   if (base.documentId !== patch.documentId || base.epoch !== patch.epoch || base.commit !== patch.baseCommit)
     conflict();
   let state = base;
+  const step = batchAdvance(base, patch.changes);
   for (const op of patch.changes) {
     const guard = guards(plan, state, op.change, Object.keys(op.reads));
     if (canonicalJson(guard) !== canonicalJson({ rows: op.rows, reads: op.reads })) conflict();
-    state = advance(plan, state, op.change, op.opId);
+    state = step(plan, state, op.change, op.opId);
   }
   // Unchanged row-map identity means every operation replaced a unique scalar.
   // Existing entries are frozen and replacement strings came from strict JSON.
