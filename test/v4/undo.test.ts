@@ -130,6 +130,24 @@ test('selective compensation is a new commit and preserves unrelated edits and r
     current: { commit: 3 },
   });
 });
+test('value batches preserve each prior value through repeated writes, no-ops and removals', async () => {
+  const f = await setup();
+  const receipt = await f.write(
+    intent('first', set('a', 'one')),
+    intent('same', set('a', 'one')),
+    intent('private', set('privateNote', 'changed')),
+    intent('clear', { op: 'unset', name: 'a' }),
+    intent('last', set('a', 'two')),
+  );
+  expect((await f.state()).history[0]?.inverses).toEqual([
+    { opId: 'first', changes: [set('a', 'old')] },
+    { opId: 'clear', changes: [set('a', 'one')] },
+    { opId: 'last', changes: [{ op: 'unset', name: 'a' }] },
+  ]);
+  expect((await f.undo(await f.ready(receipt, 'last'))).status).toBe('confirmed');
+  expect((await f.state()).snapshot.entries.some((entry) => entry.key === 'a')).toBe(false);
+});
+
 test('restored row and nested rows use new generations and original position', async () => {
   const f = await setup();
   const receipt = await f.write(intent('remove', { op: 'remove', name: 'rows', row: 'a' }));

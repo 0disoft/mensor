@@ -6,6 +6,7 @@ import {
   patchEnvelope,
   rowAddress,
   rowPaths,
+  indexValues,
   checkPatch,
   type Change,
   type Patch,
@@ -32,10 +33,16 @@ function rowKey(path: string) {
   if (!key) throw new TypeError('invalid row path');
   return key;
 }
-function inverse(plan: Plan, entries: Snapshot['entries'], change: Operation): Operation[] {
+function inverse(
+  plan: Plan,
+  entries: Snapshot['entries'],
+  change: Operation,
+  indexed?: Map<string, readonly string[]>,
+): Operation[] {
   const { name } = change;
   if (!('row' in change)) {
-    const values = entries.filter((e) => e.key === name).map((e) => e.value);
+    const values = indexed?.get(name) ?? entries.filter((e) => e.key === name).map((e) => e.value);
+    indexed?.set(name, change.op === 'unset' ? [] : change.values);
     if (change.op === 'unset' ? !values.length : canonicalJson(values) === canonicalJson(change.values)) return [];
     return values.length ? [{ op: 'set', name, values }] : [{ op: 'unset', name }];
   }
@@ -78,12 +85,16 @@ function inverse(plan: Plan, entries: Snapshot['entries'], change: Operation): O
 export function captureInverses(plan: Plan, base: Snapshot, patch: Patch, fields: readonly string[]) {
   const inverses: Inverse[] = [];
   let entries = base.entries;
+  // Value-only edits cannot change another field's prior values. Structural changes still need ordered replay.
+  const indexed = patch.changes.length > 1 && patch.changes.every(({ change }) => !('row' in change))
+    ? indexValues(entries, fields)
+    : undefined;
   for (const [i, op] of patch.changes.entries()) {
-    if (fields.includes(op.change.name)) {
-      const changes = inverse(plan, entries, op.change);
+    if (indexed ? indexed.has(op.change.name) : fields.includes(op.change.name)) {
+      const changes = inverse(plan, entries, op.change, indexed);
       if (changes.length && changes.length <= 256) inverses.push({ opId: op.opId, changes });
     }
-    if (i + 1 < patch.changes.length)
+    if (!indexed && i + 1 < patch.changes.length)
       entries = editEntries(plan, { revision: 'base', entries }, 'base', [op.change]);
   }
   return inverses;

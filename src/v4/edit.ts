@@ -125,6 +125,13 @@ export function snapshot(plan: Plan, doc: Document, entries: readonly FormEntry[
   return result;
 }
 
+export function indexValues(entries: Snapshot['entries'], names: Iterable<string>): Map<string, readonly string[]> {
+  const groups = new Map<string, string[]>();
+  for (const name of names) groups.set(name, []);
+  for (const entry of entries) groups.get(entry.key)?.push(entry.value);
+  return groups;
+}
+
 function guards(plan: Plan, state: Snapshot, op: Operation, names: readonly string[]) {
   if (names.length > plan.limits.maxEntries) throw new TypeError('too many read preconditions');
   const paths = new Set([...prefixes(op.name), ...names.flatMap(prefixes)]);
