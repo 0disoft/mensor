@@ -140,12 +140,9 @@ function guards(plan: Plan, state: Snapshot, op: Operation, names: readonly stri
     if ('before' in op && op.before !== undefined) paths.add(rowAddress(op.name, op.before));
   }
   const rows = Object.fromEntries(Array.from(paths, (path) => [path, state.rows[path] ?? conflict()]));
-  const reads = Object.fromEntries(
-    names.map((name) => {
-      if (!resolveField(plan.fields, name)) throw new TypeError('unknown read target');
-      return [name, state.entries.filter((e) => e.key === name).map((e) => e.value)];
-    }),
-  );
+  for (const name of names)
+    if (!resolveField(plan.fields, name)) throw new TypeError('unknown read target');
+  const reads = names.length ? Object.fromEntries(indexValues(state.entries, names)) : {};
   return { rows, reads };
 }
 

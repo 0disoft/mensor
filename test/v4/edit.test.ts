@@ -68,6 +68,37 @@ function send(router: ReturnType<typeof api.createEditRouter>) {
       }),
     );
 }
+test('multi-field guards preserve value order, absent fields and earlier writes in the same batch', async () => {
+  const form = await api.defineForm({
+    format: 'typehtml-form/5',
+    id: 'sheet',
+    retired: [],
+    fields: {
+      tags: { type: 'array', name: 'tags', items: { type: 'string' } },
+      note: { type: 'string', name: 'note' },
+      flag: { type: 'string', name: 'flag' },
+    },
+    actions: { save: { ...action, requestKey: true, documentScope: 'sheet' } },
+  });
+  const target = form.plans.save!;
+  const initial = api.snapshot(target, doc, [
+    { key: 'tags', value: 'b' },
+    { key: 'note', value: 'before' },
+    { key: 'tags', value: 'a' },
+  ]);
+  const batch = api.patchEnvelope(target, initial, 'multi', [
+    { opId: 'first', dependsOn: [], reads: [], change: { op: 'set', name: 'note', values: ['after'] } },
+    {
+      opId: 'second', dependsOn: ['first'], reads: ['flag', 'tags', 'note'],
+      change: { op: 'set', name: 'flag', values: ['yes'] },
+    },
+  ]);
+  expect(batch.changes[1]?.reads).toEqual({ flag: [], tags: ['b', 'a'], note: ['after'] });
+  expect(api.applyPatch(target, initial, batch).entries).toContainEqual({ key: 'flag', value: 'yes' });
+  expect(() => api.applyPatch(target, { ...initial, entries: [...initial.entries].reverse() }, batch))
+    .toThrow('EDIT_CONFLICT');
+});
+
 test('v4 action identity and generation preconditions cover deletion, replacement and anchors', () => {
   expect(plan.url).toContain('/_th/v4/');
   const replacement = api.patchEnvelope(plan, base, 'swap', [
