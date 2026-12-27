@@ -80,6 +80,37 @@ A normal confirmation advances the session in all modes. A send failure or inter
 
 `getSnapshot()` advances to the historical acknowledgement. `session.staged` holds a separate in-memory list of later intents with fresh operation IDs. Use `prepareNext(freshBatchId)` only after checking freshness. If the server advanced, reopen from authorized state and review the edits manually. Clear the list with `stage([])` only when safe. The list is not included in captured drafts or persisted across reloads.
 
+## Reviewing row conflicts (4.2)
+
+Capture the original draft with `captureDraft(plan, base, patch)` before submission. After a rejected stale edit, load an authorized current snapshot for the same document. A 409 does not include the latest document. Resolve uncertain submissions through 4.1 lookup first. Never rewrite an already confirmed operation or use an unknown or expired receipt as permission to repeat it.
+
+```ts
+import { inspectEditConflicts, rewriteEdit } from '@0disoft/typehtml/v4/browser';
+
+const review = inspectEditConflicts(plan, draft, latest);
+if (review.status === 'review') {
+  for (const { opId, path, role, kind } of review.conflicts) {
+    console.log(opId, path, role, kind);
+  }
+}
+```
+
+- `target`, `parent`, `anchor` (the before row) and `read` identify which reference changed. A deleted or replaced ancestor takes precedence over its descendants. A new row at the same key is `replaced` even with identical values. `occupied` indicates a competing insertion.
+- `moved` means a change in relative order between surviving siblings. Either sibling may have been dragged. Index shifts from insertion or deletion alone do not qualify. This comparison cannot detect moves that were later reversed.
+- An empty conflict list only describes row identities and order. It does not establish independent edits, unchanged values, or permission to resubmit. Legacy drafts without generation evidence and changed epochs require manual comparison. Invalid v4 evidence throws.
+
+For a rejected single-operation draft, after the user explicitly selects a field in the reviewed snapshot and confirms the value, construct a separate patch:
+
+```ts
+const replacement = rewriteEdit(plan, draft, latest, [{
+  originalOpId: draft.patch.changes[0]!.opId,
+  change: { op: 'set', name: selectedField, values: [confirmedValue] },
+  reads: [selectedField],
+}]);
+```
+
+Supply a full change and read list for every operation in original order. For moves choose the row and the before key explicitly, omitting before only to append. Dependencies are remapped to fresh operation IDs. The new batch binds the reviewed commit and generations. Submit separately via `submitEdit` after confirmation. If the document advances again, repeat review. To disable this flow, omit these helpers and keep the generic conflict response. Wire, draft and storage formats are unchanged.
+
 ## Wire and operations
 
 - Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.

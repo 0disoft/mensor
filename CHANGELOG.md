@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.2.0
+
+- Added [manual row conflict review](docs/MIGRATING_V4.md#reviewing-row-conflicts-42) for target, ancestor, anchor and read generations. Explicit rewrite choices get new batch and operation IDs. No automatic replay or wire changes.
+
 ## 4.1.0
 
 - Added [read-only recovery and optional automatic confirmation](docs/MIGRATING_V4.md#recovering-a-lost-acknowledgement-41) for lost edit acknowledgements. Current snapshots require explicit permission. Sessions preserve later staged intents separately. Existing v4 submissions and persisted formats remain unchanged.
