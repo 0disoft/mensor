@@ -4,6 +4,7 @@ import {
   open,
   realpath,
   rename,
+  rmdir,
   unlink,
 } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
@@ -46,6 +47,26 @@ export async function writeCanonicalArtifactAtomic(
   } finally {
     await handle?.close().catch(() => undefined);
     await unlink(temporaryPath).catch(() => undefined);
+  }
+}
+
+// Reserve an unused directory exclusively. The manifest is the commit marker
+// and becomes visible only after the matching inclusion record is complete.
+export async function writePartialBundle(root: string, directory: string, manifest: string, inclusion: string) {
+  const base = await realpath(root);
+  const target = path.resolve(base, directory);
+  if (!isWithin(base, target) || target === base) throw new Error("Invalid partial output directory.");
+  await ensureSafeParent(base, path.dirname(target));
+  await mkdir(target, { mode: 0o700 });
+  let recorded = false;
+  try {
+    await writeCanonicalArtifactAtomic(target, "inclusion.json", inclusion);
+    recorded = true;
+    await writeCanonicalArtifactAtomic(target, "manifest.json", manifest);
+  } catch (error) {
+    if (recorded) await unlink(path.join(target, "inclusion.json")).catch(() => undefined);
+    await rmdir(target).catch(() => undefined);
+    throw error;
   }
 }
 

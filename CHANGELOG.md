@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.0] - Release candidate
+
+Compile selected static features and the other verified actions needed
+by their shared pages. See [partial manifests](docs/releasing/1.6.0.md).
+The multi-application 1.5 milestone remains deferred.
+
 ## [1.4.0] - Release candidate
 
 Verify exact feature and action coverage in concurrent local checks and

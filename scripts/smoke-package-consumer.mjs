@@ -91,7 +91,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCheckOutputV2, parseFormIndex, parseRouteIndex, parseRuntimeManifest, serializeFormIndex, serializeRouteIndex, serializeRuntimeManifest } from "@0disoft/mensor-contract";
 import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { checkProject, checkProjectSplit, compileProject } from "@0disoft/mensor-compiler";
+import { checkProject, checkProjectSplit, compileProject, compilePartialProject } from "@0disoft/mensor-compiler";
 import { extractHonoJsxFormDocument } from "@0disoft/mensor-compiler/hono-jsx";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 
@@ -186,6 +186,10 @@ for (const count of [2, 4]) {
   assert.deepEqual(await checkProjectSplit(input, count), { result: serial, merged: true });
 }
 const compiled = await compileProject({ root: path.resolve("valid") });
+const partial = await compilePartialProject(input, ["tasks"]);
+assert.equal(partial.ok, true);
+assert.deepEqual(partial.manifest, compiled.manifest);
+assert.equal(partial.inclusion.actions[0].reason, "selected");
 assert.equal(compiled.ok, true);
 if (compiled.ok) assert.equal(compiled.manifest.actions.length, 1);
 if (compiled.ok) {
@@ -380,6 +384,13 @@ if (compiled.ok) {
     assert.equal(cached.stdout, valid.stdout);
     assert.equal(cached.stderr, "");
   }
+  const bundle = await capture(process.execPath, [
+    cli, "compile", "valid", "--feature", "tasks", "--out", ".mensor/partial", "--json",
+  ], consumerRoot);
+  assert.equal(bundle.code, 0, bundle.stdout || bundle.stderr);
+  const destination = path.join(consumerRoot, "valid/.mensor/partial");
+  assert.equal(await readFile(path.join(destination, "manifest.json"), "utf8"), bundle.stdout);
+  assert.equal(JSON.parse(await readFile(path.join(destination, "inclusion.json"), "utf8")).actions.length, 1);
   const index = await capture(process.execPath, [cli, "impact-index", "valid", "--json"], consumerRoot);
   assert.equal(index.code, 0, index.stdout || index.stderr);
   await writeFile(path.join(consumerRoot, "impact.json"), index.stdout);

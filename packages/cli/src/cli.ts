@@ -7,6 +7,7 @@ import {
   checkProject,
   createIncrementalChecker,
   compileProject,
+  compilePartialProject,
   planMigration,
   snapshotProject,
   indexProjectImpact,
@@ -26,6 +27,7 @@ import {
 import {
   writeCanonicalArtifactAtomic,
   writeManifestAtomic,
+  writePartialBundle,
 } from "./manifest-output.js";
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
@@ -88,6 +90,7 @@ Options:
   --config <path>    Root-relative project contract path.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
+  --feature <id>     Compile selected features. Repeatable. --out must name a new directory.
   --out <path>       Root-relative output path.
   --source <path>    Hono source path; repeat for multiple files.
   --receiver <name>  Hono receiver identifier; repeat for multiple receivers.
@@ -117,6 +120,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         renames: { type: "string", multiple: true },
         help: { type: "boolean", short: "h" },
         json: { type: "boolean" },
+        feature: { type: "string", multiple: true },
         out: { type: "string" },
         receiver: { type: "string", multiple: true },
         "report-version": { type: "string" },
@@ -208,6 +212,10 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
   }
 
+  const features = stringArray(parsed.values["feature"]) ?? [];
+  if (features.length && (command !== "compile" || parsed.values["out"] === undefined)) {
+    return writeUsageFailure(options, "Use compile --feature <id> --out <new directory>.", json, reportVersion);
+  }
   const cachePaths = stringArray(parsed.values["cache-dir"]) ?? [];
   const verify = parsed.values["verify-cache"] === true;
   const cacheDirectory = cachePaths[0];
@@ -556,7 +564,13 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         reportVersion,
       );
     }
-    const compiled = await compileProject(checkOptions);
+    if (features.length && (output.toLowerCase() === ".mensor/manifest.json" ||
+        output.toLowerCase().startsWith(".mensor/manifest.json/") || output.includes(":"))) {
+      return writeUsageFailure(options, "Choose a separate partial output directory.", json, reportVersion);
+    }
+    const compiled = features.length
+      ? await compilePartialProject(checkOptions, features)
+      : await compileProject(checkOptions);
     if (!compiled.ok) {
       if (compiled.kind === "diagnostics") {
         writeReport(options, compiled.report, json);
@@ -571,7 +585,11 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       if (await outputOverlapsInputs(root, output, compiled.inputFiles)) {
         return writeUsageFailure(options, "--out must not replace a compilation input. Choose a separate artifact path.", json, reportVersion);
       }
-      await writeManifestAtomic(root, output, manifestText);
+      if ("inclusion" in compiled) {
+        await writePartialBundle(root, output, manifestText, JSON.stringify(compiled.inclusion, null, 2) + "\n");
+      } else {
+        await writeManifestAtomic(root, output, manifestText);
+      }
     } catch {
       writeFailure(
         options,
@@ -586,7 +604,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       );
       return 3;
     }
-    options.stdout(json ? manifestText : `Wrote runtime manifest to ${output}.\n`);
+    const destination = features.length ? output + "/manifest.json" : output;
+    options.stdout(json ? manifestText : "Wrote runtime manifest to " + destination + ".\n");
     return 0;
   }
   const incremental = cacheDirectory

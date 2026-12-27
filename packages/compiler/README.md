@@ -106,3 +106,9 @@ Use `await checkProjectSplit({ root }, 2)` for two concurrent feature jobs
 sharing one snapshot. Four jobs are also supported. Inspect `result` for
 the ordinary check verdict. A false `merged` means no split result was used.
 Keep `checkProject` when concurrency does not reduce elapsed time.
+
+## Partial manifests
+
+Use `await compilePartialProject({ root }, ["tasks"])` to obtain the manifest and inclusion record.
+The complete project must pass. Shared pages may require extra actions.
+Use the exact matching handler registry and retain the action guard.

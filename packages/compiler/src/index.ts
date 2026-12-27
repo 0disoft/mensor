@@ -1,4 +1,5 @@
-export { checkProject, checkProjectSplit, compileProject, snapshotProject, indexProjectImpact } from "./check-project.js";
+export type { PartialCompileResult, PartialInclusion } from "./partial-manifest.js";
+export { type PartialDeploymentSelection, checkProject, checkProjectSplit, compileProject, compilePartialProject, snapshotProject, indexProjectImpact } from "./check-project.js";
 export { extractStaticHtmlFormDocument } from "./html-forms.js";
 export type {
   CheckProjectFailure,

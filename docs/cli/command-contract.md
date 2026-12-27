@@ -24,11 +24,15 @@ mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--j
 mensor migrate [root] [--config <path>] [--json]
 mensor index-node-routes [root] --source <path> --receiver request [--out <path>] [--json]
 mensor compile [root] [--config <path>] [--out <path>] [--json]
+mensor compile [root] [--config <path>] --feature <id> [--feature <id> ...] --out <new-directory> [--json]
 mensor index-hono-routes [root] --source <path> --receiver <name> [--out <path>] [--json]
 mensor index-ts-forms [root] --source <path> --tag <identifier> [--out <path>] [--json]
 mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-config <path> --renderer <path> [--out <path>] [--json]
 ```
 
+- With --feature, compile requires a new directory for inclusion.json and
+  manifest.json. JSON stdout contains just the v2 manifest. See
+  [partial compilation](../releasing/1.6.0.md).
 - Only check accepts --cache-dir. Use a private absolute directory outside
   the project. Optional --verify-cache compares against a full check and
   requires --cache-dir. Cache stats appear only on human stderr.
@@ -164,7 +168,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.4.0"
+    "version": "1.6.0"
   },
   "status": "error",
   "failure": {

@@ -36,6 +36,7 @@ import {
   type CompilerPerformanceMetrics,
   type CompilerPhase,
 } from "./compiler-timing.js";
+import { selectManifest, type PartialCompileResult } from "./partial-manifest.js";
 import { planFeatures, runShards } from "./feature-shards.js";
 import type { IncrementalPass } from "./incremental-state.js";
 import { buildImpactIndex } from "./impact-index.js";
@@ -70,7 +71,7 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.4.0";
+const defaultProducerVersion = "1.6.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
@@ -130,7 +131,38 @@ export async function checkProjectWithMetrics(
 }
 
 export async function compileProject(options: CompileProjectOptions): Promise<CompileProjectResult> {
-  const analysis = await checkProjectInternal(options);
+  return compilation(await checkProjectInternal(options));
+}
+
+export interface PartialDeploymentSelection {
+  readonly apps: readonly (CompileProjectOptions & { readonly alias: string })[];
+  readonly alias: string;
+}
+
+export async function compilePartialProject(
+  options: CompileProjectOptions | PartialDeploymentSelection, features: readonly string[],
+): Promise<PartialCompileResult> {
+  let project: CompileProjectOptions;
+  if ("apps" in options) {
+    const matches = options.apps.filter(app => app.alias === options.alias);
+    if (!options.alias?.trim() || matches.length !== 1 || "root" in options) {
+      return { ok: false, kind: "failure", failure: {
+        kind: "configuration", code: "partial.app_invalid",
+        message: "Select exactly one app by its unique deployment alias.",
+      } };
+    }
+    project = matches[0]!;
+  } else {
+    project = options;
+  }
+  const analysis = await checkProjectInternal(project);
+  if (!analysis.ok) return { ok: false, kind: "failure", failure: analysis.failure };
+  const full = compilation(analysis);
+  if (!full.ok) return full;
+  return selectManifest(full, analysis.snapshot(), features);
+}
+
+function compilation(analysis: ProjectAnalysisResult): CompileProjectResult {
   if (!analysis.ok) return { ok: false, kind: "failure", failure: analysis.failure };
   const { report, manifest } = analysis;
   if (report.status !== "passed") return { ok: false, kind: "diagnostics", report };

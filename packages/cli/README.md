@@ -132,3 +132,9 @@ is advisory and cannot replace the full check.
 
 Use `mensor check . --cache-dir <absolute-directory> --verify-cache` to compare with a full check.
 Use a trusted private directory outside the project. Discard the cache to start over.
+
+## Partial manifests
+
+Use `mensor compile . --feature tasks --out .mensor/trial` with an unused directory.
+The complete project must pass. Shared pages may require extra actions.
+Use the exact matching handler registry and retain the action guard.

@@ -1,5 +1,11 @@
 # Validation
 
+## 1.6 partial manifests
+
+The check suite verifies shared POST coverage, guard and registry rejection,
+original HTML, rollback, byte savings, output isolation and installed package
+behavior. See [partial manifest acceptance](docs/releasing/1.6.0.md).
+
 ## 1.4 split checks
 
 The check suite compares two and four local jobs against a single check,

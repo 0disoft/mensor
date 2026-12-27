@@ -1,5 +1,12 @@
 # Product Specification
 
+## 1.6 partial manifests
+
+[Partial compilation](../releasing/1.6.0.md) checks one entire manifest app
+before projecting selected features. Every form on every emitted page must
+map to a verified POST. Include shared actions and keep HTML intact.
+Reject unverifiable links. The multi-app preflight remains deferred.
+
 ## 1.4 split checks
 
 [Split checks](../releasing/1.4.0.md) require exact coverage of all planned

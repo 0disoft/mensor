@@ -1,5 +1,13 @@
 # System Boundary
 
+## 1.6 partial manifests
+
+The compiler derives full and selected artifacts from the same analysis and
+source-bound target list. Static page inspection checks even unlinked forms.
+The CLI reserves a new directory and publishes inclusion.json before manifest.json.
+The reference runtime consumes only the standard v2 manifest with its exact
+registry and guard. See [limits](../releasing/1.6.0.md).
+
 ## 1.4 split checks
 
 A single compiler invocation owns the snapshot, verified indexes and source

@@ -1,5 +1,14 @@
 # Public API
 
+## 1.6 partial manifests
+
+compilePartialProject(options: CompileProjectOptions | PartialDeploymentSelection, features: readonly string[])
+returns Promise<PartialCompileResult>. Successful results retain the full
+report and inputFiles alongside the projected manifest and a PartialInclusion
+record. Existing compile failures and diagnostics apply. For a trusted deployment list pass { apps, alias } with a unique alias on each project entry. Only the matching project is checked. The record lists
+selected features, analysisId, manifestDigest and each action key, page,
+formId and reason (selected or shared-page). See [example](../releasing/1.6.0.md).
+
 ## 1.4 split checks
 
 checkProjectSplit(options: CheckProjectOptions, count: 2 | 4) resolves to
