@@ -14,6 +14,8 @@ export type RecordState = Readonly<{
   floor: number;
   history: readonly {
     owner: string;
+    inverses?: readonly import('./undo.ts').Inverse[];
+    compensates?: import('./undo.ts').UndoReference;
     receipt: Receipt;
     original?: Readonly<Pick<Patch, 'batchId' | 'baseCommit'>>;
   }[];

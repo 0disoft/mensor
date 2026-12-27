@@ -14,6 +14,7 @@ import { validateRequest } from '../v2/validation.ts';
 import { freeze } from '../v2/graph.ts';
 import { type Plan, type Graph, type Definition, type ActionInput, source } from './graph.ts';
 import { applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
+import { captureInverses, compensation, type UndoReference } from './undo.ts';
 import { decide } from './reapply.ts';
 import { assertStore, current, replace, retained, type AtomicStore, type Receipt } from './store.ts';
 
@@ -34,10 +35,22 @@ export type EditHooks<P extends object> = Shared<P> & {
   store: AtomicStore;
   retention?: number;
   reapply?: 'observe' | 'auto';
+  undo?: {
+    fields: readonly string[];
+    allow(ctx: EditAccess<P> & { receipt: Receipt; opId: string }): Async<boolean>;
+  };
   principalScope(principal: Readonly<P>): string;
   canReadCurrent?(ctx: EditAccess<P>): Async<boolean>;
   access(ctx: EditAccess<P>): Async<boolean>;
-  authorize(ctx: EditAccess<P> & { input: unknown; patch: Patch; base: Snapshot; next: Snapshot }): Async<boolean>;
+  authorize(
+    ctx: EditAccess<P> & {
+      input: unknown;
+      patch: Patch;
+      base: Snapshot;
+      next: Snapshot;
+      compensates?: UndoReference;
+    },
+  ): Async<boolean>;
   location(ctx: EditAccess<P>, receipt: Receipt): string;
 };
 export type Hooks<P extends object> = Shared<P> & {
@@ -86,6 +99,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             '_bc_patch',
             '_bc_request',
             '_bc_lookup',
+            '_bc_undo',
             ...(hooks.reapply ? ['_bc_reapply'] : []),
           ];
           const fields = await readUrlEncodedEntries(
@@ -108,6 +122,13 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           const lookup = value('_bc_lookup');
           if (lookup !== undefined && lookup !== '1') invalid();
           const reference = value('_bc_reapply');
+          const undo = value('_bc_undo');
+          let ref: UndoReference | undefined;
+          if (undo !== undefined) {
+            const match = /^([1-9][0-9]*):([A-Za-z0-9_][A-Za-z0-9_.:-]{0,119})$/.exec(undo);
+            if (reference !== undefined || !match || !Number.isSafeInteger(Number(match[1]))) return invalid();
+            ref = freeze({ commit: Number(match[1]), opId: match[2]! });
+          }
           let original: { batchId: string; baseCommit: number } | undefined;
           let patch: Patch;
           try {
@@ -123,6 +144,8 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           } catch {
             return invalid();
           }
+          const incoming = patch;
+          const preview = !!(ref && lookup);
           const { documentId, epoch } = patch;
           const ctx: EditAccess<P> = Object.freeze({
             request,
@@ -146,6 +169,7 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             receipt?: Receipt,
             floor = state.floor,
             head?: { commit: number; snapshot?: Snapshot },
+            proposal?: Patch,
           ) {
             if (!structured) {
               if (receipt) return reply.success({ location: hooks.location(ctx, receipt) });
@@ -162,7 +186,8 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
                 contractDigest: plan.digest,
                 documentId,
                 epoch,
-                batchId: patch.batchId,
+                batchId: incoming.batchId,
+                proposal,
                 status,
                 floor,
                 resync: status === 'expired',
@@ -181,9 +206,11 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
           }
           if (base.epoch !== epoch) return result('conflict');
           const prior = state.history.find((h) => h.receipt.patch.batchId === patch.batchId);
-          if (prior) {
-            if (prior.owner !== owner) denied();
-            if (canonicalJson(prior.receipt.patch) !== canonicalJson(patch)) return result('conflict');
+          if (prior && prior.owner !== owner) denied();
+          if (prior && canonicalJson(prior.receipt.patch) !== canonicalJson(patch)) return result('conflict');
+          if (prior && !preview) {
+            if (ref && (prior.compensates?.commit !== ref.commit || prior.compensates.opId !== ref.opId))
+              return result('conflict');
             if (
               lookup &&
               structured &&
@@ -199,7 +226,37 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             return result('confirmed', prior.receipt);
           }
           if (patch.baseCommit < state.floor || state.expired.includes(patch.batchId)) return result('expired');
-          if (lookup) {
+          if (ref) {
+            if (ref.commit <= state.floor) return result('expired');
+            const source = state.history.find((h) => h.receipt.commit === ref.commit);
+            if (!structured || !hooks.undo || !source || source.owner !== owner) denied();
+            if (preview && prior !== source) return result('conflict');
+            if ((await hooks.undo.allow({ ...ctx, receipt: source.receipt, opId: ref.opId })) !== true) denied();
+            let candidate: Patch | undefined;
+            try {
+              candidate = compensation(plan, state, ref, hooks.undo.fields, preview ? undefined : patch);
+            } catch {
+              return result('conflict');
+            }
+            if (!candidate || (!preview && canonicalJson(candidate) !== canonicalJson(patch)))
+              return result('conflict');
+            if (preview) {
+              const encoded = canonicalJson(candidate);
+              const body = new URLSearchParams({
+                _bc_patch: encoded,
+                _bc_csrf: token,
+                _bc_request: candidate.batchId,
+                _bc_undo: ref.commit + ':' + ref.opId,
+              });
+              if (
+                new TextEncoder().encode(encoded).length > plan.limits.maxValueBytes ||
+                body.toString().length > plan.limits.maxBytes
+              )
+                return result('conflict');
+            }
+            patch = candidate;
+          }
+          if (lookup && !preview) {
             const response = result('unknown');
             if (structured && request.headers.get('TypeHTML-Queue') === 'inspect') {
               response.headers.append('Vary', 'TypeHTML-Queue');
@@ -260,11 +317,18 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             validator,
             evaluate,
           );
+          if (preview && issues.length) return result('conflict');
           if (issues.length)
             return reply.invalid(issues, hooks.invalid && ((items) => hooks.invalid!(items, plan)));
           checkSnapshot(plan, next);
-          if ((await hooks.authorize({ ...ctx, input, patch, base, next })) !== true) denied();
+          if (
+            (await hooks.authorize({ ...ctx, input, patch, base, next, ...(ref && { compensates: ref }) })) !==
+            true
+          )
+            denied();
           request.signal.throwIfAborted();
+          if (preview && prior) return result('confirmed', prior.receipt, state.floor, undefined, patch);
+          const inverses = hooks.undo && !ref ? captureInverses(plan, base, patch, hooks.undo.fields) : [];
           const receipt: Receipt = freeze({ format: 'typehtml-receipt/4', commit: next.commit, patch });
           const floor = Math.max(state.floor, next.commit - limit);
           const response = result('confirmed', receipt, floor);
@@ -277,7 +341,16 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
                 {
                   ...state,
                   snapshot: next,
-                  history: [...state.history, { owner, receipt, ...(original && { original }) }],
+                  history: [
+                    ...state.history,
+                    {
+                      owner,
+                      receipt,
+                      ...(original && { original }),
+                      ...(ref && { compensates: ref }),
+                      ...(inverses.length && { inverses }),
+                    },
+                  ],
                   used: [...state.used, ...patch.changes.map((op) => op.opId)],
                 },
                 floor,

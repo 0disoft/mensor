@@ -9,6 +9,7 @@ export type { ReapplyDecision } from './reapply.ts';
 import { copy, source, type Graph, type Plan } from './graph.ts';
 import { SubmissionTransportError } from '../form/submission-failure.ts';
 import { checkSnapshot, type Snapshot, type createEditSession, checkPatch, type Patch } from './edit.ts';
+import type { UndoReference } from './undo.ts';
 import type { Receipt } from './store.ts';
 
 export * from './edit.ts';
@@ -93,6 +94,38 @@ export async function lookupEdit(
 ): Promise<RecoveryOutcome> {
   return exchange(plan, patch, csrf, 'lookup', options, true);
 }
+export type UndoPreview = Readonly<{ status: 'preview'; commit: number; opId: string; patch: Patch }>;
+export async function previewUndo(
+  plan: Plan,
+  receipt: Receipt,
+  opId: string,
+  csrf: string,
+  options: Options = {},
+): Promise<UndoPreview | Exclude<Outcome, { status: 'confirmed' }>> {
+  if (
+    receipt.format !== 'typehtml-receipt/4' ||
+    receipt.commit !== receipt.patch.baseCommit + 1 ||
+    !receipt.patch.changes.some((op) => op.opId === opId)
+  )
+    throw new TypeError('invalid undo source');
+  const ref = { commit: receipt.commit, opId };
+  const result = await exchange(plan, receipt.patch, csrf, 'lookup', options, false, undefined, ref);
+  if (result.status !== 'confirmed') return result;
+  if (!result.proposal) throw new TypeError('missing undo preview');
+  return freeze({ status: 'preview', ...ref, patch: result.proposal });
+}
+export async function commitUndo(
+  plan: Plan,
+  preview: UndoPreview,
+  csrf: string,
+  options: Options = {},
+): Promise<Outcome> {
+  if (preview.status !== 'preview') throw new TypeError('undo preview required');
+  return exchange(plan, preview.patch, csrf, 'commit', options, false, undefined, {
+    commit: preview.commit,
+    opId: preview.opId,
+  });
+}
 async function exchange(
   plan: Plan,
   patch: Patch,
@@ -101,7 +134,8 @@ async function exchange(
   options: NonNullable<Options>,
   recover: boolean,
   original?: Patch,
-): Promise<RecoveryOutcome> {
+  undo?: UndoReference,
+): Promise<RecoveryOutcome & { proposal?: Patch }> {
   const origin = options.origin ?? globalThis.location.origin;
   const target = checked({
     formId: plan.formId,
@@ -114,6 +148,7 @@ async function exchange(
   const url = new URL(plan.url, origin);
   if (url.origin !== origin || url.pathname !== plan.url) throw new TypeError('invalid edit URL');
   const body = editBody(plan, patch, csrf, mode);
+  if (undo) body.set('_bc_undo', undo.commit + ':' + undo.opId);
   if (original) body.set('_bc_reapply', original.baseCommit + ':' + original.batchId);
   const request = new Request(url, {
     method: 'POST',
@@ -163,6 +198,7 @@ async function exchange(
     'floor',
     'resync',
     'receipt',
+    ...(undo && mode === 'lookup' && value.status === 'confirmed' ? ['proposal'] : []),
     ...(recover && value.status === 'confirmed' ? ['current'] : []),
   ]);
   const { status, floor, receipt } = value;
@@ -182,6 +218,18 @@ async function exchange(
       floor,
       receipt: freeze({ format: 'typehtml-receipt/4', commit: receipt.commit, patch }),
     };
+    if (undo && mode === 'lookup') {
+      const proposal = value.proposal as unknown as Patch;
+      checkPatch(plan, proposal);
+      if (
+        proposal.documentId !== patch.documentId ||
+        proposal.epoch !== patch.epoch ||
+        proposal.baseCommit < undo.commit ||
+        proposal.batchId === patch.batchId
+      )
+        throw new TypeError('undo preview mismatch');
+      return { ...confirmed, proposal: freeze(proposal) };
+    }
     const head = value.current;
     if (head === undefined) return confirmed;
     keys(head, ['commit', 'snapshot']);

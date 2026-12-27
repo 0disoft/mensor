@@ -35,7 +35,8 @@ const router = sdk.createEditRouter(graph, {
   principalScope: (p) => p.id,
   access: () => true,
   canReadCurrent: () => true,
-  authorize: ({ input }) => input.quantity === 4,
+  undo: { fields: ['q'], allow: ({ opId }) => opId === 'change' },
+  authorize: ({ input, compensates }) => (compensates ? input.quantity === 1 : input.quantity === 4),
   location: () => '/saved',
 });
 const options = {
@@ -120,4 +121,14 @@ save('verify', {
     },
   ],
 });
+const proposal = await browser.previewUndo(plan, outcome.receipt, 'change', 'token', options);
+assert.equal(proposal.status, 'preview');
+assert.equal((await sdk.current(store, plan, 's1')).snapshot.commit, 1);
+const compensation = await browser.commitUndo(plan, proposal, 'token', options);
+assert.equal(compensation.status, 'confirmed');
+assert.deepEqual(await browser.commitUndo(plan, proposal, 'token', options), compensation);
+const restored = await sdk.current(store, plan, 's1');
+assert.equal(restored.snapshot.commit, 2);
+assert.equal(restored.snapshot.entries[0].value, '1');
+assert.deepEqual(restored.history[1].compensates, { commit: 1, opId: 'change' });
 db.close();
