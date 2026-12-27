@@ -1,4 +1,4 @@
-import { purchaseHead, stationery } from '../render/purchase.ts';
+import { purchaseHead } from '../render/purchase.ts';
 import type { PackageManager, StarterRuntime } from '../init.ts';
 import { VERSION } from '../version.ts';
 import type { Definition } from './graph.ts';
@@ -131,8 +131,7 @@ export function page(token, previous) {
   const alert = previous ? '<div role="alert"><strong>Check your quantities</strong>' +
     (links.join('') || '<p>Check both items and try again.</p>') + '</div>' : '';
   return documentPage((previous ? 'Error — ' : '') + 'Purchase request',
-    '<div class="intro"><h1>Purchase request</h1><p>Enter at least 1 for each item.</p>' +
-    ${JSON.stringify(stationery)} + '</div>' + alert +
+    '<div class="intro"><h1>Purchase request</h1><p>Enter a whole number of 1 or more for each item.</p></div>' + alert +
     '<form ' + attributes(formProps(graph.plans.save)) + '>' +
     '<input type="hidden" name="_bc_csrf" value="' + escapeHtml(token) + '">' +
     columns + rows.join('') +
@@ -144,7 +143,7 @@ function receipt(items) {
   const rows = items.map(([label, amount]) => '<div class="line"><dt>' + escapeHtml(label) +
     '</dt><dd>' + escapeHtml(String(amount)) + '</dd></div>');
   return documentPage('Request saved', '<div class="intro"><h1>Request saved</h1>' +
-    '<p>Check the quantities below before starting another request.</p></div>' + columns + '<dl>' + rows.join('') +
+    '<p>Review the quantities before starting a new request.</p></div>' + columns + '<dl>' + rows.join('') +
     '</dl><footer><p>This demo clears the saved request when the server restarts.</p>' +
     '<a href="/">New request</a></footer>');
 }

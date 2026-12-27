@@ -373,6 +373,14 @@ test('deployment requires exact environment, client and server builds, routes an
     expect(html).toContain(`href="#pair-${index}" data-state="pass"`);
     expect(html).toContain(`id="pair-${index}"`);
   }
+  const mixed = formatRelease(release(a, b, [], {
+    ...deployment,
+    candidate: { build: 'b', routes: [urls[1]!] },
+  }), 'html');
+  expect(mixed.match(/<section [^>]*id="pair-\d"/g)?.map(tag => tag.slice(-2, -1))).toEqual(['1', '0', '2', '3']);
+  expect(mixed).toContain('id="pair-1" class="initial"');
+  expect(mixed).toContain('<a href="#pair-0">Next</a>');
+  expect(mixed).toContain('Keep this route available');
   expect(release(a, b, records.slice(1), deployment).decision).toBe('insufficient-evidence');
   expect(release(a, b, records, { ...deployment, environment: 'other' }).decision).toBe('insufficient-evidence');
   expect(release(a, b, records, { ...deployment, candidate: { build: 'b', routes: urls.slice(1) } }).decision).toBe(

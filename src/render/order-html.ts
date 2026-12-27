@@ -92,7 +92,7 @@ export function renderForm(
     `<div class="checkout"><div><h1>주문서</h1>
 ${productSummary(view)}</div><div>
 ${hasErrors ? `<section aria-labelledby="errors-title" role="alert"><h2 id="errors-title">수정할 항목</h2>
-${quantityInvalid ? `<p><a href="#quantity">수량: ${(state.fieldErrors.quantity ?? []).map(escapeHtml).join(', ')}</a></p>` : ''}
+${quantityInvalid ? `<p><a href="#quantity">수량 입력란으로 이동</a></p>` : ''}
 ${productInvalid ? `<p>상품: ${(state.fieldErrors.productId ?? []).map(escapeHtml).join(', ')}</p>` : ''}
 ${state.formErrors.map((error) => `<p>${escapeHtml(error)}</p>`).join('')}
 </section>` : ''}

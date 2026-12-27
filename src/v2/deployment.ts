@@ -141,20 +141,23 @@ function releasePage(report: ReturnType<typeof release>) {
     const heading = status === 'block' ? 'Blocked' : 'Missing evidence';
     return `<p data-state="${status}">${heading}: ${affected.join(', ')}</p>`;
   }).join('');
-  const blocked = directions.findIndex(([, , row]) => row.status === 'block');
-  const first = blocked >= 0 ? blocked : Math.max(0, directions.findIndex(([, , row]) => row.status === 'unknown'));
+  const rank = (status: string) => status === 'block' ? 0 : status === 'unknown' ? 1 : 2;
+  const order = directions.map((_, i) => i).sort((a, b) =>
+    rank(directions[a]![2].status) - rank(directions[b]![2].status));
+  const first = order[0];
   const cells = directions.map(([, , row], index) =>
     `<td><a href="#pair-${index}" data-state="${escapeHtml(row.status)}"><strong>${labels[index]}</strong>${escapeHtml(row.status)}</a></td>`
   );
-  const rows = directions.map(([client, server, row], index) => {
+  const rows = order.map((index, position) => {
+    const [client, server, row] = directions[index]!;
     const issues = row.actions.filter(action => action.status !== 'pass').map(action =>
-      `<p><strong>${escapeHtml(action.action)}</strong> · ${escapeHtml(action.reason)}<br>${escapeHtml(action.remediation).replace(/^retain (\/.*)$/, 'Keep this route available<code class="route">$1</code>')}</p>`
+      `<p><strong>${escapeHtml(action.action)}</strong> · ${escapeHtml(action.reason)}<br>${escapeHtml(action.remediation).replace(/^retain (\/.*)$/, 'Keep this route available<code class="route">$1</code>').replace(/^[a-z]/, letter => letter.toUpperCase())}</p>`
     );
     return `<section tabindex="-1" id="pair-${index}"${index === first ? ' class="initial"' : ''}>
       <h2>${labels[index]} <strong data-state="${escapeHtml(row.status)}">${escapeHtml(row.status)}</strong></h2>
       <p>${client} client &rarr; ${server} server</p>
-      ${issues.join('') || '<p>No failing actions reported.</p>'}
-      <nav aria-label="${labels[index]} navigation"><a href="#pair-${(index+3)%4}">Previous</a><a href="#matrix">Matrix</a><a href="#pair-${(index+1)%4}">Next</a></nav>
+      ${issues.join('') || '<p class="clear">No failing actions reported.</p>'}
+      <nav aria-label="${labels[index]} navigation"><a href="#pair-${order[(position + order.length - 1) % order.length]}">Previous</a><a href="#matrix">Matrix</a><a href="#pair-${order[(position + 1) % order.length]}">Next</a></nav>
     </section>`;
   });
   const changes = diff.changes.map(change =>
@@ -167,8 +170,8 @@ function releasePage(report: ReturnType<typeof release>) {
 ${deployment ? `<p>${escapeHtml(deployment.environment)} &middot; <code>${escapeHtml(deployment.baseline.build)} &rarr; ${escapeHtml(deployment.candidate.build)}</code></p>` : ''}
 ${summary ? `<div class="summary">${summary}</div>` : ''}
 </div>
-<div class="comparison"><table id="matrix" tabindex="-1"><caption>Compatibility · choose a direction</caption>
-<thead><tr><th scope="col">Client ↓</th><th scope="col">Baseline server</th><th scope="col">Candidate server</th></tr></thead>
+<div class="comparison"><table id="matrix" tabindex="-1"><caption>Compatibility by direction</caption>
+<thead><tr><th scope="col">Client</th><th scope="col">Baseline server</th><th scope="col">Candidate server</th></tr></thead>
 <tbody><tr><th scope="row">Baseline</th>${cells[0]}${cells[1]}</tr><tr><th scope="row">Candidate</th>${cells[2]}${cells[3]}</tr></tbody></table>
 <div class="pairs">${rows.join('')}</div></div>
 ${changes.length ? `<table><caption>Contract changes</caption><thead><tr><th scope="col">Action</th><th scope="col">Node</th><th scope="col">Risk and reason</th></tr></thead><tbody>${changes.join('')}</tbody></table>` : '<h2>Contract changes</h2><p>No changes detected.</p>'}
