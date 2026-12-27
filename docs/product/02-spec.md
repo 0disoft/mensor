@@ -1,5 +1,12 @@
 # Product Specification
 
+## 1.3 incremental checks
+
+[Incremental checks](../releasing/1.3.0.md) must preserve all check verdicts,
+diagnostics, analysis identities and exit codes. Only passed analyses can
+seed reuse. Discovery includes empty files. Global collisions are checked
+on every invocation. Uncertain reuse falls back to full analysis.
+
 ## 1.2 impact review
 
 [Impact review](../releasing/1.2.0.md) is an optional reverse traversal over

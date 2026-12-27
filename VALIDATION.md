@@ -1,5 +1,12 @@
 # Validation
 
+## 1.3 incremental checks
+
+Run pnpm performance:incremental for 30 paired trials per shape. Require
+identical canonical results, at least 30% lower warm median and at most
+10% higher cold median for both storage modes on every shape. See the
+[measurement protocol](docs/performance/incremental.md).
+
 ## 1.2 impact review
 
 The CLI tests include a seven-mutation impact oracle. The isolated consumer

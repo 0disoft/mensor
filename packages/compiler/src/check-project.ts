@@ -36,6 +36,7 @@ import {
   type CompilerPerformanceMetrics,
   type CompilerPhase,
 } from "./compiler-timing.js";
+import type { IncrementalPass } from "./incremental-state.js";
 import { buildImpactIndex } from "./impact-index.js";
 import { collectEvidence } from "./action-evidence.js";
 import { checkFeatureForms } from "./form-rule.js";
@@ -68,7 +69,7 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.2.0";
+const defaultProducerVersion = "1.3.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
@@ -141,10 +142,15 @@ export async function compileProject(options: CompileProjectOptions): Promise<Co
   return { ok: true, report, manifest, inputFiles: analysis.inputFiles() };
 }
 
+export async function runIncrementalPass(options: CheckProjectOptions, pass: IncrementalPass): Promise<CheckProjectResult> {
+  return publicCheckResult(await checkProjectInternal(options, undefined, 8, pass));
+}
+
 async function checkProjectInternal(
   options: CheckProjectOptions,
   timing?: CompilerTiming,
   readConcurrency = 8,
+  pass?: IncrementalPass,
 ): Promise<ProjectAnalysisResult> {
   try {
     const reportVersion = options.reportVersion ?? 3;
@@ -223,8 +229,13 @@ async function checkProjectInternal(
         maxTotalBytes,
         maxDepth,
         project.formIndexEvidence ?? [],
+        pass !== undefined,
       ),
     );
+    if (pass) await pass.prepare(JSON.stringify({
+      root, configFile, config: inputs.get(configFile), compiler: defaultProducerVersion, producerVersion,
+      maxFiles, maxFileBytes, maxTotalBytes, maxDepth, files: snapshot.files, evidence: snapshot.evidenceFiles,
+    }), snapshot, maxFileBytes);
     const discoveredFiles = snapshot.files;
     const discovered = new Set(discoveredFiles);
     const diagnostics: Diagnostic[] = [];
@@ -237,7 +248,8 @@ async function checkProjectInternal(
       if (existing !== undefined) {
         return existing;
       }
-      const pending = snapshot.readFile(file, maxFileBytes);
+      const cached = pass?.prefetched(file);
+      const pending = cached === undefined ? snapshot.readFile(file, maxFileBytes) : Promise.resolve(cached);
       sourceTextCache.set(file, pending);
       return pending;
     };
@@ -245,6 +257,7 @@ async function checkProjectInternal(
       readSource,
       timing,
       readConcurrency,
+      pass?.extract,
     );
     const formIndexProvider = createStaticHtmlFormIndexProvider({
       producerVersion,
@@ -317,7 +330,8 @@ async function checkProjectInternal(
     )].sort(compareText);
     let formIndex: FormIndex;
     if (project.formIndex === undefined) {
-      formIndex = await formIndexProvider.getIndex(projectTemplatePaths);
+      formIndex = pass ? await pass.staticForms(projectTemplatePaths, formIndexProvider.getIndex, readSource)
+        : await formIndexProvider.getIndex(projectTemplatePaths);
     } else {
       const formIndexPath = assertRelativePosixPath(
         project.formIndex,
@@ -355,7 +369,9 @@ async function checkProjectInternal(
       }
     }
 
+    pass?.select(project, inputs);
     for (const parsedFeature of parsedFeatures) {
+      const reused = pass?.reusable(parsedFeature.path, parsedFeature.feature);
       const start = diagnostics.length;
       diagnostics.push(
         ...measureSync(
@@ -389,6 +405,7 @@ async function checkProjectInternal(
             timing,
             "ruleEvaluation",
             () => checkFeatureRoutes({
+              reused,
               featureContractPath: parsedFeature.path,
               featureText: parsedFeature.text,
               feature: parsedFeature.feature,
@@ -405,6 +422,7 @@ async function checkProjectInternal(
           timing,
           "ruleEvaluation",
           () => checkFeatureForms({
+            reused,
             featureContractPath: parsedFeature.path,
             featureText: parsedFeature.text,
             feature: parsedFeature.feature,
@@ -413,7 +431,7 @@ async function checkProjectInternal(
         ),
       );
       const local = diagnostics.splice(start);
-      actions.push(...await collectEvidence(parsedFeature.feature, parsedFeature.path, formIndex, routeIndex, discovered, sourceFacts, local));
+      actions.push(...await collectEvidence(parsedFeature.feature, parsedFeature.path, formIndex, routeIndex, discovered, sourceFacts, local, reused));
       diagnostics.push(...local);
     }
 
@@ -448,7 +466,7 @@ async function checkProjectInternal(
 
     diagnostics.sort(compareDiagnostics);
     actions.sort((a,b) => compareText(actionRegistryKey(a.key), actionRegistryKey(b.key)));
-    for (const [file, text] of sourceTextCache) inputs.set(file, createContentDigest(await text));
+    for (const [file, text] of sourceTextCache) inputs.set(file, pass ? pass.digest(file, await text) : createContentDigest(await text));
     const analysisId = createContentDigest(JSON.stringify({
       compilerVersion: defaultProducerVersion, producerVersion, files: [...discovered].sort(compareText),
       inputs: [...inputs].sort(([a],[b]) => compareText(a,b)), actions, diagnostics,
@@ -463,6 +481,7 @@ async function checkProjectInternal(
     const manifest = project.deployment === "manifest" && report.status === "passed"
       ? await createRuntimeManifestV2(parsedFeatures, readSource, producerVersion, analysisId, project.emitPages !== false, formIndex)
       : undefined;
+    if (pass) await pass.finish(report, [...sourceTextCache.keys()], inputs, formIndex, project.formIndex !== undefined, snapshot, maxFileBytes);
     return {
       ok: true, report, ...(manifest ? { manifest } : {}),
       // Capture the actual parsed inputs of this check. No second filesystem walk.

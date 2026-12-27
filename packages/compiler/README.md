@@ -94,3 +94,8 @@ affected forms. The compiler exports indexProjectImpact, traceImpact and
 traceImpactFiles. The contract exports parseImpactIndex and parseImpactReport
 with impact-index-v1.schema.json and impact-report-v1.schema.json. A trace
 is advisory and cannot replace the full check.
+
+## Incremental checks
+
+Reuse `createIncrementalChecker({ verify: true })` and call `await checker.check({ root })` to compare against a full check. Optional `cacheDirectory` enables persistence.
+Use a trusted private directory outside the project. Discard the cache to start over.

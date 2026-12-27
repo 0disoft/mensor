@@ -30,6 +30,7 @@ import {
 } from "./paths.js";
 
 export function checkFeatureForms(options: {
+  readonly reused?: ReadonlyMap<string, unknown> | undefined;
   readonly featureContractPath: string;
   readonly featureText: string;
   readonly feature: FeatureContract;
@@ -40,7 +41,7 @@ export function checkFeatureForms(options: {
 
   for (let actionIndex = 0; actionIndex < options.feature.actions.length; actionIndex += 1) {
     const action = options.feature.actions[actionIndex];
-    if (action === undefined) {
+    if (action === undefined || options.reused?.has(action.id)) {
       continue;
     }
     const templateFile = assertRelativePosixPath(

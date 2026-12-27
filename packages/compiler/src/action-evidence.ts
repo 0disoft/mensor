@@ -9,10 +9,13 @@ import type { SourceFactIndex } from "./source-fact-index.js";
 export async function collectEvidence(
   feature: FeatureContract, contract: string, forms: FormIndex, routes: VerifiedRouteIndex | undefined,
   discovered: ReadonlySet<string>, sources: SourceFactIndex, diagnostics: DiagnosticV3[],
+  reused?: ReadonlyMap<string, ActionEvidence>,
 ): Promise<ActionEvidence[]> {
   const root = path.posix.dirname(contract);
   const evidence: ActionEvidence[] = [];
   for (const action of feature.actions) {
+    const cached = reused?.get(action.id);
+    if (cached) { evidence.push(cached); continue; }
     const template = joinProjectPath(root, action.form.template);
     const document = forms.documents.find(d => d.path === template)!;
     // checkFeatureForms has already established a unique linked form.

@@ -367,6 +367,14 @@ if (compiled.ok) {
   assert.deepEqual(JSON.parse(comparison.stdout).changes, []);
   await writeFile(path.join(consumerRoot, "comparison.json"), comparison.stdout);
   const cli = path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const cached = await capture(process.execPath, [
+      cli, "check", "valid", "--cache-dir", path.join(temporaryRoot, "incremental"), "--verify-cache", "--json",
+    ], consumerRoot);
+    assert.equal(cached.code, 0, cached.stderr);
+    assert.equal(cached.stdout, valid.stdout);
+    assert.equal(cached.stderr, "");
+  }
   const index = await capture(process.execPath, [cli, "impact-index", "valid", "--json"], consumerRoot);
   assert.equal(index.code, 0, index.stdout || index.stderr);
   await writeFile(path.join(consumerRoot, "impact.json"), index.stdout);

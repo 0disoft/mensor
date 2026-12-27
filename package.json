@@ -1,6 +1,6 @@
 {
   "name": "mensor-workspace",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -28,6 +28,7 @@
     "release:pack": "node scripts/pack-release-artifacts.mjs",
     "benchmark": "pnpm run build && node scripts/run-mutation-benchmark.mjs",
     "performance": "pnpm run build && node scripts/run-compiler-performance.mjs",
+    "performance:incremental": "pnpm run build && node scripts/run-incremental-performance.mjs 30",
     "performance:smoke": "pnpm run build && node scripts/run-compiler-performance.mjs --sizes 1000",
     "adoption": "pnpm run build && node scripts/run-adoption-pilot.mjs",
     "docker-integration": "pnpm run build && node scripts/run-docker-integration.mjs",

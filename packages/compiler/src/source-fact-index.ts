@@ -12,6 +12,7 @@ export function createSourceFactIndex(
   readSource: (file: string) => Promise<string>,
   timing?: CompilerTiming,
   readConcurrency = 8,
+  extract = extractModuleFact,
 ): SourceFactIndex {
   if (!Number.isInteger(readConcurrency) || readConcurrency < 1 || readConcurrency > 8) {
     throw new TypeError("Source read concurrency must be between 1 and 8.");
@@ -50,7 +51,7 @@ export function createSourceFactIndex(
     get(file) {
       let fact = facts.get(file);
       if (fact === undefined) {
-        fact = readAndParseSource(source, file, timing);
+        fact = readAndParseSource(source, file, timing, extract);
         facts.set(file, fact);
       }
       return fact;
@@ -62,14 +63,15 @@ export function createSourceFactIndex(
 async function readAndParseSource(
   sourceForFile: (file: string) => Promise<string>,
   file: string,
-  timing?: CompilerTiming,
+  timing: CompilerTiming | undefined,
+  extract: typeof extractModuleFact,
 ): Promise<ModuleFact> {
   const sourceText = await sourceForFile(file);
   const fact = timing === undefined
-    ? extractModuleFact(sourceText, file)
+    ? extract(sourceText, file)
     : timing.measureSync(
         "typescriptExtraction",
-        () => extractModuleFact(sourceText, file),
+        () => extract(sourceText, file),
       );
   if (fact.syntaxErrors.length > 0) {
     throw new InputFailure(

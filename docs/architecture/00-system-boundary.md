@@ -1,5 +1,13 @@
 # System Boundary
 
+## 1.3 incremental checks
+
+IncrementalPass tracks consumed content digests and widens reverse traversal
+to entire local modules. Extra dependency reads stay outside report identity.
+Only the opt-in checker can persist private analysis facts outside the root.
+The cache is disposable, trusted local state. It is never a runtime input
+or a portable comparison baseline. See [storage](../releasing/1.3.0.md).
+
 ## 1.2 impact review
 
 [Impact review](../releasing/1.2.0.md) is an optional reverse traversal over

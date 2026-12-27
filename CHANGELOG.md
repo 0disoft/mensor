@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.0] - Release candidate
+
+Reuse verified actions in opt-in incremental checks. Private disk caching
+and a full-check comparison mode are available in the compiler and CLI.
+See [1.3](docs/releasing/1.3.0.md).
+
 ## [1.2.0] - Release candidate
 
 Trace changed exports to forms across two revisions, including removed

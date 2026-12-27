@@ -28,7 +28,7 @@ function signature(symbol: ImpactSymbol): string {
     symbol.dependencies.map(d => [d.file, d.name, d.indirect])]);
 }
 
-function reverseWalk(symbols: Map<string, ImpactSymbol>, roots: readonly SymbolRef[]) {
+export function reverseWalk(symbols: ReadonlyMap<string, Pick<ImpactSymbol, "file" | "name" | "unknown" | "dependencies">>, roots: readonly SymbolRef[]) {
   const reverse = new Map<string, Link[]>();
   const uncertain: string[] = [];
   for (const [id, s] of symbols) {

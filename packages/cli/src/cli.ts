@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 
 import {
   checkProject,
+  createIncrementalChecker,
   compileProject,
   planMigration,
   snapshotProject,
@@ -82,6 +83,8 @@ Options:
   --baseline <path>  Passing baseline for compare or impact (root-relative).
   --current <path>   Current check for compare (root-relative).
   --renames <path>   Reviewed one-to-one action moves for compare.
+  --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
+  --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
   --config <path>    Root-relative project contract path.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
@@ -105,6 +108,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       strict: true,
       options: {
         config: { type: "string" },
+        "cache-dir": { type: "string", multiple: true },
+        "verify-cache": { type: "boolean" },
         file: { type: "string", multiple: true },
         export: { type: "string", multiple: true },
         baseline: { type: "string", multiple: true },
@@ -203,6 +208,13 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
   }
 
+  const cachePaths = stringArray(parsed.values["cache-dir"]) ?? [];
+  const verify = parsed.values["verify-cache"] === true;
+  const cacheDirectory = cachePaths[0];
+  if ((cachePaths.length || verify) && (command !== "check" || cachePaths.length !== 1 ||
+      !cacheDirectory || !path.isAbsolute(cacheDirectory))) {
+    return writeUsageFailure(options, "Use check --cache-dir <absolute private directory> [--verify-cache].", json, reportVersion);
+  }
   const baseline = stringArray(parsed.values["baseline"]);
   const current = stringArray(parsed.values["current"]);
   const renames = stringArray(parsed.values["renames"]);
@@ -577,7 +589,17 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     options.stdout(json ? manifestText : `Wrote runtime manifest to ${output}.\n`);
     return 0;
   }
-  const result = await checkProject(checkOptions);
+  const incremental = cacheDirectory
+    ? await createIncrementalChecker({ cacheDirectory, verify }).check(checkOptions)
+    : undefined;
+  if (incremental && !json && !sarif) {
+    const stats = incremental.stats;
+    options.stderr("Incremental " + stats.mode + " (" + stats.storage + "): " +
+      stats.reusedActions + " actions, " + stats.reusedModules + " modules and " +
+      stats.reusedDocuments + " documents reused" +
+      (verify ? stats.verified ? ", full check matched" : ", full result used" : "") + ".\n");
+  }
+  const result = incremental?.result ?? await checkProject(checkOptions);
   if (!result.ok) {
     const exitCode = result.failure.kind === "configuration" ? 2 : 3;
     writeFailure(options, result.failure, json, reportVersion, config ?? "mensor.project.jsonc");

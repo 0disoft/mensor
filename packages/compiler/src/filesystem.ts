@@ -318,6 +318,7 @@ export async function discoverProjectSnapshot(
   maxTotalBytes: number,
   maxDepth: number,
   explicitEvidence: readonly string[] = [],
+  parallelStats = false,
 ): Promise<ProjectSnapshot> {
   const safeSourceRoot = assertRelativePosixPath(sourceRoot, "sourceRoot");
   await assertPathHasNoSymlink(root, safeSourceRoot, true);
@@ -349,7 +350,16 @@ export async function discoverProjectSnapshot(
     }
 
     entries.sort((left, right) => compareText(left.name, right.name));
-    for (const entry of entries) {
+    // Speculate only within a bounded batch. Consume errors and count bytes
+    // in the original traversal order, including at directory boundaries.
+    let batch = new Map<string, PromiseSettledResult<ProjectFileStat>>();
+    for (const [index, entry] of entries.entries()) {
+      if (parallelStats && index % 32 === 0) {
+        const names = entries.slice(index, index + 32).filter(e => e.isFile() && !e.isSymbolicLink()).map(e => e.name);
+        const results = await Promise.allSettled(names.map(name =>
+          lstat(fromProjectPath(root, joinProjectPath(relativeDirectory, name)), { bigint: true })));
+        batch = new Map(names.map((name, i) => [name, results[i]!]));
+      }
       const relativeEntry = joinProjectPath(relativeDirectory, entry.name);
       if (entry.isSymbolicLink()) {
         continue;
@@ -368,7 +378,9 @@ export async function discoverProjectSnapshot(
         }
         let stats;
         try {
-          stats = await lstat(fromProjectPath(root, relativeEntry), { bigint: true });
+          const prefetched = batch.get(entry.name);
+          if (prefetched?.status === "rejected") throw prefetched.reason;
+          stats = prefetched?.value ?? await lstat(fromProjectPath(root, relativeEntry), { bigint: true });
         } catch (error) {
           throw filesystemFailure(
             error,

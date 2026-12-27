@@ -16,7 +16,7 @@ evidence.
 ## Commands
 
 ```text
-mensor check [root] [--config <path>] [--json] [--report-version 3] [--sarif]
+mensor check [root] [--cache-dir <absolute-path> [--verify-cache]] [--config <path>] [--json] [--report-version 3] [--sarif]
 mensor impact-index [root] [--config <path>] [--json]
 mensor impact [root] --baseline <path> --current <path> [--file <path> --export <name>] [--renames <path>] [--json]
 mensor snapshot [root] [--config <path>] [--json]
@@ -29,6 +29,10 @@ mensor index-ts-forms [root] --source <path> --tag <identifier> [--out <path>] [
 mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-config <path> --renderer <path> [--out <path>] [--json]
 ```
 
+- Only check accepts --cache-dir. Use a private absolute directory outside
+  the project. Optional --verify-cache compares against a full check and
+  requires --cache-dir. Cache stats appear only on human stderr.
+  See [incremental checks](../releasing/1.3.0.md).
 - `root` defaults to the current working directory.
 - `--config` defaults to `mensor.project.jsonc` inside `root`.
 - `--json` selects the canonical machine-readable report.
@@ -160,7 +164,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   "status": "error",
   "failure": {

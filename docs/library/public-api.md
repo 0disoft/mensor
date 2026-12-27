@@ -1,5 +1,13 @@
 # Public API
 
+## 1.3 incremental checks
+
+createIncrementalChecker(options?: IncrementalOptions) returns an IncrementalChecker.
+Its check(CheckProjectOptions) resolves to IncrementalResult with result
+(CheckProjectResult) and stats (IncrementalStats). Reuse the instance for
+memory hits or pass cacheDirectory for private disk storage. Set verify to
+compare with checkProject. See [examples](../releasing/1.3.0.md).
+
 ## 1.2 impact review
 
 [Impact review](../releasing/1.2.0.md) is an optional reverse traversal over
