@@ -11,7 +11,7 @@ import { compileRules } from '../v2/rules.ts';
 import { allowsStep } from '../v2/native.ts';
 import { respond } from '../v2/response.ts';
 import { validateRequest } from '../v2/validation.ts';
-import { freeze } from '../v2/graph.ts';
+import { freeze, hash } from '../v2/graph.ts';
 import { type Plan, type Graph, type Definition, type ActionInput, source } from './graph.ts';
 import { applyChanges, applyPatch, checkPatch, checkSnapshot, type Patch, type Snapshot } from './edit.ts';
 import { captureInverses, compensation, type UndoReference } from './undo.ts';
@@ -36,6 +36,7 @@ export type EditAccess<P> = Readonly<{
 export type EditHooks<P extends object> = Shared<P> & {
   store: AtomicStore;
   retention?: number;
+  build?: string;
   compaction?: HistoryPolicy;
   validationReuse?: ValidationReuse<P>;
   reapply?: 'observe' | 'auto';
@@ -212,6 +213,37 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             );
           }
           if (base.epoch !== epoch) return result('conflict');
+          const deployment = state.deployment;
+          if (deployment && (deployment.build !== hooks.build || deployment.graph !== graph.digest))
+            return result('conflict');
+          const requested = original ?? patch;
+          const link = deployment?.links.find(
+            (l) => l.before === requested.batchId || l.after === requested.batchId,
+          );
+          if (original && deployment?.links.some((l) => l.before === patch.batchId || l.after === patch.batchId))
+            return result('conflict');
+          if (link && deployment) {
+            if (link.owner !== owner) denied();
+            if (
+              link[deployment.side] !== requested.batchId ||
+              link.baseCommit !== requested.baseCommit ||
+              (await hash(patch.changes)) !== link.fingerprint
+            )
+              return result('conflict');
+            const other = link[deployment.side === 'before' ? 'after' : 'before'];
+            const mapped = state.history.find((h) => h.receipt.patch.batchId === other);
+            if (mapped) {
+              if (mapped.owner !== owner) denied();
+              if (
+                original ||
+                ref ||
+                mapped.receipt.patch.baseCommit !== patch.baseCommit ||
+                canonicalJson(mapped.receipt.patch.changes) !== canonicalJson(patch.changes)
+              )
+                return result('conflict');
+              return result('confirmed', { ...mapped.receipt, patch });
+            }
+          }
           const prior = state.history.find((h) => h.receipt.patch.batchId === patch.batchId);
           if (prior && prior.owner !== owner) denied();
           if (prior && canonicalJson(prior.receipt.patch) !== canonicalJson(patch)) return result('conflict');
@@ -232,6 +264,8 @@ export function createEditRouter<P extends object>(graph: Graph, hooks: EditHook
             }
             return result('confirmed', prior.receipt);
           }
+          if (!link && deployment?.links.some((l) => patch.changes.some((op) => l.operations.includes(op.opId))))
+            return result('conflict');
           if (patch.baseCommit < state.floor || state.expired.includes(patch.batchId)) return result('expired');
           if (ref) {
             if (ref.commit <= state.floor) return result('expired');

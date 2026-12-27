@@ -141,16 +141,39 @@ assert.equal(compacted.segment.base.commit, 2);
 assert.equal(compacted.floor, 3);
 const late = state.history[0].receipt.patch;
 assert.equal((await browser.submitEdit(plan, late, token, 'commit', options)).status, 'expired');
+const candidate = await sdk.defineForm({
+  ...graph.definition,
+  fields: { ...graph.definition.fields, a: { ...graph.definition.fields.a, name: 'renamed' } },
+  actions: { save: { ...graph.definition.actions.save, path: '/next' } },
+});
+const before = { build: 'A', graph },
+  after = { build: 'B', graph: candidate };
+const approval = await sdk.reviewEditTransition(before, after, 'save');
+const transition = await sdk.createEditTransition(before, after, approval);
+const pending = browser.patchEnvelope(plan, compacted.snapshot, 'original', [
+  { opId: 'original', reads: ['a'], dependsOn: [], change: { op: 'set', name: 'a', values: ['later'] } },
+]);
+const original = browser.captureEditQueue(plan, compacted.snapshot, [pending], policy);
+await transition.activate(store, 'sheet', compacted.version);
+const moved = await transition.transfer(store, 'A', original, policy, (ctx) => ctx.scope === 'alice');
+assert.equal(moved.status, 'ready');
+assert.notEqual(moved.draft.patch.batchId, pending.batchId);
 db.close();
 const reopened =
   runtime === 'bun'
     ? new (await import('bun:sqlite')).Database('queue-bun.db')
     : new (await import('node:sqlite')).DatabaseSync('queue-node.db');
-const restored = await sdk.restoreHistory(sdk.sqliteStore(reopened), plan, 'sheet', compacted.version);
+const activeStore = sdk.sqliteStore(reopened);
+const active = await sdk.current(activeStore, candidate.plans.save, 'sheet');
+const back = await transition.rollback(activeStore, 'sheet', active.version);
+const returned = await transition.transfer(activeStore, 'B', moved.draft, policy, (ctx) => ctx.scope === 'alice');
+assert.equal(returned.status, 'ready');
+assert.deepEqual(returned.draft, original);
+const restored = await sdk.restoreHistory(activeStore, plan, 'sheet', back.version);
 assert.deepEqual(restored.snapshot, compacted.snapshot);
 assert.deepEqual(restored.used, compacted.used);
 assert.equal(restored.floor, 3);
 assert.equal(restored.segment.base.commit, 0);
 reopened.close();
-console.log(runtime, 'SQLite checkpoint, delayed replay and history rollback passed');
+console.log(runtime, 'SQLite checkpoint, delayed replay, A-B-A transfer and history rollback passed');
 console.log(runtime, 'queue restart before dispatch, after commit and after acknowledgement passed');

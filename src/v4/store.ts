@@ -7,6 +7,7 @@ import { checkSnapshot, type Snapshot, type Patch } from './edit.ts';
 export type Receipt = Readonly<{ format: 'typehtml-receipt/4'; patch: Patch; commit: number }>;
 export type HistorySegment = Readonly<{ base: Snapshot; prefix: readonly Receipt[] }>;
 export type RecordState = Readonly<{
+  deployment?: import('./transition.ts').Deployment;
   segment?: HistorySegment & { previous?: string; migrating?: boolean };
   staged?: boolean;
   legacy?: import('../v3/protocol.ts').Snapshot;
@@ -228,6 +229,13 @@ export async function resumeWrites(store: AtomicStore, plan: Plan, id: string) {
 export function retained(state: RecordState, commit: number) {
   const removed = state.history.filter((h) => h.receipt.commit <= commit);
   const segment = state.segment;
+  const deployment = state.deployment;
+  const expired = state.expired.concat(removed.map((h) => h.receipt.patch.batchId));
+  const links = deployment?.links.filter((link) => {
+    if (link.baseCommit >= commit) return true;
+    for (const id of [link.before, link.after]) if (!expired.includes(id)) expired.push(id);
+    return false;
+  });
   return {
     ...state,
     ...(segment && {
@@ -240,7 +248,8 @@ export function retained(state: RecordState, commit: number) {
       },
     }),
     floor: commit,
-    expired: [...state.expired, ...removed.map((h) => h.receipt.patch.batchId)],
+    expired,
+    ...(deployment && links && { deployment: { ...deployment, links } }),
     history: state.history.filter((h) => h.receipt.commit > commit),
   };
 }

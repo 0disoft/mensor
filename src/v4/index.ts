@@ -35,5 +35,12 @@ export type { Address, Issue } from '../v2/address.ts';
 export { InMemoryIdempotencyStore } from '../form/idempotency-memory.ts';
 export type { Receipts, AsyncReceipts } from '../v2/receipt.ts';
 export * from './release.ts';
+export {
+  reviewEditTransition,
+  createEditTransition,
+  type EditApproval,
+  type EditBuild,
+  type TransferResult,
+} from './transition.ts';
 export { restoreHistory, type HistoryPolicy } from './compaction.ts';
 export { createRuleCache, rowRule, type RuleCache, type RowCheck, type ValidationReuse } from './reuse.ts';
