@@ -7,7 +7,6 @@ import {
   rmdir,
   unlink,
 } from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
 import * as path from "node:path";
 
 let temporaryFileCounter = 0;
@@ -36,17 +35,19 @@ export async function writeCanonicalArtifactAtomic(
     resolvedParent,
     `.${path.basename(outputPath)}.${process.pid}.${temporaryFileCounter += 1}.tmp`,
   );
-  let handle: FileHandle | undefined;
+  // Only an exclusive create gives this writer ownership of the temp path.
+  const handle = await open(temporaryPath, "wx", 0o600);
   try {
-    handle = await open(temporaryPath, "wx", 0o600);
-    await handle.writeFile(text, "utf8");
-    await handle.sync();
-    await handle.close();
-    handle = undefined;
+    try {
+      await handle.writeFile(text, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(temporaryPath, outputPath);
-  } finally {
-    await handle?.close().catch(() => undefined);
+  } catch (error) {
     await unlink(temporaryPath).catch(() => undefined);
+    throw error;
   }
 }
 
