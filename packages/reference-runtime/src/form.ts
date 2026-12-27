@@ -109,7 +109,7 @@ export function decodeActionInput(
         `Action ${JSON.stringify(action.id)} binds an unknown schema property.`,
       );
     }
-    const values = fields[binding.name];
+    const values = Object.hasOwn(fields, binding.name) ? fields[binding.name] : undefined;
     if (values === undefined) {
       if (binding.decode.kind === "checkbox") {
         decoded[propertyName] = binding.decode.missing;

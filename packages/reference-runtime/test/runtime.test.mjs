@@ -348,3 +348,31 @@ test("keeps guard, handler, redirect, and header failures generic", async () => 
     assert.equal(await response.text(), "Internal server error.\n");
   }
 });
+
+test("inherited names count only when submitted as form fields", async () => {
+  const body = "title=Ship&count=2&ratio=0.5&priority=high&_csrf=token";
+  for (const required of [true, false]) {
+    const config = manifest();
+    const action = config.actions[0];
+    const { schema, formCodec } = action.input;
+    formCodec.bindings.find(binding => binding.name === "tag").name = "toString";
+    if (!required) schema.required = schema.required.filter(name => name !== "tags");
+    let observed;
+    const runtime = createReferenceRuntime({
+      manifest: config,
+      actionGuard: () => ({ allowed: true }),
+      handlers: {
+        [action.handlerId]: ({ input }) => {
+          observed = input;
+          return { kind: "redirect", location: "/tasks" };
+        },
+      },
+    });
+    assert.equal((await runtime.handle(request(body))).status, required ? 400 : 303);
+    if (required) assert.equal(observed, undefined);
+    else assert.equal(Object.hasOwn(observed, "tags"), false);
+    const submitted = await runtime.handle(request(body + "&toString=runtime&toString=tests"));
+    assert.equal(submitted.status, 303);
+    assert.deepEqual(observed.tags, ["runtime", "tests"]);
+  }
+});
