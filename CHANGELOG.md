@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.5.0
+
+- Added [selective undo](docs/MIGRATING_V4.md#undoing-one-confirmed-edit-45) for opted-in document edits. Preview and confirmation check ownership, current permissions and subsequent dependencies. Compensation creates a new commit and restores deleted rows with fresh identities.
+
 ## 4.4.0
 
 - Added [restartable edit queues](docs/MIGRATING_V4.md#restarting-an-edit-queue-44) with host-controlled text persistence, ordered receipt lookup and explicit dispatch. Ordinary v4 drafts remain unsubmitted on open.

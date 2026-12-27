@@ -169,6 +169,28 @@ Provide one writer per storage key and an atomic `persist(draftOrNull)` callback
 - `empty` means the persisted queue was cleared. A v4 draft without queue metadata returns `unsubmitted` and remains available as `queue.unsubmitted`. No past delivery is inferred. Earlier v3 drafts still require manual comparison.
 - Before disabling, call `queue.stop()`, await outstanding operations and keep unresolved records. Reopen for lookup and reconcile before returning to manual editing. Do not dispatch the outer draft separately. Browser storage deletion, cross-tab coordination and indefinite offline recovery are outside this contract.
 
+## Undoing one confirmed edit (4.5)
+
+Opt in on the edit router after migration. Set `undo.fields` to the exact wire names whose prior values the store may retain. Start with one reversible text field such as `n`. Allowing a collection path such as `rows` permits structural edits including retention and restoration of **all fields and descendants** of removed rows. Use this only for collections whose entire contents may be retained and disclosed to the authorized editor. A scalar inside an existing row needs its own exact path. Normal receipts still contain the submitted patch.
+
+Provide `undo.allow(ctx)` to check current permission to view the old value and reverse the selected operation. The server checks document access and original principal scope first. Validation and `authorize` also run on both preview and commit, with `ctx.compensates` identifying the original commit and operation. Keep hooks free of side effects.
+
+```ts
+import { previewUndo, commitUndo } from '@0disoft/typehtml/v4/browser';
+
+const proposal = await previewUndo(plan, savedReceipt, selectedOpId, csrf);
+if (proposal.status === 'preview' && await confirmChanges(proposal.patch.changes)) {
+  const result = await commitUndo(plan, proposal, csrf);
+  if (result.status === 'confirmed') await reloadAuthorizedDocument();
+}
+```
+
+Offer only successful previews. Each selects one original operation. A nested row restoration can include several insertions and a move. Restored rows receive new generations. A preview never reserves a write. Preserve the exact proposal and submit it through `commitUndo`. The server reconstructs the change at confirmation, rejects a stale or modified patch and atomically appends a new commit with the source reference. For a lost response use `lookupEdit(plan, proposal.patch, csrf)`. Never replay the original edit.
+
+Later dependent operations, including in the same batch, block undo. Shared rules, opaque validators with later work and same-collection structural changes are handled conservatively. Missing history, prior compensation, unavailable inverses and oversized inverse patches require manual review. Budget for the preview lookup and the encoded compensation in the action limits. Expiry removes inverse data with the original receipt. There is no backfill for older records or undo of a compensation.
+
+Remove the undo hook to stop capturing inverses and accepting new compensation requests. Existing commits remain in history under normal retention. Keep the atomic store intact. This feature only changes document data. It cannot refund payments, cancel orders or undo external side effects.
+
 ## Wire and operations
 
 - Form /5 compiles to typehtml-compiled-form/3. Use typehtml-transport/4 with /_th/v4/, application/vnd.typehtml.submission-v5+json and typehtml-submission-result/5. Do not manufacture URLs or substitute the protocol label on an older plan.
