@@ -76,6 +76,8 @@ assert.equal(outcome.status, 'confirmed');
 assert.deepEqual(await browser.submitEdit(plan, draft.patch, 'token', 'commit', options), outcome);
 const state = await sdk.current(store, plan, 's1');
 assert.equal(state.history.length, 1);
+assert.equal(browser.rewriteEdit, sdk.rewriteEdit);
+assert.deepEqual(browser.inspectEditConflicts(plan, draft, state.snapshot), { status: 'review', conflicts: [] });
 const recovered = await browser.lookupEdit(plan, draft.patch, 'token', options);
 assert.deepEqual(recovered.receipt, outcome.receipt);
 // Compare all data across the strict JSON and SQLite object prototypes.

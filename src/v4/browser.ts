@@ -10,6 +10,7 @@ import { checkSnapshot, type Snapshot, type createEditSession, checkPatch, type 
 import type { Receipt } from './store.ts';
 
 export * from './edit.ts';
+export * from './conflicts.ts';
 export { controlName, type Result } from '../v2/client.ts';
 export { feedback, createSubmissionController } from '../v2/enhance.ts';
 export { bindIssues, issueMessages } from '../v2/bindings.ts';

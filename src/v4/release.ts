@@ -3,21 +3,10 @@ import { v4Protocol } from '../form/action-protocol.ts';
 import { inspectHtml } from '../v2/doctor.ts';
 import { freeze, hash, keys } from '../v2/graph.ts';
 import { source, token, type Graph } from './graph.ts';
-import { applyPatch, checkPatch, checkSnapshot, type Snapshot, type Draft } from './edit.ts';
+import { checkDraft, applyPatch, checkPatch, checkSnapshot, type Snapshot, type Draft } from './edit.ts';
 import type { Receipt } from './store.ts';
-
-const features = ['field-id/1', 'generation/1', 'atomic-commit/1', 'result/5'] as const;
-export type Extensions = Readonly<Record<string, unknown>>;
-function extensions(data: unknown) {
-  keys(data);
-  if (
-    data &&
-    typeof data === 'object' &&
-    'required' in data &&
-    (!Array.isArray(data.required) || data.required.some((v) => !features.includes(v)))
-  )
-    throw new TypeError('unsupported required feature');
-}
+import { features, extensions, type Extensions } from './extensions.ts';
+export type { Extensions } from './extensions.ts';
 export function buildManifest(graph: Graph, build: string) {
   source(graph);
   token(build);
@@ -44,9 +33,7 @@ export async function doctor(graph: Graph, html: string) {
   return { ...report, format: 'typehtml-html-check/5' } as const;
 }
 export function preflightDraft(graph: Graph, draft: Draft) {
-  keys(draft, ['format', 'base', 'patch', 'extensions']);
-  if (draft.format !== 'typehtml-draft/2') throw new TypeError('expected typehtml-draft/2');
-  extensions(draft.extensions);
+  checkDraft(draft);
   const plan = graph.plans[draft.base.actionId];
   if (!plan?.documentScope) throw new TypeError('unknown draft action');
   applyPatch(plan, draft.base, draft.patch);

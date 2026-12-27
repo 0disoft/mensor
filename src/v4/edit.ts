@@ -1,3 +1,4 @@
+import { extensions } from './extensions.ts';
 import { resolveField } from '../v2/decode.ts';
 import { keys, freeze } from '../v2/graph.ts';
 import { type Change as Operation, applyPatch as changeEntries } from '../v2/patch.ts';
@@ -227,6 +228,11 @@ export function applyPatch(plan: Plan, base: Snapshot, patch: Patch): Snapshot {
     state = advance(plan, state, op.change, op.opId);
   }
   return copy(state);
+}
+export function checkDraft(draft: Draft) {
+  keys(draft, ['format', 'base', 'patch', 'extensions']);
+  if (draft.format !== 'typehtml-draft/2') throw new TypeError('expected typehtml-draft/2');
+  extensions(draft.extensions);
 }
 export function captureDraft(plan: Plan, base: Snapshot, patch: Patch): Draft {
   applyPatch(plan, base, patch);
