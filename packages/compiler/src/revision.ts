@@ -1,3 +1,4 @@
+import { rules, requireProducer } from "./static-policy.js";
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -16,8 +17,7 @@ import type { CompileProjectOptions } from "./types.js";
 
 export const encode = (data: unknown) => JSON.stringify(data, null, 2) + "\n";
 export const fingerprint = (data: unknown) => digest(encode(data));
-export const rules = "mensor-static-2.0.0";
-const staticProducers = new Set(["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0"]);
+export { rules };
 
 export function requireValue<T>(result: ContractResult<T>, label: string): T {
   if (!result.ok) throw new Error(label + " failed validation.");
@@ -110,14 +110,15 @@ export function projectIndex(index: ImpactIndexV2, pair: (id: string, key: Actio
 export function comparisonIndex(index: ImpactIndex, version: string): ImpactIndex {
   const { snapshot } = index;
   const { report } = snapshot;
-  if (report.producer.version === version || !staticProducers.has(version) || !staticProducers.has(report.producer.version)) {
-    return index;
-  }
+  requireProducer(report.producer.version);
+  requireProducer(version);
+  if (report.producer.version === version) return index;
   return { ...index, snapshot: { ...snapshot, report: { ...report, producer: { ...report.producer, version } } } };
 }
 
 export function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: string[] | null,
   previous: readonly LedgerEntry[], parent: string | null, inspect?: typeof pageSubmissions) {
+  requireProducer(full.producer.version);
   const { runtime, graph } = projectGraph(full, index, true);
   if (inspect) {
     // Packed inputs already passed the object validators before projection.
@@ -131,7 +132,7 @@ export function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features
   const { report } = index.snapshot;
   const inventory = serializeRuntimeManifestV3(full);
   if (index.snapshot.inventoryDigest !== digest(inventory) ||
-      full.actions.length !== report.actions.length || !staticProducers.has(full.producer.version) ||
+      full.actions.length !== report.actions.length ||
       full.analysisId !== report.analysisId || report.producer.version !== full.producer.version) {
     throw new Error("Incomplete or mixed release inventory.");
   }
@@ -190,6 +191,7 @@ export async function readRevision(root: string, directory: string, expected: st
   const index = requireValue(parseImpactIndexV2(await read("impact.json")), "Impact index");
   const ledgerText = await read("ledger.json");
   if (!validateReleaseV1(marker)) throw new Error("Invalid release marker.");
+  requireProducer(full.producer.version, name(marker["rules"]));
   const files = object(marker["files"], ["inventory.json","manifest.json","impact.json","submissions.json","ledger.json"]);
   if (files["ledger.json"] !== digest(ledgerText)) throw new Error("Release component mismatch: ledger.json");
   const history = readHistory(ledgerText);

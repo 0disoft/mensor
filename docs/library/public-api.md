@@ -1,5 +1,9 @@
 # Public API
 
+## 2.5 producer compatibility
+
+compareEvidence and traceImpact reject unsupported producer versions before private normalization. Existing public signatures, release IDs, schema versions and static rules remain unchanged. See [supported inputs](../releasing/2.5.0.md).
+
 createReferenceRuntime validates and freezes its private v3 manifest copy. Invalid manifests and registry mismatches throw ReferenceRuntimeConfigurationError. Editing a prepared review summary, template or previous result cannot alter subsequent verification. Save an edited order separately and verify its serialized text against the original context.
 
 ## 2.4 mixed deployment recovery

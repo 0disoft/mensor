@@ -1,3 +1,4 @@
+import { defaultProducerVersion } from "./producer-version.generated.js";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
 
@@ -72,7 +73,6 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "2.4.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;

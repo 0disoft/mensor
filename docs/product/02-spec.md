@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.5 producer compatibility
+
+A package upgrade must prove that the candidate can read its own revisions and reviewed historical releases. Static comparisons require both producer versions to be explicitly approved, including same-version inputs. No new deployment rules or output schema are introduced.
+
 A user may edit a proposed rollout without changing the constraints used to judge it. Each review result preserves its own retained evidence. Legacy fixtures require explicit replay.
 
 ## 2.4 mixed deployment recovery

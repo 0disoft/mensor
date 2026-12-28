@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.5.0] - Local release candidate
+
+[Producer compatibility](docs/releasing/2.5.0.md) pins historical releases, checks candidate self-read and requires explicit approval for static comparisons. Compiler metadata and CLI help follow their package versions.
+
 ## [2.4.0] - Local release candidate
 
 [Read-only recovery checks](docs/releasing/2.4.0.md) verify mixed route providers, active pages and explicit atomic transitions after an interrupted deployment.

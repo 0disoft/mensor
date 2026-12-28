@@ -1,3 +1,4 @@
+import { requireProducer } from "./static-policy.js";
 import { writeFile } from "node:fs/promises";
 import {
   checkImpactIndexV2, isRuntimeManifestV3Shape, validateReleaseV1, type RevisionRef,
@@ -117,6 +118,7 @@ async function unpack(root: string, text: string) {
     if (!validateReleaseV1(marker) || digest(bounded(encode(marker))) !== ref.id) throw new Error("Packed release pin mismatch.");
     const inventory = row["inventory"];
     if (!isRuntimeManifestV3Shape(inventory)) throw new Error("Invalid packed inventory.");
+    requireProducer(inventory.producer.version, name(marker["rules"]));
     const index = requireValue(checkImpactIndexV2(row["index"]), "Packed impact index");
     let pageBytes = componentLimit;
     const full = { ...inventory, pages: inventory.pages.map(page => {

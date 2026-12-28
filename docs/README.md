@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.5 producer compatibility
+
+Start with the [2.5 producer compatibility guide](releasing/2.5.0.md) when evaluating a new package set.
+
 ## 2.4 mixed deployment recovery
 
 Verify an explicit recovery sequence after an interrupted mixed deployment. See the [recovery guide](releasing/2.4.0.md).

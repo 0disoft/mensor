@@ -1,5 +1,9 @@
 # Command Contract
 
+## 2.5 producer compatibility
+
+The first line of --help uses the same full package version as --version. compare and impact reject unapproved static producers even if both versions match. Check the original package versions before retrying. See the [compatibility guide](../releasing/2.5.0.md).
+
 A valid 1.x feature on the default check exits 2 with a FeatureContract v2 migration hint. Use `mensor migration-v1 check` only for replay. Unknown commands exit 2 with a help hint.
 
 ## 2.4 mixed deployment recovery
@@ -20,7 +24,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.4.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.5.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 

@@ -1,5 +1,9 @@
 # Validation
 
+## 2.5 producer compatibility
+
+Run pnpm run typecheck and pnpm run check. The release-check command runs typecheck before the replay gate, including on a clean checkout. After installing all four candidate tarballs in a separate consumer directory, run node scripts/smoke-producer-replay.mjs <candidate> and node scripts/smoke-recovery.mjs <2.0> <2.3> <2.4> <candidate> under Node 22 and 24. The optional fourth installation must match the original order, packed review and mixed recovery outcomes. See the [replay protocol](docs/releasing/2.5.0.md).
+
 The [2.4 release review](docs/releasing/2.4.0-review.md) records local scope and pending external gates. The package and registry smoke scripts share scripts/lib/persistent-consumer.mjs. Both check default 2.x workflows separately from migration-only commands.
 
 ## 2.4 mixed deployment recovery

@@ -6,8 +6,9 @@ import path from "node:path";
 import { installed } from "./lib/installed-consumer.mjs";
 import { createPerformanceProject } from "./lib/performance-projects.mjs";
 
-const dirs = process.argv.slice(2);
-if (dirs.length !== 3) throw new Error("Supply trusted installations of 2.0, 2.3 and 2.4.");
+const dirs = process.argv.slice(2, 5);
+const candidate = process.argv[5] ? await installed(process.argv[5]) : null;
+if (dirs.length !== 3 || process.argv.length > 6) throw new Error("Supply trusted installations of 2.0, 2.3 and 2.4.");
 const apps = await Promise.all(dirs.map(installed));
 assert.deepEqual(apps.map(a=>a.cli.cliVersion),["2.0.0","2.3.0","2.4.0"]);
 const [old,prior,current] = apps;
@@ -48,6 +49,10 @@ try {
   assert.deepEqual((await current.compiler.prepareReview(root,"review.json")).verify(order),expected);
   await prior.compiler.packReview(root,"review.json","2.3.pack");
   assert.deepEqual((await current.compiler.preparePackedReview(root,"2.3.pack")).verify(order),expected);
+  if (candidate) {
+    assert.deepEqual((await candidate.compiler.prepareReview(root,"review.json")).verify(order),expected);
+    assert.deepEqual((await candidate.compiler.preparePackedReview(root,"2.3.pack")).verify(order),expected);
+  }
   const target=original.summary.start;
   const start=original.summary.target.map(row=>row.action?
     {...row,provider:row.action.endsWith("0")?b.id:c.id}:row);
@@ -63,6 +68,13 @@ try {
       {cwd:root,encoding:"utf8"});
     assert.equal(result.status,code,result.stderr || result.stdout);
     assert.deepEqual(JSON.parse(result.stdout),report);
+    if (candidate) {
+      assert.deepEqual(await candidate.compiler.checkRecovery(root,"recovery.json"),report);
+      const replay = spawnSync(process.execPath,[candidate.bin,"recovery-check",".","--recovery","recovery.json","--json"],
+        {cwd:root,encoding:"utf8"});
+      assert.equal(replay.status,code,replay.stderr || replay.stdout);
+      assert.deepEqual(JSON.parse(replay.stdout),report);
+    }
   }
   const manifest=current.contract.parseRuntimeManifestV3(await read("d/manifest.json")).value;
   const register=fn=>Object.fromEntries(manifest.actions.map(action=>[action.id,fn]));

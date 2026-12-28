@@ -130,6 +130,13 @@ for (const [description, pattern] of [
   }
 }
 
+if (failures.length === 0) {
+  const compiler = await import("../packages/compiler/dist/src/public.js");
+  const { approvedProducers } = await import("../packages/compiler/dist/src/static-policy.js");
+  const { checkProducerReplay } = await import("./lib/check-producer-replay.mjs");
+  await checkProducerReplay(compiler, workspace.version, approvedProducers);
+}
+
 if (failures.length > 0) {
   console.error(failures.join("\n"));
   process.exitCode = 1;

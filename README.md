@@ -14,18 +14,20 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `2.4.0` is the current release candidate. The last published preview
+Version `2.5.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/2.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 2.4.0 is published, use the following command. For local evaluation use
+After 2.5.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@2.4.0
+pnpm add --save-dev @0disoft/mensor-cli@2.5.0
 ```
+
+See the [2.5 producer compatibility guide](docs/releasing/2.5.0.md) before mixing revisions.
 
 See [2.4 recovery checks](docs/releasing/2.4.0.md) for interrupted deployments, [2.3 packed review](docs/releasing/2.3.0.md) for portable review and [2.2 composition](docs/releasing/2.2.0.md) for partial bundles and [2.1 action history](docs/releasing/2.1.0.md) for multi-generation checks. Read the [2.0 migration and rollback guide](docs/releasing/2.0.0.md) before using this local candidate. Release approval is pending.
 
@@ -58,7 +60,7 @@ node packages/cli/dist/src/bin.js bundle examples/mensor-trial --genesis --out f
 Expect schemaVersion 4 and status passed, then scope full and a release ID.
 Keep that ID with `examples/mensor-trial/first/release.json`. Use it as
 `--parent-id` with `--parent first` and a fresh output for the next revision.
-Remove the trial script and example when finished. See the [release review](docs/releasing/2.4.0-review.md).
+Remove the trial script and example when finished. See the [previous 2.4 release review](docs/releasing/2.4.0-review.md).
 
 ## 1.x replay reference
 

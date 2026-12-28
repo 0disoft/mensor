@@ -1,3 +1,4 @@
+import { comparisonVersion } from "./static-policy.js";
 import { serializeRuntimeManifestV2, validateReviewContextV1, validateRolloutOrderV2 } from "@0disoft/mensor-contract";
 import { pageSubmissions, compareFields } from "./submission-domain.js";
 import { InputFailure } from "./paths.js";
@@ -42,7 +43,7 @@ export function parseContext(text: string) {
 
 function project(revision: Revision) {
   const { runtime, graph } = projectGraph(revision.manifest, revision.index);
-  const index = comparisonIndex(graph, "2.0.0");
+  const index = comparisonIndex(graph, comparisonVersion);
   const producer = index.snapshot.report.producer;
   const manifest = { ...runtime, producer };
   return { text: serializeRuntimeManifestV2(manifest), index: encode(index), manifest, graph: index };

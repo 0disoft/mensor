@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.5 producer compatibility
+
+scripts/generate-compiler-version.mjs derives the compiler producer constant from packages/compiler/package.json during build and typecheck. packages/compiler/src/static-policy.ts separately owns the approved versions for mensor-static-2.0.0 and the private comparison version. Both directory and packed readers check policy. Normalization affects only private comparator inputs. Stored producer metadata and release digests remain unchanged.
+
 The runtime freezes the parsed v3 manifest before indexing routes. Prepared reviews isolate caller-visible plans and retention rows from the verifier. CI compares pinned 1.x evidence through migration-v1 and exercises default 2.x exports with installed packages.
 
 ## 2.4 mixed deployment recovery

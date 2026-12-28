@@ -10,6 +10,11 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
   persistent.actions[0].persistentId = "act_consumer1";
   await writeFile(featurePath, JSON.stringify(persistent));
   const official = path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js");
+  const version = await capture(process.execPath, [official, "--version"], consumerRoot);
+  const help = await capture(process.execPath, [official, "--help"], consumerRoot);
+  assert.equal(version.code, 0);
+  assert.equal(help.code, 0);
+  assert.equal(help.stdout.split("\n")[0], "Mensor " + version.stdout.trim());
   const legacy = await capture(process.execPath, [official, "check", "valid", "--json"], consumerRoot);
   assert.equal(legacy.code, 2);
   assert.match(JSON.parse(legacy.stdout).failure.message, /FeatureContract v2.*migration-v1/);

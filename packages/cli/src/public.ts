@@ -6,7 +6,7 @@ import { cliVersion, runCli as migration } from "./cli.js";
 import type { RunCliOptions } from "./types.js";
 export { cliVersion, type RunCliOptions };
 
-const help = `Mensor 2.4
+const help = `Mensor ${cliVersion}
   recovery-check [root] --recovery recovery.json [--json]
   pack-review [root] --context review.json --out review.pack
   Use --pack review.pack instead of --context for rollout, retention-check and release-review.
