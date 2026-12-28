@@ -791,3 +791,40 @@ test("pack cleanup failure preserves the published state in diagnostics and the 
     assert.deepEqual((await preparePackedReview(root,file)).summary,original.summary);
   }
 });
+
+test("pack staging preserves both write and close failures without publishing or closing twice", async t => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { packReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review } = await setup(t);
+  const a = await create("a",null);
+  await review(a,await create("b",a));
+  const before = (await readdir(root)).sort();
+  const writeError = Object.assign(new Error("full"),{code:"ENOSPC"});
+  const closeError = Object.assign(new Error("close"),{code:"EIO"});
+  let closes = 0;
+  const originalOpen = fs.open;
+  const mock = t.mock.method(fs,"open",async (...args) => {
+    const file = await originalOpen(...args);
+    if (args[1] === "wx") {
+      const close = file.close.bind(file);
+      file.writeFile = async () => { throw writeError; };
+      file.close = async () => { closes++; await close(); throw closeError; };
+    }
+    return file;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(packReview(root,"review.json","out.pack"),error => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.cause,writeError);
+      assert.deepEqual(error.errors,[writeError,closeError]);
+      return true;
+    });
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(closes,1);
+  assert.deepEqual((await readdir(root)).sort(),before);
+});

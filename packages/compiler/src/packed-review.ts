@@ -80,9 +80,15 @@ async function publishPack(root: string, output: string, text: string, expected:
       identity = await handle.stat({ bigint: true });
       await handle.writeFile(text);
       await handle.sync();
-    } finally {
-      await handle.close();
+    } catch (write) {
+      try {
+        await handle.close();
+      } catch (close) {
+        throw new AggregateError([write, close], "Review pack staging and close failed.", { cause: write });
+      }
+      throw write;
     }
+    await handle.close();
     const snapshot = await lstat(file, { bigint: true });
     const stored = await readProjectFile(root, temporary, transportLimit);
     if (digest(stored) !== expected) throw new Error("Review pack changed during storage.");
