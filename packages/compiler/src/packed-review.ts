@@ -40,8 +40,9 @@ export async function packReview(rootPath: string, file: string, output: string)
   const bodies = new Map<string,string>();
   const evidence = new Map<string,unknown>();
   const releases = [];
+  const budget = { remaining: transportLimit, exceeded: "Expanded review exceeds 128 MiB." };
   for (const ref of [input.baseline, input.current, ...input.history.active]) {
-    const revision = await readRevision(root, ref.directory, ref.id);
+    const revision = await readRevision(root, ref.directory, ref.id, budget);
     const { full, marker, index, ledger } = revision;
     const pages = full.pages.map(page => {
       const html = digest(page.html);

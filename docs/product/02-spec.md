@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.9 revision verification
+
+Each supplied release location must pass its own component verification. Stable reads reuse the original inventory, impact index and ledger. An observed file change blocks acceptance. Identical release IDs never authorize a different location.
+
 ## 2.8 combined analysis
 
 A CI job requesting several artifacts can use analyzeProject to share one analysis. Each selected output is independent of caller edits to the others. A detected input change rejects the call. A failed check remains failed and cannot authorize publication.

@@ -228,12 +228,10 @@ export async function checkRecovery(rootPath: string, file: string): Promise<Rec
   const data = strict(await readProjectFile(root,file,4 * 1024 * 1024));
   if (!validateRecoveryV1(data)) throw new Error("Expected recovery v1 with pinned providers, history and recovery steps.");
   const sources = new Map<string, Source>();
-  let remaining = 128 * 1024 * 1024;
+  const budget = { remaining: 128 * 1024 * 1024, exceeded: "Recovery evidence exceeds 128 MiB." };
   for (const ref of data.revisions) {
     if (sources.has(ref.id)) throw new Error("Duplicate recovery revision.");
-    const revision = await readRevision(root,ref.directory,ref.id);
-    for (const text of Object.values(revision.files)) remaining -= Buffer.byteLength(text);
-    if (remaining < 0) throw new Error("Recovery evidence exceeds 128 MiB.");
+    const revision = await readRevision(root, ref.directory, ref.id, budget);
     sources.set(ref.id,indexRelease(revision));
   }
   return simulate(data,sources,[]);

@@ -1,5 +1,9 @@
 # @0disoft/mensor-compiler
 
+## 2.9 revision verification
+
+Keep release directories immutable while reading. A detected change rejects the read. The existing component budgets are applied before body allocation. See the [2.9 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.9.0.md).
+
 ## 2.8 combined analysis
 
 Use `await analyzeProject({ root, outputs: ["report", "snapshot"] })` for a single analysis. Omit outputs to include the impact index as well. The promise rejects on detected input changes. See the [2.8 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.8.0.md).

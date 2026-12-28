@@ -45,7 +45,7 @@ export async function composeRevisions(rootPath: string, file: string, output?: 
   const conflicts: Conflict[] = [];
   const covered = new Set<string>();
   let reference: Revision | undefined;
-  let remaining = 128 * 1024 * 1024;
+  const budget = { remaining: 128 * 1024 * 1024, exceeded: "Composition exceeds 128 MiB of release components." };
   for (const { directory, id: provider } of refs) {
     if (output !== undefined) {
       const relative = path.relative(path.resolve(root, directory), path.resolve(root, output));
@@ -53,10 +53,8 @@ export async function composeRevisions(rootPath: string, file: string, output?: 
         throw new Error("Write the composed release outside all input directories.");
       }
     }
-    const part = await readRevision(root, directory, provider);
+    const part = await readRevision(root, directory, provider, budget);
     if (part.marker.scope !== "partial") throw new Error("Composition requires partial releases only.");
-    for (const text of Object.values(part.files)) remaining -= Buffer.byteLength(text);
-    if (remaining < 0) throw new Error("Composition exceeds 128 MiB of release components.");
     // Each supplied location must verify independently, even for duplicate IDs.
     if (seen.has(provider)) continue;
     seen.add(provider);

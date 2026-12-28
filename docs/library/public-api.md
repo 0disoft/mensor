@@ -1,5 +1,9 @@
 # Public API
 
+## 2.9 revision verification
+
+The internal readRevision path checks component byte budgets before reading file contents. Public signatures, returned reports and static rules are unchanged. No cache is shared between calls or locations. See [2.9 behavior](../releasing/2.9.0.md).
+
 ## 2.8 combined analysis
 
 The compiler exports analyzeProject, ProjectAnalysis and AnalysisOutput. Supply ProjectOptions with an optional outputs array. Omission selects report (v4), snapshot (v2) and impact (v2). A literal selection narrows the returned keys. A dynamic array can return a partial result. Empty, duplicate and unknown selections reject. See [examples and consistency guarantees](../releasing/2.8.0.md).

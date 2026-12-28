@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.9 revision verification
+
+readRevision retains three original component strings until their canonical comparisons. The reader limits each open against the remaining verified component budget before allocating the body. It rechecks parents and file metadata at the end of that revision. When metadata cannot confirm a stable path, it compares the file again under a bound equal to the original byte count. The read state is local to one revision.
+
 ## 2.8 combined analysis
 
 analyzeProject calls persistentAnalysis once. The per-call projection creates the evidence snapshot lazily. Impact indexing uses that same projection and source reader. Each selected object is cloned separately. AnalysisInputs records file identities at discovery and validated explicit reads, plus directory identities before enumeration. The final bounded metadata pass compares device, inode, size and nanosecond change and modification times. This provides change detection without a global cache or a filesystem lock. Use an immutable checkout if transactional snapshots are required.

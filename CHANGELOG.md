@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.9.0] - Local release candidate
+
+[Revision verification](docs/releasing/2.9.0.md) reuses original component bytes within one read, checks file identities before returning, and enforces component budgets before reading bodies.
+
 ## [2.8.0] - Local release candidate
 
 [Combined project analysis](docs/releasing/2.8.0.md) produces selected report, snapshot and impact outputs from one compiler pass. Detected input changes reject the entire request.

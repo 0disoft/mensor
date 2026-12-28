@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.9 revision verification
+
+See [revision verification](releasing/2.9.0.md) for component budgets and changed-file handling.
+
 ## 2.8 combined analysis
 
 See [combined analysis](releasing/2.8.0.md) for selecting several compiler outputs from one pass.

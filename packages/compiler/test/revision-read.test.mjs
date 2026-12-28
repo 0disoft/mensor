@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import fs, { cp, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { buildRevision, composeRevisions } from "@0disoft/mensor-compiler";
+import { readRevision } from "../dist/src/revision.js";
+import { producerFixture } from "../../../scripts/lib/producer-fixture.mjs";
+
+async function fixture(t) {
+  const root = await mkdtemp(path.join(tmpdir(), "mensor-revision-read-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await producerFixture(root);
+  const { id, files } = await buildRevision({ root, output: "first", parent: null });
+  const file = name => path.join(root, "first", name);
+  const sizes = new Map();
+  for (const name of Object.keys(files)) sizes.set(name, (await readFile(file(name))).length);
+  const total = [...sizes.values()].reduce((a, b) => a + b);
+  const budget = remaining => ({ remaining, exceeded: "Test budget exceeded." });
+  const load = limit => readRevision(root, "first", id, limit);
+  return { root, file, total, sizes, budget, load };
+}
+
+// Observe the real handles. A file rejected after fstat must never reach read().
+function observe(t, { beforeOpen, beforeStat } = {}) {
+  const open = fs.open, lstat = fs.lstat;
+  const bodies = [], stats = [];
+  const handles = t.mock.method(fs, "open", async (file, ...args) => {
+    const name = path.basename(file);
+    await beforeOpen?.(name);
+    const handle = await open(file, ...args);
+    const read = handle.read.bind(handle);
+    handle.read = async (...params) => {
+      const result = await read(...params);
+      if (result.bytesRead > 0 && params[3] === 0) bodies.push(name);
+      return result;
+    };
+    return handle;
+  });
+  const metadata = t.mock.method(fs, "lstat", async (file, ...args) => {
+    const name = path.basename(file);
+    stats.push(name);
+    await beforeStat?.(name, stats.filter(item => item === name).length);
+    return lstat(file, ...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    handles.mock.restore();
+    metadata.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return { bodies, stats };
+}
+
+test("one verified revision reads six bodies and charges exactly five components", async t => {
+  const { load, total, sizes, budget } = await fixture(t);
+  const limit = budget(total);
+  const { bodies, stats } = observe(t);
+  const revision = await load(limit);
+  assert.equal(limit.remaining, 0);
+  assert.deepEqual(bodies.sort(), ["release.json", ...sizes.keys()].sort());
+  for (const name of bodies) assert.equal(stats.filter(file => file === name).length, 2);
+  assert.equal(Object.values(revision.files).reduce((sum, text) => sum + Buffer.byteLength(text), 0), total);
+});
+
+test("cumulative limit rejects one byte over before reading the offending body", async t => {
+  const { load, total, budget } = await fixture(t);
+  const limit = budget(2 * total - 1);
+  const { bodies } = observe(t);
+  await load(limit);
+  assert.equal(limit.remaining, total - 1);
+  bodies.length = 0;
+  await assert.rejects(load(limit), /Test budget exceeded/u);
+  assert.ok(bodies.includes("manifest.json"));
+  assert.ok(!bodies.includes("submissions.json"));
+  assert.equal(limit.remaining, total - 1);
+  bodies.length = 0;
+  await assert.rejects(load(budget(0)), /Test budget exceeded/u);
+  assert.deepEqual(bodies, ["release.json"]);
+});
+
+test("a same-size change to a parsed component cannot bypass canonical comparison", async t => {
+  const { load, file } = await fixture(t);
+  const target = file("impact.json");
+  const original = await readFile(target, "utf8");
+  const changed = original.replace("  ", "\t ");
+  assert.notEqual(changed, original);
+  assert.equal(Buffer.byteLength(changed), Buffer.byteLength(original));
+  await writeFile(target, changed);
+  await assert.rejects(load(), /component mismatch: impact.json/u);
+});
+
+test("a same-size path replacement after parsing aborts verification", async t => {
+  const { load, file, root } = await fixture(t);
+  const target = file("inventory.json");
+  const next = path.join(root, "replacement");
+  const original = await readFile(target, "utf8");
+  await writeFile(next, original.replace("consumer0", "consumer1"));
+  observe(t, { beforeOpen: async name => {
+    if (name === "manifest.json") await rename(next, target);
+  } });
+  await assert.rejects(load(), { code: "file.changed_during_read" });
+});
+
+for (const altered of [false, true]) {
+  test("unavailable final metadata forces a bounded re-read" + (altered ? " and rejects changed bytes" : ""), async t => {
+    const { load, file, budget, total } = await fixture(t);
+    const limit = budget(total);
+    const { bodies } = observe(t, { beforeStat: async (name, count) => {
+      if (name !== "ledger.json" || count !== 2) return;
+      if (altered) {
+        const text = await readFile(file(name), "utf8");
+        await writeFile(file(name), text.replace("consumer0", "consumer1"));
+      }
+      throw new Error("Metadata temporarily unavailable");
+    } });
+    if (altered) await assert.rejects(load(limit), /component mismatch: ledger.json/u);
+    else {
+      await load(limit);
+      assert.equal(limit.remaining, 0);
+    }
+    assert.equal(bodies.filter(name => name === "ledger.json").length, 2);
+  });
+}
+
+test("composition validates each location independently before deduplicating identical IDs", async t => {
+  const { root } = await fixture(t);
+  const { id, inventoryId } = await buildRevision({ root, output: "part-a", parent: null, features: ["feature000"] });
+  await cp(path.join(root, "part-a"), path.join(root, "part-b"), { recursive: true });
+  const parts = ["part-a", "part-b"].map(directory => ({ directory, id }));
+  await writeFile(path.join(root, "parts.json"), JSON.stringify({ schemaVersion: 1, inventoryId, parts }));
+  assert.equal((await composeRevisions(root, "parts.json")).status, "complete");
+  const file = path.join(root, "part-b/submissions.json");
+  const original = await readFile(file, "utf8");
+  await writeFile(file, original.replace("  ", "\t "));
+  await assert.rejects(composeRevisions(root, "parts.json", "out"), /component mismatch: submissions.json/u);
+  await assert.rejects(readFile(path.join(root, "out/release.json")), { code: "ENOENT" });
+});

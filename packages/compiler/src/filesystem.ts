@@ -78,6 +78,10 @@ export async function assertProjectRoot(root: string): Promise<string> {
   return absoluteRoot;
 }
 
+interface FileReadTracker {
+  record(path: string, identity: ProjectFileIdentity): void;
+}
+
 // Scoped to one combined analysis. Recheck identities without opening or parsing inputs again.
 export class AnalysisInputs {
   readonly #entries = new Map<string, ProjectFileIdentity>();
@@ -113,7 +117,7 @@ export async function readProjectFile(
   maxFileBytes: number,
   operations: ProjectFileOperations = nodeProjectFileOperations,
   reserveBytes?: (size: number) => void,
-  tracking?: AnalysisInputs,
+  tracking?: FileReadTracker,
 ): Promise<string> {
   const safePath = assertRelativePosixPath(relativePath, "File path");
   await assertParentPathHasNoSymlink(root, safePath, operations);
@@ -152,7 +156,7 @@ async function readOpenedProjectFile(
   operations: ProjectFileOperations,
   expected?: ProjectFileIdentity,
   reserveBytes?: (size: number) => void,
-  tracking?: AnalysisInputs,
+  tracking?: FileReadTracker,
 ): Promise<string> {
   let handle: ProjectFileHandle | undefined;
   let primaryError: unknown;
@@ -318,6 +322,22 @@ function sameSnapshot(left: ProjectFileIdentity, right: ProjectFileIdentity): bo
     left.ctimeNs === right.ctimeNs;
 }
 
+// A changed identity is conclusive. Unavailable or coarse metadata requires a byte comparison.
+export async function confirmFileIdentity(absolutePath: string, original: ProjectFileIdentity): Promise<boolean> {
+  let current;
+  try {
+    current = await lstat(absolutePath, { bigint: true });
+  } catch {
+    return false;
+  }
+  if (!current.isFile() || !sameSnapshot(original, current)) {
+    throw new InputFailure("filesystem", "file.changed_during_read", "Release file changed during verification.");
+  }
+  const second = 1_000_000_000n;
+  return original.ino !== 0n && original.ctimeNs !== 0n && original.mtimeNs !== 0n &&
+    (original.ctimeNs % second !== 0n || original.mtimeNs % second !== 0n);
+}
+
 function sameIdentity(left: ProjectFileIdentity, right: ProjectFileIdentity): boolean {
   return left.dev === right.dev && left.ino === right.ino;
 }
@@ -368,7 +388,7 @@ export async function discoverProjectSnapshot(
   maxDepth: number,
   explicitEvidence: readonly string[] = [],
   parallelStats = false,
-  tracking?: AnalysisInputs,
+  tracking?: FileReadTracker,
 ): Promise<ProjectSnapshot> {
   const safeSourceRoot = assertRelativePosixPath(sourceRoot, "sourceRoot");
   await assertPathHasNoSymlink(root, safeSourceRoot, true);

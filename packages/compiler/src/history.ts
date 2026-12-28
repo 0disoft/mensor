@@ -124,12 +124,10 @@ export async function analyzeHistory(rootPath: string, file: string) {
   if (refs.size > 64) throw new Error("History accepts at most 64 distinct releases.");
   const points = new Map<string, Point>();
   const findings: Finding[] = [];
-  let budget = 64 * 1024 * 1024;
+  const budget = { remaining: 64 * 1024 * 1024, exceeded: "History exceeds 64 MiB of release components." };
   for (const { directory, id: revision } of refs.values()) {
     try {
-      const item = await readRevision(root, directory, revision);
-      for (const text of Object.values(item.files)) budget -= Buffer.byteLength(text);
-      if (budget < 0) throw new Error("History exceeds 64 MiB of release components.");
+      const item = await readRevision(root, directory, revision, budget);
       const point = summarize(item);
       points.set(revision, point);
       if (point.partial) findings.push({ kind: "partial", revision });

@@ -1,5 +1,9 @@
 # Validation
 
+## 2.9 revision verification
+
+packages/compiler/test/revision-read.test.mjs covers stable body reads, budget edges, same-size changes, mid-read replacement, unavailable metadata and duplicate locations. Run node scripts/run-revision-read-performance.mjs <2.4> <2.8> <2.9> on trusted installations with Node 22 and 24. See the [verification measurements](docs/releasing/2.9.0.md).
+
 ## 2.8 combined analysis
 
 packages/compiler/test/analyze-project.test.mjs covers selection, single reads, exact serialized output, mutation isolation, late input edits, failed projects and lazy impact errors. Run node scripts/smoke-analysis.mjs <2.7> <2.8> against trusted package installations under Node 22 and 24. Repeat producer and mixed recovery replays. Run node scripts/run-analysis-performance.mjs <2.7> <2.8> separately from other workloads for the 1,000-action gate. See [2.8 validation](docs/releasing/2.8.0.md).

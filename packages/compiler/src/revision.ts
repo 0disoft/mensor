@@ -9,8 +9,9 @@ import {
   type ActionKey, type ImpactIndex, type ContractResult,
 } from "@0disoft/mensor-contract";
 import { persistentAnalysis } from "./check-project.js";
-import { assertParentPathHasNoSymlink, assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { assertParentPathHasNoSymlink, assertProjectRoot, confirmFileIdentity, readProjectFile, type ProjectFileIdentity } from "./filesystem.js";
 import { createContentDigest as digest } from "./form-index.js";
+import { InputFailure } from "./paths.js";
 import { selectActions, type PageCause } from "./partial-manifest.js";
 import { pageSubmissions } from "./submission-domain.js";
 import { deployment, validateRevisions } from "./deployment-revisions.js";
@@ -183,15 +184,45 @@ export function ledgerEntries(value: unknown) {
   });
 }
 
-export async function readRevision(root: string, directory: string, expected: string) {
-  const read = (file: string) => readProjectFile(root, directory + "/" + file, 32 * 1024 * 1024);
+const componentLimit = 32 * 1024 * 1024;
+
+export interface RevisionBudget {
+  remaining: number;
+  readonly exceeded: string;
+}
+
+export async function readRevision(root: string, directory: string, expected: string, budget?: RevisionBudget) {
+  // Charge only a verified release. History can continue after a missing component.
+  let remaining = budget?.remaining ?? Infinity;
+  const observed = new Map<string, { absolute: string; identity: ProjectFileIdentity }>();
+  const originals = new Map<string, string>();
+  async function read(file: string) {
+    const component = file !== "release.json";
+    const limit = component ? Math.min(componentLimit, remaining) : componentLimit;
+    const relative = directory + "/" + file;
+    try {
+      return await readProjectFile(root, relative, limit, undefined, size => {
+        if (component) remaining -= size;
+      }, { record: (absolute, identity) => observed.set(file, { absolute, identity }) });
+    } catch (error) {
+      if (budget && limit < componentLimit && error instanceof InputFailure && error.code === "file.size_limit_exceeded") {
+        throw new Error(budget.exceeded);
+      }
+      throw error;
+    }
+  }
   const text = await read("release.json");
   if (digest(text) !== expected) throw new DiagnosticError("Release digest mismatch.",
     "[release.digest]" + safeLocation(directory + "/release.json") + " — Verify the pinned directory and ID together. For a parent, use the matching --parent and --parent-id.");
   const marker = object(strict(text), ["schemaVersion","rules","parent","inventoryId","analysisId","scope","features","inclusion","files"]);
-  const full = requireValue(parseRuntimeManifestV3(await read("inventory.json")), "Inventory");
-  const index = requireValue(parseImpactIndexV2(await read("impact.json")), "Impact index");
-  const ledgerText = await read("ledger.json");
+  async function retain(file: string) {
+    const content = await read(file);
+    originals.set(file, content);
+    return content;
+  }
+  const full = requireValue(parseRuntimeManifestV3(await retain("inventory.json")), "Inventory");
+  const index = requireValue(parseImpactIndexV2(await retain("impact.json")), "Impact index");
+  const ledgerText = await retain("ledger.json");
   if (!validateReleaseV1(marker)) throw new Error("Invalid release marker.");
   requireProducer(full.producer.version, name(marker["rules"]));
   const files = object(marker["files"], ["inventory.json","manifest.json","impact.json","submissions.json","ledger.json"]);
@@ -204,8 +235,18 @@ export async function readRevision(root: string, directory: string, expected: st
     history.slice(0, -1), parent);
   if (encode(revision.marker) !== text) throw new Error("Release inventory, rules or selection mismatch.");
   for (const [file, content] of Object.entries(revision.files)) {
-    if (await read(file) !== content) throw new Error("Release component mismatch: " + file);
+    if ((originals.get(file) ?? await read(file)) !== content) throw new Error("Release component mismatch: " + file);
+    originals.delete(file);
   }
+  await assertParentPathHasNoSymlink(root, directory + "/release.json");
+  for (const [file, original] of Object.entries({ "release.json": text, ...revision.files })) {
+    const seen = observed.get(file);
+    if (seen && await confirmFileIdentity(seen.absolute, seen.identity)) continue;
+    if (await readProjectFile(root, directory + "/" + file, Buffer.byteLength(original)) !== original) {
+      throw new Error("Release component mismatch: " + file);
+    }
+  }
+  if (budget) budget.remaining = remaining;
   return revision;
 }
 
