@@ -221,6 +221,11 @@ function indexImports(file: ts.SourceFile) {
   return { bindings, shadowed };
 }
 
+function exitsUnconditionally(statement: ts.Statement): boolean {
+  return ts.isReturnStatement(statement) || ts.isThrowStatement(statement) ||
+    (ts.isBlock(statement) && statement.statements.some(exitsUnconditionally));
+}
+
 // Accept one named import called directly in the callback's outer block.
 // A nested branch, alias through a local variable or ambiguous binding has no proof.
 function directTarget(file: ts.SourceFile, imports: ImportIndex, callback: ts.Expression | undefined, skipGuards = 0): LinkedRoute["target"] {
@@ -237,7 +242,7 @@ function directTarget(file: ts.SourceFile, imports: ImportIndex, callback: ts.Ex
     if ((ts.isExpressionStatement(statement) || ts.isReturnStatement(statement)) && statement.expression) {
       expressions.push(statement.expression);
     }
-    if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) break;
+    if (exitsUnconditionally(statement)) break;
   }
   // A direct call does not prove uniqueness if a different branch, an
   // initializer or a short-circuit expression also calls a named import.

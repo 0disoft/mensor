@@ -216,6 +216,7 @@ test("a regenerated route cannot prove an unreachable or competing imported call
     const { read, write, cli } = await workspace(t, fixture);
     const original = await read(source);
     for (const prefix of ["return null;", "throw new Error();", "((" + other + "))();", "if (enabled) return " + other + "();",
+      "{ return null; }", "{ { throw new Error(); } }",
       "enabled && " + other + "();", "const result = enabled ? " + other + "() : null;"]) {
       await write(source, original.replace(name + "(dependencies.store", prefix + " " + name + "(dependencies.store"));
       assert.equal((await cli("index-" + kind + "-routes", "--source", source, "--receiver", receiver)).code, 0);
@@ -224,6 +225,12 @@ test("a regenerated route cannot prove an unreachable or competing imported call
       assert.equal(result.data.status, "unverified");
       assert.ok(parseCheckOutputV3(JSON.stringify(result.data)).ok);
     }
+    const guard = "{ if (enabled) return null; function local() { return null; } }";
+    await write(source, original.replace(name + "(dependencies.store", guard + " " + name + "(dependencies.store"));
+    assert.equal((await cli("index-" + kind + "-routes", "--source", source, "--receiver", receiver)).code, 0);
+    const reachable = await cli("check");
+    assert.equal(reachable.code, 0, fixture);
+    assert.equal(reachable.data.status, "passed");
   }
 });
 
