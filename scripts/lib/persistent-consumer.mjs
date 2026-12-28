@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { analyzeProject, checkRecovery, analyzeHistory, explainHistory, buildRevision, checkProject, composeRevisions, explainComposition, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
 import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { parseRuntimeManifestV3, validateHistoryExplanationV1, validateCompositionExplanationV1 } from "@0disoft/mensor-contract";
+import { parseRuntimeManifestV3, validateOrderComparisonV1, validateHistoryExplanationV1, validateCompositionExplanationV1 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 const checkReport = await checkProject({root:"persistent"});
 assert.equal(checkReport.schemaVersion, 4);
@@ -83,6 +83,11 @@ await packReview("persistent","review.json","review.pack");
 const packed = await preparePackedReview("persistent","review.pack");
 const order = JSON.stringify(original.summary.template);
 assert.deepEqual(packed.verify(order),original.verify(order));
+await writeFile("persistent/order.json",order);
+const compared = await packed.compareFiles(["order.json","order.json"],2);
+assert.equal(validateOrderComparisonV1(compared),true);
+assert.deepEqual(compared,await original.compareFiles(["order.json","order.json"],2));
+assert.equal((await import("@0disoft/mensor-contract/schemas/order-comparison-v1.schema.json",{with:{type:"json"}})).default.$id,"order-comparison-v1.schema.json");
 const { start, target } = original.summary;
 await writeFile("persistent/recovery.json",JSON.stringify({schemaVersion:1,scope:"tasks",policy:part.rules,
   revisions:[first,{directory:"composed",id:second.id}],start:target,target:start,

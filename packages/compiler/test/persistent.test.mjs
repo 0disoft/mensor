@@ -7,7 +7,7 @@ import { explainHistory, buildRevision, checkProject, prepareReview, rules, trac
   migrateFeature, draftIdentityMap } from "@0disoft/mensor-compiler";
 import { createReferenceRuntime, ReferenceRuntimeConfigurationError } from "../../reference-runtime/dist/src/public.js";
 import { runCli } from "../../cli/dist/src/public.js";
-import { validateHistoryExplanationV1, parseCheckOutputV4, parseImpactIndexV2, parseRuntimeManifestV3, parseEvidenceSnapshotV2,
+import { validateOrderComparisonV1, validateHistoryExplanationV1, parseCheckOutputV4, parseImpactIndexV2, parseRuntimeManifestV3, parseEvidenceSnapshotV2,
   serializeRuntimeManifestV2, actionRegistryKey } from "@0disoft/mensor-contract";
 
 const id = "act_00000001";
@@ -191,11 +191,18 @@ test("v2 checks every forward and rollback permutation, including rollback-only 
   function permutations(items) {
     return items.length ? items.flatMap(x => permutations(items.filter(y => x !== y)).map(p => [x,...p])) : [[]];
   }
+  const files = [], expected = [], orders = [];
   for (const direction of ["forward","rollback"]) {
     let passed = 0;
     for (const sequence of permutations(routes)) {
       const safe = features.every(f => (sequence.indexOf("GET /"+f) < sequence.indexOf("POST /"+f+"/create0")) === (direction === "forward"));
-      const result = review.verify(JSON.stringify({ ...template, [direction]: sequence.map(r => [r]) }));
+      const order = { ...template, [direction]: sequence.map(r => [r]) };
+      const result = review.verify(JSON.stringify(order));
+      const file = "order-" + files.length + ".json";
+      await writeFile(path.join(root,file),JSON.stringify(order));
+      files.push(file);
+      expected.push(result);
+      orders.push(order);
       assert.equal(result.status, safe ? "passed" : "failed");
       if (safe) passed++;
       else {
@@ -205,6 +212,39 @@ test("v2 checks every forward and rollback permutation, including rollback-only 
     }
     assert.equal(passed, 6);
   }
+  assert.equal(files.length,48);
+  const selected = 32;
+  const comparison = await review.compareFiles(files,selected);
+  assert.equal(validateOrderComparisonV1(comparison),true);
+  assert.equal(comparison.reference,selected);
+  assert.equal(comparison.retentionStatus,"passed");
+  assert.equal(comparison.results.length,48);
+  for (const [i,row] of comparison.results.entries()) {
+    assert.equal(row.number,i+1);
+    assert.equal(row.orderId,expected[i].orderId);
+    assert.equal(row.status,expected[i].status);
+    assert.deepEqual(row.order,expected[i].order);
+    const conflict = expected[i].order.conflict;
+    for (const direction of ["forward","rollback"]) {
+      const prior = orders[selected-1][direction], actual = orders[i][direction];
+      const first = actual.findIndex((group,k) => group[0] !== prior[k][0]);
+      assert.deepEqual(row.difference[direction],first < 0 ? null :
+        {step:first+1,reference:prior[first],candidate:actual[first]});
+      const from = conflict?.direction === direction ? conflict.step+1 :
+        direction === "rollback" && conflict?.direction === "forward" ? 1 : 5;
+      assert.deepEqual(row.unchecked[direction],from > 4 ? null : {from,to:4});
+    }
+  }
+  assert.ok(comparison.results.some(row => row.order.conflict?.direction === "rollback" &&
+    row.order.forward === "verified"));
+  const fifty = [...files,files[0],files[1]];
+  const boundary = await review.compareFiles(fifty,50);
+  assert.equal(boundary.results.length,50);
+  assert.deepEqual(boundary.results[49].difference,{forward:null,rollback:null});
+  assert.equal(validateOrderComparisonV1(boundary),true);
+  assert.equal(validateOrderComparisonV1({...comparison,reference:0}),false);
+  await assert.rejects(review.compareFiles([...fifty,files[2]],1),/2–50/);
+  for (const index of [0,1.5,49]) await assert.rejects(review.compareFiles(files,index),/reference/);
   const unsafe = JSON.stringify({ ...template, forward: template.rollback });
   assert.equal(review.verify(unsafe).status, "failed");
   const edited = await prepareReview(root, "review.json");
@@ -216,6 +256,39 @@ test("v2 checks every forward and rollback permutation, including rollback-only 
   const grouped = await prepareReview(root,"review.json");
   assert.throws(() => grouped.verify(JSON.stringify(template)));
   assert.equal(grouped.summary.template.forward.length,3);
+  const stale = await grouped.compareFiles(files.slice(0,2),1);
+  assert.deepEqual(stale.results.map(r=>r.status),["context-mismatch","context-mismatch"]);
+});
+
+test("order comparison isolates invalid references, stale contexts and I/O with batch exit parity", async t => {
+  const { root, create, review, write, cli } = await setup(t);
+  const baseline = await create("a",null), current = await create("b",baseline);
+  const prepared = await review(baseline,current);
+  const template = prepared.summary.template;
+  await write("valid.json",template);
+  await write("other.json",{...template,contextId:"sha256:"+"0".repeat(64)});
+  await write("invalid.json","{");
+  await write("bad-start.json",{...template,start:"sha256:"+"1".repeat(64)});
+  const files = ["other.json","valid.json","invalid.json","bad-start.json","missing.json"];
+  const result = await prepared.compareFiles(files,1);
+  assert.equal(validateOrderComparisonV1(result),true);
+  assert.deepEqual(result.results.map(r=>r.status),["context-mismatch","passed","invalid","invalid","io-error"]);
+  assert.equal(result.results[1].difference,null);
+  assert.equal(result.results[4].orderId,null);
+  assert.ok(result.results.filter(r=>r.number!==2).every(row=>!("order" in row)));
+  assert.deepEqual((await prepared.verifyFiles(files)).map(r=>r.status),["invalid","passed","invalid","invalid","io-error"]);
+  const { packReview } = await import("@0disoft/mensor-compiler");
+  await packReview(root,"review.json","review.pack");
+  for (const [list,code] of [[files,3],[files.slice(0,3),2],[["valid.json","valid.json"],0]]) {
+    const args = ["rollout","--pack","review.pack",...list.flatMap(f=>["--verify-order",f])];
+    assert.equal((await cli(...args)).code,code);
+    assert.deepEqual(await cli(...args,"--compare-to","1"),{code,data:await prepared.compareFiles(list,1)});
+  }
+  for (const n of ["0","3","1.5"]) {
+    const bad = await cli("rollout","--context","review.json","--verify-order","valid.json","--verify-order","valid.json","--compare-to",n);
+    assert.equal(bad.code,2);
+    assert.match(bad.data.failure.message,/compare-to/);
+  }
 });
 
 test("historical HTML is digest-bound, never confirms identity, and a bad batch entry is isolated", async t => {
@@ -235,6 +308,9 @@ test("historical HTML is digest-bound, never confirms identity, and a bad batch 
   await write("ok.json",draft);
   await write("bad.json","{");
   assert.deepEqual((await p.verifyFiles(["bad.json","ok.json"])).map(x => x.status),["invalid","manual"]);
+  const manual = await p.compareFiles(["bad.json","ok.json"],2);
+  assert.equal(manual.retentionStatus,"manual");
+  assert.equal(manual.results[1].status,"manual");
   await write("past.html",html+" ");
   await assert.rejects(prepareReview(root,"review.json"),/digest mismatch/);
 });
@@ -499,6 +575,12 @@ test("packed reviews preserve historical order, explanation, status and bindings
   assert.equal(packed.data.bodies,2);
   assert.equal(packed.data.evidence,2);
   await assert.rejects(packReview(root,"review.json","review.pack"),{code:"EEXIST"});
+  const comparison = await prior.compareFiles(["order.json","order.json"],2);
+  assert.equal(comparison.retentionStatus,"failed");
+  assert.equal(comparison.results[0].order.status,"verified");
+  assert.equal(comparison.results[0].status,"failed");
+  assert.deepEqual(await cli("rollout","--context","review.json","--verify-order","order.json",
+    "--verify-order","order.json","--compare-to","2"),{code:1,data:comparison});
   const content = await read("review.pack");
   for (const folder of ["a","b","c","d"]) await unlink(path.join(root,folder,"release.json"));
   await unlink(path.join(root,"review.json"));

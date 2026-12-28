@@ -19,6 +19,7 @@ const help = `Mensor ${cliVersion}
   compile|bundle [root] --out directory (--genesis | --parent dir --parent-id digest) [--feature id ...]
   compare|impact [root] --baseline file --current file
   rollout [root] --context review.json [--template | --verify-order file ...]
+  --compare-to N   Compare 2–50 rollout orders with the Nth --verify-order (1-based).
   retention-check [root] --context review.json
   release-review [root] --context review.json --verify-order file
   inspect-form | index-hono-routes | index-node-routes | index-ts-forms | index-hono-jsx-forms
@@ -40,7 +41,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       sarif: { type: "boolean" }, diagnose: { type: "boolean" }, recovery: { type: "string" }, pack: { type: "string" }, parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
       genesis: { type: "boolean" }, parent: { type: "string" }, "parent-id": { type: "string" },
       feature: { type: "string", multiple: true }, context: { type: "string" }, template: { type: "boolean" },
-      "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
+      "compare-to": { type: "string" }, "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
     } });
     diagnose = values.diagnose === true;
     if (values.sarif && (values.json || command !== "check")) {
@@ -122,10 +123,15 @@ export async function runCli(io: RunCliOptions): Promise<number> {
         !(values.pack ?? values.context)) {
       throw new Error("Use mensor --help. Supply exactly one --context or --pack.");
     }
-    only("context","pack", ...(command === "rollout" ? ["template","verify-order"] : command === "release-review" ? ["verify-order"] : []));
+    only("context","pack", ...(command === "rollout" ? ["template","verify-order","compare-to"] : command === "release-review" ? ["verify-order"] : []));
     const files = values["verify-order"] ?? [];
     if ((values.template && files.length) || (command === "release-review" && files.length !== 1)) {
       throw new Error("Choose a template or order verification. Release review requires exactly one order.");
+    }
+    const selected = values["compare-to"];
+    if (selected !== undefined && (!/^[1-9][0-9]*$/u.test(selected) || files.length < 2 ||
+        files.length > 50 || Number(selected) > files.length)) {
+      throw new Error("Use --compare-to N with 2–50 --verify-order files. Number them from 1 in input order.");
     }
     const prepared = values.pack ? await preparePackedReview(root, values.pack) : await prepareReview(root, values.context!);
     if (command === "retention-check") {
@@ -136,8 +142,9 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       const plan = prepared.summary;
       return output(values.template ? plan.template : plan, plan.status === "planned" ? 0 : plan.status === "blocked" ? 1 : 2);
     }
-    const results = await prepared.verifyFiles(files);
-    return output(results.length === 1 ? results[0] : results,
+    const comparison = selected === undefined ? undefined : await prepared.compareFiles(files, Number(selected));
+    const results = comparison?.results ?? await prepared.verifyFiles(files);
+    return output(comparison ?? (results.length === 1 ? results[0] : results),
       results.some(r => r.status === "io-error") ? 3 : results.some(r => r.status === "failed") ? 1 :
         results.some(r => r.status !== "passed") ? 2 : 0);
   } catch (error) {

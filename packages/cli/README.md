@@ -180,3 +180,7 @@ Inspect all four page/server combinations. Free input values can leave a result 
 
 Run `mensor rollout --baseline old.json --current new.json --baseline-index old-index.json --current-index new-index.json --json`.
 Review grouped routes and reverse order manually before switching deployments.
+
+## Rollout order comparison (2.13)
+
+Add --compare-to 2 to rollout with two --verify-order arguments to compare against the second order. Input order and exit precedence are preserved.

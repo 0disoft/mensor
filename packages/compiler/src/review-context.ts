@@ -1,5 +1,5 @@
 import { comparisonVersion } from "./static-policy.js";
-import { serializeRuntimeManifestV2, validateReviewContextV1, validateRolloutOrderV2 } from "@0disoft/mensor-contract";
+import { type OrderComparisonV1, serializeRuntimeManifestV2, validateReviewContextV1, validateRolloutOrderV2 } from "@0disoft/mensor-contract";
 import { pageSubmissions, compareFields } from "./submission-domain.js";
 import { InputFailure } from "./paths.js";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
@@ -56,6 +56,23 @@ export interface RolloutOrderV2 {
   target: string;
   forward: readonly (readonly string[])[];
   rollback: readonly (readonly string[])[];
+}
+
+class ContextMismatch extends Error {}
+
+function validOrder(value: unknown): value is RolloutOrderV2 {
+  return validateRolloutOrderV2(value);
+}
+
+function firstDifference(reference: RolloutOrderV2["forward"], candidate: RolloutOrderV2["forward"]) {
+  // Both permutations have already been checked against the same atomic groups.
+  for (const [index, group] of candidate.entries()) {
+    const prior = reference[index]!;
+    if (prior.length !== group.length || group.some((route, i) => route !== prior[i])) {
+      return { step: index + 1, reference: prior, candidate: group };
+    }
+  }
+  return null;
 }
 
 export async function prepareReview(rootPath: string, file: string) {
@@ -156,11 +173,13 @@ export async function reviewInputs(root: string, input: ReturnType<typeof parseC
     })) };
   const summary = { contextId, start, target, status: plan.status, constraints: plan.constraints,
     findings: plan.findings, manualChecks: plan.manualChecks, template };
-  function verify(text: string) {
+  function evaluate(text: string) {
     const order = object(strict(text), [...Object.keys(bindings), "forward", "rollback"]);
-    if (!validateRolloutOrderV2(order)) throw new Error("Invalid v2 order. Regenerate the template.");
+    if (!validOrder(order)) throw new Error("Invalid v2 order. Regenerate the template.");
     for (const [key, expected] of Object.entries(bindings)) {
-      if (order[key] !== expected) throw new Error("Stale or invalid order binding: " + key);
+      if (order[key] === expected) continue;
+      const message = "Stale or invalid order binding: " + key;
+      throw key === "contextId" ? new ContextMismatch(message) : new Error(message);
     }
     const { baseline, current, baselineIndex, currentIndex } = plan;
     const verification = requireValue(prepared.verifier.verify(encode({ schemaVersion: 1,
@@ -169,12 +188,18 @@ export async function reviewInputs(root: string, input: ReturnType<typeof parseC
     const { status, conflict } = verification;
     const failed = status === "blocked" || status === "conflict" || historyStatus === "failed";
     const passed = status === "verified" && historyStatus === "passed";
-    return { ...bindings, kind: "release-review", orderId: digest(text),
-      status: failed ? "failed" : passed ? "passed" : "manual", retention: structuredClone(retention),
-      order: { status, conflict, forward: conflict?.direction === "forward" ? "conflict" :
-        status === "verified" || conflict ? "verified" : "unchecked",
-        rollback: conflict?.direction === "rollback" ? "conflict" : status === "verified" ? "verified" : "unchecked" },
-      findings: verification.findings, manualChecks: verification.manualChecks };
+    const decision = { status, conflict, forward: conflict?.direction === "forward" ? "conflict" :
+      status === "verified" || conflict ? "verified" : "unchecked",
+      rollback: conflict?.direction === "rollback" ? "conflict" : status === "verified" ? "verified" : "unchecked" } as const;
+    const outcome: OrderComparisonV1["retentionStatus"] = failed ? "failed" : passed ? "passed" : "manual";
+    return { order, orderId: digest(text), status: outcome, decision, verification };
+  }
+  function report({ orderId, status, decision, verification }: ReturnType<typeof evaluate>) {
+    return { ...bindings, kind: "release-review", orderId, status, retention: structuredClone(retention),
+      order: { ...decision }, findings: verification.findings, manualChecks: verification.manualChecks };
+  }
+  function verify(text: string) {
+    return report(evaluate(text));
   }
   function rebindDraft(text: string): RolloutOrderV2 {
     const prior = object(strict(text), ["schemaVersion","baseline","current","baselineIndex","currentIndex","forward","rollback"]);
@@ -184,23 +209,58 @@ export async function reviewInputs(root: string, input: ReturnType<typeof parseC
     verify(encode(draft));
     return draft;
   }
-  async function verifyFiles(files: readonly string[]) {
+  async function* readOrders(files: readonly string[]) {
     if (!files.length || files.length > 50) throw new Error("Select 1–50 orders.");
-    const results = [];
     let budget = 32 * 1024 * 1024;
     for (const path of files) {
       let text;
       try {
         text = await readProjectFile(root, path, Math.min(budget, 16 * 1024 * 1024), undefined, n => { budget -= n; });
-        results.push(verify(text));
+        yield { value: evaluate(text) };
       } catch (error) {
         if (files.length === 1) throw error;
         const io = error instanceof InputFailure && error.kind === "filesystem" && error.code !== "file.encoding_invalid";
-        results.push({ contextId, orderId: text === undefined ? null : digest(text), status: io ? "io-error" : "invalid",
-          number: results.length + 1 });
+        yield { error: { orderId: text === undefined ? null : digest(text),
+          status: io ? "io-error" : error instanceof ContextMismatch ? "context-mismatch" : "invalid" } as const };
       }
+    }
+  }
+  async function verifyFiles(files: readonly string[]) {
+    const results = [];
+    for await (const row of readOrders(files)) {
+      results.push(row.value ? report(row.value) : { contextId, orderId: row.error.orderId,
+        status: row.error.status === "io-error" ? "io-error" : "invalid", number: results.length + 1 });
     }
     return results;
   }
-  return { summary: structuredClone(summary), retention: structuredClone(retention), verify, verifyFiles, rebindDraft };
+  async function compareFiles(files: readonly string[], reference: number): Promise<OrderComparisonV1> {
+    if (files.length < 2 || files.length > 50 || !Number.isInteger(reference) || reference < 1 || reference > files.length) {
+      throw new Error("Select 2–50 orders and a reference number from 1 to the number of orders.");
+    }
+    const entries = [];
+    for await (const row of readOrders(files)) {
+      if (row.value) {
+        const { order, orderId, status, decision } = row.value;
+        entries.push({ value: { order, orderId, status, decision } });
+      } else entries.push(row);
+    }
+    const base = entries[reference - 1]!.value?.order;
+    const results = entries.map((row, i) => {
+      const number = i + 1;
+      if (!row.value) return { number, ...row.error };
+      const { order, orderId, status, decision } = row.value;
+      function unchecked(direction: "forward" | "rollback") {
+        const to = order[direction].length;
+        const from = decision[direction] === "verified" ? to + 1 :
+          decision.conflict?.direction === direction ? decision.conflict.step + 1 : 1;
+        return from <= to ? { from, to } : null;
+      }
+      return { number, orderId, status, order: decision,
+        unchecked: { forward: unchecked("forward"), rollback: unchecked("rollback") },
+        difference: base ? { forward: firstDifference(base.forward, order.forward),
+          rollback: firstDifference(base.rollback, order.rollback) } : null };
+    });
+    return { schemaVersion: 1, kind: "order-comparison", contextId, reference, retentionStatus: historyStatus, results };
+  }
+  return { summary: structuredClone(summary), retention: structuredClone(retention), verify, verifyFiles, compareFiles, rebindDraft };
 }

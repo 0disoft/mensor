@@ -1,3 +1,4 @@
+import comparison from "../spec/order-comparison-v1.schema.json" with { type: "json" };
 import historyExplanation from "../spec/history-explanation-v1.schema.json" with { type: "json" };
 import explanation from "../spec/composition-explanation-v1.schema.json" with { type: "json" };
 import recovery from "../spec/recovery-v1.schema.json" with { type: "json" };
@@ -209,3 +210,40 @@ export interface HistoryExplanationV1 {
 }
 
 export const validateHistoryExplanationV1 = ajv.compile<HistoryExplanationV1>(historyExplanation);
+
+type ReviewStatus = "passed" | "manual" | "failed";
+type DirectionStatus = "verified" | "conflict" | "unchecked";
+type BothDirections<T> = { readonly forward: T; readonly rollback: T };
+type GroupDifference = { readonly step: number; readonly reference: readonly string[]; readonly candidate: readonly string[] };
+
+export interface OrderComparisonV1 {
+  readonly schemaVersion: 1;
+  readonly kind: "order-comparison";
+  readonly contextId: string;
+  readonly reference: number;
+  readonly retentionStatus: ReviewStatus;
+  readonly results: readonly ({
+    readonly number: number;
+    readonly orderId: string | null;
+    readonly status: "invalid" | "io-error" | "context-mismatch";
+  } | {
+    readonly number: number;
+    readonly orderId: string;
+    readonly status: ReviewStatus;
+    readonly difference: BothDirections<GroupDifference | null> | null;
+    readonly unchecked: BothDirections<{ readonly from: number; readonly to: number } | null>;
+    readonly order: BothDirections<DirectionStatus> & {
+      readonly status: "verified" | "conflict" | "manual" | "blocked";
+      readonly conflict: {
+        readonly direction: "forward" | "rollback";
+        readonly step: number;
+        readonly first: string;
+        readonly then: string;
+        readonly formId: string | null;
+        readonly reasons: readonly string[];
+      } | null;
+    };
+  })[];
+}
+
+export const validateOrderComparisonV1 = ajv.compile<OrderComparisonV1>(comparison);

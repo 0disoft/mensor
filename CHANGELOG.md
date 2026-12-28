@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.13.0] - Local release candidate
+
+[Order comparisons](docs/releasing/2.13.0.md) add rollout --compare-to N and prepared.compareFiles. The opt-in report separates group differences, first conflicts, unchecked steps and shared retention status.
+
 ## [2.12.0] - Local release candidate
 
 [Pack publication](docs/releasing/2.12.0.md) verifies staged v1 bytes and publishes through an exclusive hard link. Failed writes leave the destination available for retry. Use a local filesystem supporting hard links.

@@ -648,3 +648,7 @@ Reviewers can locate breaks in main and side histories. A comparison before a la
 ## Review pack publication (2.12)
 
 A review pack becomes visible at its chosen name only after stored bytes and review evidence pass verification. Existing outputs are preserved.
+
+## Rollout order comparison (2.13)
+
+Reviewers select a reference among 2–50 orders. Each valid alternative retains its own verdict and first violation. Shared retention status is visible even when changing an order cannot resolve it.

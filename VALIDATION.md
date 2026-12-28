@@ -321,3 +321,7 @@ Run node scripts/smoke-history-explanation.mjs <installed-2.10> <installed-2.11>
 ## Review pack publication (2.12)
 
 Check concurrent publication, partial writes, substituted temporary files, invalid ancestry and retry in persistent.test.mjs. Reproduce the [36-condition pack matrix](docs/performance/packed-review-2.12.md) before adopting streaming.
+
+## Rollout order comparison (2.13)
+
+Check the 48 directional permutations, 50-file limit, stale contexts, invalid references, I/O failures, unchecked ranges and retention failures in persistent.test.mjs. Exercise the installed schema and compare both packed and loose results.

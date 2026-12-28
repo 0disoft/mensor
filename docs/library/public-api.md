@@ -371,3 +371,7 @@ The compiler exports explainHistory(rootPath: string, file: string) returning Pr
 ## Review pack publication (2.12)
 
 packReview keeps its arguments and result. Staged I/O and link errors reject the promise. A competing destination returns EEXIST. See [storage and cleanup](../releasing/2.12.0.md).
+
+## Rollout order comparison (2.13)
+
+prepareReview and preparePackedReview expose compareFiles(files: readonly string[], reference: number) returning Promise<OrderComparisonV1>. Reference numbers start at 1. The contract exports OrderComparisonV1 and validateOrderComparisonV1. See [examples](../releasing/2.13.0.md).

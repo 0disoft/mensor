@@ -168,3 +168,7 @@ Call explainHistory(rootPath, file) on an action lineage to inspect gaps and mer
 ## Review pack publication (2.12)
 
 packReview requires a readable, writable output directory supporting hard links. Only verified packs appear at a fresh destination. The v1 receiver contract is unchanged.
+
+## Rollout order comparison (2.13)
+
+Use prepared.compareFiles(files, reference) with a one-based reference for 2–50 orders. Both packed and loose reviews support it.

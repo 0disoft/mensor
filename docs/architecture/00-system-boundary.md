@@ -275,3 +275,7 @@ explainHistory shares the history reader, transition boundaries and merge compar
 ## Review pack publication (2.12)
 
 packReview stages a sibling on a trusted hard-link-capable filesystem. The v1 reader validates stored bytes before exclusive publication. Cleanup checks the staged file identity.
+
+## Rollout order comparison (2.13)
+
+Loose and packed reviews reuse one prepared verifier and the same bounded order reader. Comparison projects verified permutations onto the selected reference without rerunning planning or inferring outcomes beyond a conflict.

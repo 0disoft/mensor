@@ -100,3 +100,7 @@ is advisory and cannot replace the full check.
 ## History explanations (2.11)
 
 Use validateHistoryExplanationV1 and HistoryExplanationV1 to read history-explanation-v1.schema.json output. Only verified lineage analysis establishes evidence.
+
+## Rollout order comparison (2.13)
+
+Use OrderComparisonV1 and validateOrderComparisonV1 for order-comparison-v1.schema.json output.

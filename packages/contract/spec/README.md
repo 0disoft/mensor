@@ -401,3 +401,7 @@ is advisory and cannot replace the full check.
 ## History explanations (2.11)
 
 history-explanation-v1.schema.json describes segment IDs, break reasons, required revisions and merge evidence. The lineage input remains action-lineage-v1.
+
+## Rollout order comparison (2.13)
+
+order-comparison-v1.schema.json describes rollout comparison results in file order. Rollout order inputs remain v2.

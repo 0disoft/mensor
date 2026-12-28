@@ -197,3 +197,7 @@ summaries.
 ## Review pack publication (2.12)
 
 [2.12 pack publication](releasing/2.12.0.md) covers storage requirements, concurrent writers and retries.
+
+## Rollout order comparison (2.13)
+
+[2.13 rollout comparisons](releasing/2.13.0.md) explain order differences and shared retention decisions.
