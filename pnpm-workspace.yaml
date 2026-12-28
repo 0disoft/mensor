@@ -1,6 +1,9 @@
 packages:
   - "packages/*"
   - "internal/*"
+  - "!packages/typehtml"
+  - "!packages/typehtml-integration"
+  - "!packages/html-analysis"
 
 minimumReleaseAgeExclude:
   - '@types/node@26.5.0'
