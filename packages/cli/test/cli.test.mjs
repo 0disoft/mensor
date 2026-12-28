@@ -752,6 +752,25 @@ test("index commands cannot replace the source they just analyzed", async (conte
   }
 });
 
+test("both index families report atomic output failures as filesystem errors", async context => {
+  const root = await temporaryFixture(context, "valid/hono-static-tasks");
+  await mkdir(path.join(root, "occupied.json"));
+  await writeFile(path.join(root, "template.ts"), 'export const view = html`<form id="sample" method="post" action="/sample"></form>`;');
+  for (const [command, source, selector, prefix, artifact] of [
+    ["index-hono-routes", "src/features/tasks/routes/tasks.mjs", ["--receiver", "app"], "route_indexer", "RouteIndex"],
+    ["index-ts-forms", "template.ts", ["--tag", "html"], "form_indexer", "FormIndex"],
+  ]) {
+    const result = await runCli([command, root, "--source", source, ...selector, "--out", "occupied.json", "--json"]);
+    assert.equal(result.code, 3);
+    assert.deepEqual(JSON.parse(result.stdout).failure, {
+      kind: "filesystem",
+      code: prefix + ".output_write_failed",
+      message: "The " + artifact + " could not be written atomically.",
+      file: "occupied.json",
+    });
+  }
+});
+
 test("compile cannot replace the project contract or discovered inputs", async (context) => {
   for (const output of [
     "mensor.project.jsonc",

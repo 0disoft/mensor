@@ -202,14 +202,14 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
+  const routeIndex = command === "index-hono-routes" || command === "index-node-routes";
+  const indexCommand = routeIndex || command === "index-ts-forms" || command === "index-hono-jsx-forms";
   if (
     (
       command !== "check" && command !== "migrate" && command !== "snapshot" && command !== "compare" &&
       command !== "rollout" && command !== "compatibility" && command !== "impact" && command !== "impact-index" &&
       command !== "compile" &&
-      command !== "index-hono-routes" && command !== "index-node-routes" &&
-      command !== "index-ts-forms" &&
-      command !== "index-hono-jsx-forms"
+      !indexCommand
     ) ||
     parsed.positionals.length > 2
   ) {
@@ -275,7 +275,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
   }
   if (
-    (command === "index-hono-routes" || command === "index-node-routes" || command === "index-ts-forms" || command === "index-hono-jsx-forms")
+    indexCommand
     && parsed.values["config"] !== undefined
   ) {
     return writeUsageFailure(
@@ -286,7 +286,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
   }
   if (
-    command !== "index-hono-routes" && command !== "index-node-routes" && command !== "index-ts-forms" && command !== "index-hono-jsx-forms" &&
+    !indexCommand &&
     (
       parsed.values["source"] !== undefined
       || parsed.values["receiver"] !== undefined
@@ -329,7 +329,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
     return 2;
   }
-  if (command !== "index-hono-routes" && command !== "index-node-routes" && parsed.values["receiver"] !== undefined) {
+  if (!routeIndex && parsed.values["receiver"] !== undefined) {
     return writeUsageFailure(
       options,
       "--receiver is available only for index-hono-routes and index-node-routes.",
@@ -442,148 +442,73 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     options.stdout(JSON.stringify(result.plan, null, 2) + "\n");
     return 0;
   }
-  if (command === "index-hono-routes" || command === "index-node-routes") {
+  if (indexCommand) {
     const sources = stringArray(parsed.values["source"]);
-    const receivers = stringArray(parsed.values["receiver"]);
-    if (sources === undefined || receivers === undefined) {
-      return writeUsageFailure(
-        options,
-        "--source and --receiver must each contain string values.",
-        json,
-        reportVersion,
-      );
+    const selector = routeIndex ? "receiver" : "tag";
+    const selectors = stringArray(parsed.values[selector]);
+    if (sources === undefined || selectors === undefined) {
+      return writeUsageFailure(options, "--source and --" + selector + " must each contain string values.", json, reportVersion);
     }
     const outputValue = parsed.values["out"];
     const output = typeof outputValue === "string"
       ? normalizeRelativeOutput(outputValue)
-      : "mensor.route-index.json";
+      : routeIndex ? "mensor.route-index.json" : "mensor.form-index.json";
     if (output === undefined) {
-      return writeUsageFailure(
-        options,
-        "--out must be relative to the selected project root.",
-        json,
-        reportVersion,
-      );
+      return writeUsageFailure(options, "--out must be relative to the selected project root.", json, reportVersion);
     }
+
+    const artifact = routeIndex ? "RouteIndex" : "FormIndex";
+    const prefix = routeIndex ? "route_indexer" : "form_indexer";
+    const inputs = { root, sources, producerVersion: cliVersion };
     try {
-      const produced = await produceHonoRouteIndex({
-        kind: command === "index-node-routes" ? "node" : "hono",
-        root,
-        sources,
-        receivers,
-        producerVersion: cliVersion,
-      });
-      if (await outputOverlapsInputs(root, output, sources)) {
-        return writeUsageFailure(options, "--out must not replace an indexing input or project contract. Choose a separate artifact path.", json, reportVersion);
-      }
-      await writeCanonicalArtifactAtomic(root, output, produced.text);
-      options.stdout(json ? produced.text : `Wrote ${command === "index-node-routes" ? "Node" : "Hono"} RouteIndex to ${output}.\n`);
-      return 0;
-    } catch (error) {
-      if (error instanceof HonoRouteIndexError) {
-        const io = ["route_indexer.root_invalid", "route_indexer.source_read_failed", "route_indexer.source_changed"].includes(error.code);
-        writeFailure(
-          options,
-          {
-            kind: io ? "filesystem" : "configuration",
-            code: error.code,
-            message: error.message,
-            ...(error.file === undefined ? {} : { file: error.file }),
-          },
-          json,
-          reportVersion,
-        );
-        return io ? 3 : 2;
-      }
-      writeFailure(
-        options,
-        {
-          kind: "filesystem",
-          code: "route_indexer.output_write_failed",
-          message: "The RouteIndex could not be written atomically.",
-          file: output,
-        },
-        json,
-        reportVersion,
-      );
-      return 3;
-    }
-  }
-  if (command === "index-ts-forms" || command === "index-hono-jsx-forms") {
-    const sources = stringArray(parsed.values["source"]);
-    const tags = stringArray(parsed.values["tag"]);
-    if (sources === undefined || tags === undefined) {
-      return writeUsageFailure(
-        options,
-        "--source and --tag must each contain string values.",
-        json,
-        reportVersion,
-      );
-    }
-    const outputValue = parsed.values["out"];
-    const output = typeof outputValue === "string"
-      ? normalizeRelativeOutput(outputValue)
-      : "mensor.form-index.json";
-    if (output === undefined) {
-      return writeUsageFailure(
-        options,
-        "--out must be relative to the selected project root.",
-        json,
-        reportVersion,
-      );
-    }
-    try {
-      if (command === "index-hono-jsx-forms") {
+      let text: string;
+      let label: string;
+      let inputFiles = sources;
+      if (routeIndex) {
+        const kind = command === "index-node-routes" ? "node" : "hono";
+        label = kind === "node" ? "Node" : "Hono";
+        ({ text } = await produceHonoRouteIndex({ ...inputs, kind, receivers: selectors }));
+      } else if (command === "index-hono-jsx-forms") {
         normalizeSourcePath(output);
         if (!output.endsWith(".json") || [...sources, String(jsxConfig), String(buildConfig), String(renderer)]
           .some((file) => path.relative(path.resolve(root, file.replaceAll("\\", "/")), path.resolve(root, output)) === "")) {
           throw new TypeScriptTemplateFormIndexError("hono_jsx.output_invalid", "JSX output must be a JSON path distinct from every input.", output);
         }
+        label = "Hono JSX";
+        const produced = await produceHonoJsxFormIndex({
+          ...inputs, jsxConfig: String(jsxConfig), buildConfig: String(buildConfig), renderer: String(renderer),
+        });
+        text = produced.text;
+        inputFiles = produced.value.documents.map(document => document.path);
+      } else {
+        label = "TypeScript";
+        ({ text } = await produceTypeScriptTemplateFormIndex({ ...inputs, tags: selectors }));
       }
-      const produced = command === "index-hono-jsx-forms"
-        ? await produceHonoJsxFormIndex({ root, sources, jsxConfig: String(jsxConfig), buildConfig: String(buildConfig), renderer: String(renderer), producerVersion: cliVersion })
-        : await produceTypeScriptTemplateFormIndex({
-        root,
-        sources,
-        tags,
-        producerVersion: cliVersion,
-      });
-      const inputFiles = command === "index-hono-jsx-forms"
-        ? produced.value.documents.map((document) => document.path)
-        : sources;
       if (await outputOverlapsInputs(root, output, inputFiles)) {
         return writeUsageFailure(options, "--out must not replace an indexing input or project contract. Choose a separate artifact path.", json, reportVersion);
       }
-      await writeCanonicalArtifactAtomic(root, output, produced.text);
-      options.stdout(json ? produced.text : `Wrote ${command === "index-hono-jsx-forms" ? "Hono JSX" : "TypeScript"} FormIndex to ${output}.\n`);
+      await writeCanonicalArtifactAtomic(root, output, text);
+      options.stdout(json ? text : "Wrote " + label + " " + artifact + " to " + output + ".\n");
       return 0;
     } catch (error) {
-      if (error instanceof TypeScriptTemplateFormIndexError) {
-        const io = ["form_indexer.root_invalid", "form_indexer.source_read_failed", "form_indexer.source_changed"].includes(error.code);
-        writeFailure(
-          options,
-          {
-            kind: io ? "filesystem" : "configuration",
-            code: error.code,
-            message: error.message,
-            ...(error.file === undefined ? {} : { file: error.file }),
-          },
-          json,
-          reportVersion,
-        );
+      if ((routeIndex && error instanceof HonoRouteIndexError) ||
+          (!routeIndex && error instanceof TypeScriptTemplateFormIndexError)) {
+        const io = ["root_invalid", "source_read_failed", "source_changed"]
+          .some(code => error.code === prefix + "." + code);
+        writeFailure(options, {
+          kind: io ? "filesystem" : "configuration",
+          code: error.code,
+          message: error.message,
+          ...(error.file === undefined ? {} : { file: error.file }),
+        }, json, reportVersion);
         return io ? 3 : 2;
       }
-      writeFailure(
-        options,
-        {
-          kind: "filesystem",
-          code: "form_indexer.output_write_failed",
-          message: "The FormIndex could not be written atomically.",
-          file: output,
-        },
-        json,
-        reportVersion,
-      );
+      writeFailure(options, {
+        kind: "filesystem",
+        code: prefix + ".output_write_failed",
+        message: "The " + artifact + " could not be written atomically.",
+        file: output,
+      }, json, reportVersion);
       return 3;
     }
   }
