@@ -147,19 +147,26 @@ export function traceImpact(
   if (!left.ok) return left;
   const right = parseImpactIndex(currentText);
   if (!right.ok) return right;
-  const comparison = compareEvidence(JSON.stringify(left.value.snapshot), JSON.stringify(right.value.snapshot), options.renames);
+  return traceParsedImpact(left.value, right.value, options);
+}
+
+export function traceParsedImpact(
+  left: ImpactIndex, right: ImpactIndex,
+  options: { readonly symbol?: SymbolRef; readonly renames?: string },
+): ContractResult<ImpactReport> {
+  const comparison = compareEvidence(JSON.stringify(left.snapshot), JSON.stringify(right.snapshot), options.renames);
   if (!comparison.ok) return comparison;
   const { analyzerVersion, currentStatus, status, changes } = comparison.value;
-  const old = new Map(left.value.symbols.map(s => [symbolId(s), s]));
-  const next = new Map(right.value.symbols.map(s => [symbolId(s), s]));
+  const old = new Map(left.symbols.map(s => [symbolId(s), s]));
+  const next = new Map(right.symbols.map(s => [symbolId(s), s]));
   // The ordinary analysis id need not include helper modules read only by
   // impact-index. Bind these ids to their symbol graph as well.
   function indexId(index: ImpactIndex) {
     return createContentDigest(JSON.stringify([index.snapshot.report.analysisId,
       index.symbols.map(s => [symbolId(s), signature(s)]).sort(([a],[b]) => compareText(a!, b!))]));
   }
-  const baselineId = indexId(left.value);
-  const currentId = indexId(right.value);
+  const baselineId = indexId(left);
+  const currentId = indexId(right);
   const roots: SymbolRef[] = [];
   if (options.symbol) {
     const id = symbolId(options.symbol);
@@ -193,8 +200,8 @@ export function traceImpact(
   }
   try {
     const budget = { remaining: 100000 };
-    const before = buildSides(left.value, old, roots, budget);
-    const after = buildSides(right.value, next, roots, budget);
+    const before = buildSides(left, old, roots, budget);
+    const after = buildSides(right, next, roots, budget);
     for (const id of [...before.keys()].sort(compareText)) {
       const paired = moves.get(id) ?? id;
       include(paired, before.get(id)!, after.get(paired) ?? null);

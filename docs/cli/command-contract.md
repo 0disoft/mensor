@@ -189,7 +189,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.10.0"
+    "version": "1.11.0"
   },
   "status": "error",
   "failure": {

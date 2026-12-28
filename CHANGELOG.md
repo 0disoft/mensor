@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.11.0] - Release candidate
+
+Reuse validated manifest and impact inputs inside rollout planning. Public
+comparison APIs, report formats and deployment order remain unchanged.
+See the [1.11 rollout measurements](docs/releasing/1.11.0.md).
+
 ## [1.10.0] - Release candidate
 
 Create matching deployment artifacts in one analysis with the compiler's

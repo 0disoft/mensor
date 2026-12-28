@@ -1,5 +1,7 @@
 # System Boundary
 
+[Rollout input reuse](../releasing/1.11.0.md) is local to one validated comparison. The manifest and index parsers remain mandatory at public entry points.
+
 [Bundle generation](../releasing/1.10.0.md) keeps analysis and selection in the compiler. The CLI reserves a fresh directory and publishes the manifest last.
 
 [Form inspection](../releasing/1.9.0.md) reads one static document through the compiler filesystem boundary. Only the CLI formats human output.

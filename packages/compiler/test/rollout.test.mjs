@@ -5,8 +5,8 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { compilePartialProject, indexProjectImpact, planRollout } from "@0disoft/mensor-compiler";
-import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
+import { compareDeployments, compilePartialProject, indexProjectImpact, planRollout, traceImpact } from "@0disoft/mensor-compiler";
+import { parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { orderedComponents } from "../dist/src/rollout-graph.js";
 import { runCli } from "../../cli/dist/src/index.js";
 
@@ -46,6 +46,7 @@ async function setup(t) {
   const view = path.join(root,"src/features/tasks/views/index.html");
   async function release(values, name = "title", options = {}) {
     const action = project.actions[0];
+    if (options.id) action.id = options.id;
     const choice = {kind:"enum", values};
     action.input.schema.properties.title = choice;
     action.input.formCodec.bindings[0] = {name,path:["title"],decode:choice};
@@ -56,9 +57,10 @@ async function setup(t) {
       (options.free ? '<input name="title">' : select) + '</form>';
     await writeFile(contract,JSON.stringify(project));
     await writeFile(view,html);
-    const compiled = await compilePartialProject({root}, ["tasks"]);
+    const settings = { root, producerVersion: options.version };
+    const compiled = await compilePartialProject(settings, ["tasks"]);
     assert.ok(compiled.ok, JSON.stringify(compiled));
-    const impact = await indexProjectImpact({root});
+    const impact = await indexProjectImpact(settings);
     assert.ok(impact.ok);
     return { manifest: serializeRuntimeManifestV2(compiled.manifest), index: JSON.stringify(impact.index) };
   }
@@ -204,4 +206,53 @@ test("handler-only changes stay in scope even with unchanged manifest routes", a
   await writeFile(handler,code.replace(/(function createTask[^{}]*\{)/u, "$1\n  const changed = 1;"));
   const b = await release(["red"]);
   assert.deepEqual(plan(a,b).forward,[["POST /tasks"]]);
+});
+
+test("rollout preserves the first parser failure across all four artifacts", async t => {
+  const {release} = await setup(t);
+  const pair = inputs(await release(["red"]), await release(["blue"]));
+  const failures = [
+    ["baseline", "{}", parseRuntimeManifestV2],
+    ["current", pair.current.trimEnd(), parseRuntimeManifestV2],
+    ["baselineIndex", "{", parseImpactIndex],
+    ["currentIndex", "null", parseImpactIndex],
+  ];
+  for (let i = 0; i < failures.length; i++) {
+    const [, text, parse] = failures[i];
+    const expected = parse(text);
+    assert.equal(expected.ok, false);
+    const broken = { ...pair, renames: "{" };
+    for (const [key, value] of failures.slice(i)) broken[key] = value;
+    assert.deepEqual(planRollout(broken), expected);
+  }
+});
+
+test("matching pairs still reject different analyzer versions before rename processing", async t => {
+  const {release} = await setup(t);
+  const a = await release(["red"], "title", { version: "1.9.0" });
+  const b = await release(["red"], "title", { version: "1.10.0" });
+  const expected = traceImpact(a.index, b.index);
+  assert.equal(expected.ok, false);
+  assert.match(expected.issues[0].message, /Analyzer versions differ/);
+  assert.deepEqual(planRollout({ ...inputs(a,b), renames: "{" }), expected);
+});
+
+test("reviewed action moves preserve both graph IDs, manifest digests and route order", async t => {
+  const {release} = await setup(t);
+  const a = await release(["red","blue"]);
+  const b = await release(["red"], "title", { id: "tasks.save" });
+  const renames = JSON.stringify({ schemaVersion: 1, renames: [
+    { from: ["tasks","tasks.create"], to: ["tasks","tasks.save"] },
+  ] });
+  const impact = traceImpact(a.index, b.index, { renames });
+  const matrix = compareDeployments(a.manifest, b.manifest, renames);
+  const result = planRollout({ ...inputs(a,b), renames });
+  assert.ok(impact.ok && matrix.ok && result.ok, JSON.stringify(result));
+  const report = result.value;
+  assert.deepEqual([report.baselineIndex, report.currentIndex], [impact.value.baselineId, impact.value.currentId]);
+  assert.deepEqual([report.baseline, report.current], [matrix.value.baseline, matrix.value.current]);
+  assert.equal(report.status, "planned");
+  assert.deepEqual(report.forward, [["GET /tasks"], ["POST /tasks"]]);
+  assert.deepEqual(report.rollback, [["POST /tasks"], ["GET /tasks"]]);
+  assert.deepEqual(report.constraints.map(c => c.reasons), [["enum"]]);
 });

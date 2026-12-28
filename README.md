@@ -14,18 +14,21 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `1.10.0` is the current release candidate. The last published preview
+Version `1.11.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 1.10.0 is published, use the following command. For local evaluation use
+After 1.11.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@1.10.0
+pnpm add --save-dev @0disoft/mensor-cli@1.11.0
 ```
+
+The [1.11 rollout update](docs/releasing/1.11.0.md) validates each input artifact
+once per plan. Keep the baseline and candidate on the same producer version.
 
 For a passing manifest deployment, run `pnpm exec mensor bundle . --out release-a`
 to produce a manifest and full impact index from one analysis. See the

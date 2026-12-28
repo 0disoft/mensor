@@ -66,6 +66,19 @@ export function compareDeployments(
   if (!before.ok) return before;
   const after = parseRuntimeManifestV2(current);
   if (!after.ok) return after;
+  return compareParsedDeployments(
+    { manifest: before.value, text: baseline }, { manifest: after.value, text: current }, renames,
+  );
+}
+
+interface ParsedDeployment {
+  readonly manifest: RuntimeManifestV2;
+  readonly text: string;
+}
+
+export function compareParsedDeployments(
+  baseline: ParsedDeployment, current: ParsedDeployment, renames?: string,
+): ContractResult<CompatibilityReport> {
   // Only the submission model depends solely on page path and HTML.
   // Routes, action identities and server checks remain revision-specific.
   const pages = new Map<string, { html: string; forms: ReturnType<typeof pageSubmissions> }>();
@@ -77,8 +90,8 @@ export function compareDeployments(
     return forms;
   };
   return comparePrepared(
-    prepareRevision(before.value, createContentDigest(baseline), inspect),
-    prepareRevision(after.value, createContentDigest(current), inspect), renames,
+    prepareRevision(baseline.manifest, createContentDigest(baseline.text), inspect),
+    prepareRevision(current.manifest, createContentDigest(current.text), inspect), renames,
   );
 }
 

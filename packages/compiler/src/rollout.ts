@@ -2,9 +2,9 @@ import {
   actionRegistryKey, parseImpactIndex, parseRuntimeManifestV2,
   type ActionKey, type ContractResult, type EvidenceSnapshot, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
-import { compareDeployments } from "./compatibility.js";
+import { compareParsedDeployments } from "./compatibility.js";
 import { createContentDigest } from "./form-index.js";
-import { traceImpact } from "./impact.js";
+import { traceParsedImpact } from "./impact.js";
 import { compareText } from "./paths.js";
 import { orderedComponents } from "./rollout-graph.js";
 
@@ -85,10 +85,14 @@ export function planRollout(inputs: RolloutInputs): ContractResult<RolloutPlan> 
   const before = deployment(left.value, oldIndex.value.snapshot);
   const after = deployment(right.value, newIndex.value.snapshot);
   if (!before || !after) return invalid("Each manifest must match its passing impact index, routes and page evidence.");
-  const impact = traceImpact(inputs.baselineIndex, inputs.currentIndex,
+  const impact = traceParsedImpact(oldIndex.value, newIndex.value,
     inputs.renames === undefined ? {} : { renames: inputs.renames });
   if (!impact.ok) return impact;
-  const matrix = compareDeployments(inputs.baseline, inputs.current, inputs.renames);
+  const matrix = compareParsedDeployments(
+    { manifest: left.value, text: inputs.baseline },
+    { manifest: right.value, text: inputs.current },
+    inputs.renames,
+  );
   if (!matrix.ok) return matrix;
 
   const findings = new Set<string>();

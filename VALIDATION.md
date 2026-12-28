@@ -1,5 +1,7 @@
 # Validation
 
+The [1.11 rollout protocol](docs/releasing/1.11.0.md) records local timing and equivalence checks. Rollout and compatibility tests cover parsing order, analyzer versions, renames and digest preservation.
+
 The [1.10 bundle checks](docs/releasing/1.10.0.md) cover full and partial byte equivalence, failed publication, competing writers and rollout consumption.
 
 The 1.9 [form inspection checks](docs/releasing/1.9.0.md) run with CLI tests against static HTML and the public compiler entry point.

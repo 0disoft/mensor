@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { Parser } from "parse5";
 import { compareDeployments, compilePartialProject } from "@0disoft/mensor-compiler";
-import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
+import { parseRuntimeManifestV2, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { runCli } from "../../cli/dist/src/index.js";
 
@@ -258,4 +259,19 @@ test("identical current-document forms resolve against each page path", () => {
   assert.equal(report.pairs[0].status, "compatible");
   assert.equal(report.pairs[3].forms[0].path, "/other");
   assert.deepEqual(report.pairs[3].forms[0].issues, [{ code: "missing-post" }]);
+});
+
+test("public comparison validates original bytes before checking rename metadata", () => {
+  const baseline = encode(release());
+  const current = encode(release({ extra: true }));
+  const digest = text => "sha256:" + createHash("sha256").update(text).digest("hex");
+  const result = compareDeployments(baseline, current);
+  assert.ok(result.ok);
+  assert.deepEqual([result.value.baseline, result.value.current], [digest(baseline), digest(current)]);
+  const truncated = current.trimEnd();
+  const rejected = parseRuntimeManifestV2(truncated);
+  assert.equal(rejected.ok, false);
+  assert.deepEqual(compareDeployments(baseline, truncated, "{"), rejected);
+  assert.deepEqual(compareDeployments("{}", truncated, "{"), parseRuntimeManifestV2("{}"));
+  assert.equal(compareDeployments(baseline, current, "{").ok, false);
 });
