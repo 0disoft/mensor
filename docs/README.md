@@ -1,5 +1,7 @@
 # Documentation
 
+See the [1.9 inspection guide](releasing/1.9.0.md) for the contract-free first step.
+
 - Status: Active
 
 ## Sources of Truth

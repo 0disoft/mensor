@@ -51,6 +51,7 @@ test("missing default and explicit project contracts get human guidance without 
       assert.ok(human.stderr.includes(`Project contract ${JSON.stringify(config ?? "mensor.project.jsonc")}`));
       assert.match(human.stderr, /select the correct root or --config path/u);
       assert.match(human.stderr, /Installing Mensor does not create contract files/u);
+      assert.match(human.stderr, /mensor inspect-form \. --source views\/task\.html/u);
     }
     for (const schemaVersion of [3]) {
       const json = await invoke(root, ["check", ...flags, "--json", "--report-version", String(schemaVersion)]);

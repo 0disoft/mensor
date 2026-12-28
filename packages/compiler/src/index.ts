@@ -1,3 +1,4 @@
+export { inspectForm, type FormInspection, type FormInspectionResult } from "./inspect-form.js";
 export { planRollout, type RolloutInputs, type RolloutPlan, type RolloutUnit, type RolloutConstraint } from "./rollout.js";
 export { compareDeployments, type CompatibilityReport, type CompatibilityPair, type FormCompatibility } from "./compatibility.js";
 export type { SubmissionIssue } from "./submission-domain.js";

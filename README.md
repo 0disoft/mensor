@@ -14,20 +14,29 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `1.8.0` is the current release candidate. The last published preview
+Version `1.9.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 1.8.0 is published, use the following command. For local evaluation use
+After 1.9.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@1.8.0
+pnpm add --save-dev @0disoft/mensor-cli@1.9.0
 ```
 
-Before the first check, create `mensor.project.jsonc` at the application root
+Before the first check, you can inspect a static form without a project contract:
+
+```sh
+pnpm exec mensor inspect-form . --source views/task.html
+```
+
+Replace the example path with a project-relative UTF-8 HTML file. See the
+[1.9 inspection guide](docs/releasing/1.9.0.md) for output and limits.
+
+To enable checks, create `mensor.project.jsonc` at the application root
 and the feature contracts it lists. Follow the
 [complete contract authoring example](packages/contract/spec/README.md#complete-authoring-example)
 and adapt its paths, form identity, field names and handler export to your

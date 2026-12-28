@@ -15,8 +15,8 @@ async function fixture(t) {
   await cp(new URL("../../fixtures/valid/tiny-tasks/",import.meta.url),root,{recursive:true});
   const page = path.join(root,"src/features/tasks/views/index.html");
   const html = await readFile(page,"utf8");
-  async function capture(version = "1.8.0") {
-    const options = {root,producerVersion:version};
+  async function capture(version) {
+    const options = version === undefined ? { root } : { root, producerVersion: version };
     const checked = await snapshotProject(options);
     const compiled = await compileProject(options);
     assert.ok(checked.ok && compiled.ok);

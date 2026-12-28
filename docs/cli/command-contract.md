@@ -18,6 +18,7 @@ evidence.
 ```text
 mensor check [root] [--cache-dir <absolute-path> [--verify-cache]] [--config <path>] [--json] [--report-version 3] [--sarif]
 mensor impact-index [root] [--config <path>] [--json]
+mensor inspect-form [root] --source <file> [--json]
 mensor impact [root] --baseline <path> --current <path> [--file <path> --export <name>] [--renames <path>] [--json]
 mensor snapshot [root] [--config <path>] [--json]
 mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> [--renames <path>] [--json]
@@ -67,6 +68,7 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
   artifact write; the input bytes are preserved. Path equality follows the host
   filesystem path rules, including case-insensitive Windows paths.
 - Environment variables do not alter contract or rule behavior in the MVP.
+- The read-only [inspect-form command](../releasing/1.9.0.md) takes one source and no contract. Missing or duplicate form IDs are observations, not a check verdict.
 - The CLI applies compiler defaults of 10,000 discovered files, 1 MiB per
   source file, 64 MiB across the discovered source tree, and 64 directory
   levels below `sourceRoot`.
@@ -183,7 +185,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.8.0"
+    "version": "1.9.0"
   },
   "status": "error",
   "failure": {

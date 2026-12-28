@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.9.0] - Release candidate
+
+Inspect a static HTML form before writing contracts. Human diagnostics now point
+to the method and target declarations. See [form inspection](docs/releasing/1.9.0.md).
+
 ## [1.8.0] - Release candidate
 
 Plan ordered route changes, simultaneous groups and reverse steps from

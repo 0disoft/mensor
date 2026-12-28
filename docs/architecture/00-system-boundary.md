@@ -1,5 +1,7 @@
 # System Boundary
 
+[Form inspection](../releasing/1.9.0.md) reads one static document through the compiler filesystem boundary. Only the CLI formats human output.
+
 ## 1.8 rollout plans
 
 The planner joins passing impact indexes to their emitted manifests before

@@ -6,6 +6,8 @@ import { parseArgs } from "node:util";
 
 import {
   checkProject,
+  inspectForm,
+  type CheckProjectSuccess,
   createIncrementalChecker,
   compileProject,
   compilePartialProject,
@@ -35,6 +37,7 @@ import {
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
+import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
 import type {
   CliFailureEnvelope,
@@ -67,9 +70,10 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|rollout> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|rollout|inspect-form> [root] [options]
 
 Commands:
+  inspect-form       List static forms before writing contracts. Requires one --source.
   rollout            Plan route groups and reverse order without deploying.
   compatibility      Compare old and new manifest pages against both servers.
   impact-index       Capture symbol references and action evidence as JSON.
@@ -99,7 +103,7 @@ Options:
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
   --feature <id>     Compile selected features. Repeatable. --out must name a new directory.
   --out <path>       Root-relative output path.
-  --source <path>    Route or form source path; repeat for multiple files.
+  --source <path>    One path for inspect-form; repeat for index commands.
   --receiver <name>  Router receiver identifier; repeat for multiple receivers.
   --tag <name>       Tagged-template identifier; repeat for multiple tags.
   --jsx-config <path> Standalone Hono JSX TypeScript configuration.
@@ -202,6 +206,23 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
+  if (command === "inspect-form") {
+    const sources = stringArray(parsed.values["source"]);
+    if (parsed.positionals.length > 2 || sources?.length !== 1 || !sources[0] ||
+        Object.keys(parsed.values).some(key => key !== "source" && key !== "json")) {
+      return writeUsageFailure(options, "Use inspect-form [root] --source <relative HTML path> [--json].", json, reportVersion);
+    }
+    const result = await inspectForm({
+      root: path.resolve(options.cwd, parsed.positionals[1] ?? "."),
+      source: sources[0].replaceAll("\\", "/"),
+    });
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(json ? JSON.stringify(result.report, null, 2) + "\n" : formatFormInspection(result.report));
+    return 0;
+  }
   const routeIndex = command === "index-hono-routes" || command === "index-node-routes";
   const indexCommand = routeIndex || command === "index-ts-forms" || command === "index-hono-jsx-forms";
   if (
@@ -215,7 +236,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, compile, migrate, snapshot, compare, compatibility, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, inspect-form, compile, migrate, snapshot, compare, compatibility, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
@@ -295,7 +316,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "--source, --receiver, and --tag are available only for index commands.",
+      "--source requires inspect-form or an index command. --receiver and --tag require an index command.",
       json,
       reportVersion,
     );
@@ -604,18 +625,10 @@ export async function runCli(options: RunCliOptions): Promise<number> {
 
   if (sarif) {
     options.stdout(formatDiagnosticReportSarif(result.report));
-  } else if (json) {
-    options.stdout(`${JSON.stringify(result.report, null, 2)}\n`);
-  } else if (result.report.diagnostics.length === 0) {
+  } else if (!json && result.report.diagnostics.length === 0) {
     options.stdout("No contract violations found.\n");
   } else {
-    for (const diagnostic of result.report.diagnostics) {
-      const line = diagnostic.range.start.line + 1;
-      const character = diagnostic.range.start.character + 1;
-      options.stdout(
-        `${diagnostic.file}:${line}:${character} ${diagnostic.code} ${diagnostic.message}\n`,
-      );
-    }
+    writeReport(options, result.report, json);
   }
   if (result.report.status === "unverified") return 2;
   return result.report.summary.errorCount === 0 ? 0 : 1;
@@ -623,16 +636,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
 
 function writeReport(
   options: RunCliOptions,
-  report: {
-    readonly diagnostics: readonly {
-      readonly file: string;
-      readonly range: {
-        readonly start: { readonly line: number; readonly character: number };
-      };
-      readonly code: string;
-      readonly message: string;
-    }[];
-  },
+  report: CheckProjectSuccess["report"],
   json: boolean,
 ): void {
   if (json) {
@@ -643,6 +647,13 @@ function writeReport(
     options.stdout(
       `${diagnostic.file}:${diagnostic.range.start.line + 1}:${diagnostic.range.start.character + 1} ${diagnostic.code} ${diagnostic.message}\n`,
     );
+    if (diagnostic.code === "form.method_mismatch" || diagnostic.code === "form.action_mismatch") {
+      options.stdout("  hint: " + diagnostic.repair.hint + "\n");
+      for (const related of diagnostic.related) {
+        const { line, character } = related.range.start;
+        options.stdout("  " + related.file + ":" + (line + 1) + ":" + (character + 1) + " " + related.message + "\n");
+      }
+    }
   }
 }
 

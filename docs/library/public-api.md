@@ -1,5 +1,7 @@
 # Public API
 
+Use the compiler export `inspectForm({ root, source })` for [read-only static HTML inventory](../releasing/1.9.0.md). It returns a promise of `FormInspectionResult`, either `{ ok: true, report: FormInspection }` or CheckProjectFailure.
+
 ## 1.8 rollout plans
 
 planRollout(inputs: RolloutInputs) accepts canonical baseline and current

@@ -1,5 +1,7 @@
 # Product Specification
 
+[Static form inspection](../releasing/1.9.0.md) lists existing HTML evidence before contract authoring without generating files or assigning handlers.
+
 ## 1.8 rollout plans
 
 [Rollout planning](../releasing/1.8.0.md) orders deployed GET and POST

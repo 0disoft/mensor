@@ -12,6 +12,7 @@ export function humanFailureHints(failure: CompilerFailure, projectConfig?: stri
       `Run from the directory containing it, select the correct root or --config path, ` +
       `or create the project contract and its referenced feature contracts. ` +
       `Installing Mensor does not create contract files.`,
+      "For static HTML, replace views/task.html with your file and run mensor inspect-form . --source views/task.html.",
     ];
   }
   if (failure.kind !== "configuration" || failure.code !== "contract.invalid") {
