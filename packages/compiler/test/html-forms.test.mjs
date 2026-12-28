@@ -325,3 +325,15 @@ test("radio multiplicity uses successful controls grouped by form owner and name
   ]);
   assert.deepEqual(values(doc.forms[1]), ["repeated", "repeated"]);
 });
+
+test("interleaved fields sort by name while retaining source order within a field", () => {
+  const controls = Array.from({ length: 1000 }, (_, index) =>
+    '<input name="z' + index + '">\n<input name="tag">');
+  const [form] = extractFormFacts('<form id="filter">\n' + controls.join("\n") + '\n</form>');
+  const names = Array.from({ length: 1000 }, (_, index) => "z" + index);
+  assert.deepEqual(form.fields.map(field => field.name), ["tag", ...names.sort()]);
+  const tags = form.fields[0];
+  assert.equal(tags.range.start.line, 2);
+  assert.deepEqual(tags.controls.map(control => control.range.start.line),
+    Array.from({ length: 1000 }, (_, index) => 2 * index + 2));
+});

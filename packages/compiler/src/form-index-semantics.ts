@@ -3,7 +3,6 @@ import type { SourceRange } from "@0disoft/mensor-contract";
 import type {
   FormControlFact,
   FormFact,
-  FormFieldFact,
   UnsupportedFormControlFact,
 } from "./form-facts.js";
 import type {
@@ -65,7 +64,11 @@ function assertCompleteInspection(document: FormDocumentFact): void {
 }
 
 function formFact(documentPath: string, form: IndexedFormFact): FormFact {
-  const fields: FormFieldFact[] = [];
+  const fields = new Map<string, {
+    name: string;
+    controls: FormControlFact[];
+    range: SourceRange;
+  }>();
   const unsupportedControls: UnsupportedFormControlFact[] = [];
 
   for (const control of form.controls) {
@@ -94,19 +97,15 @@ function formFact(documentPath: string, form: IndexedFormFact): FormFact {
       continue;
     }
     const controlFactValue = successfulControl(documentPath, control);
-    const existing = fields.find((field) => field.name === name);
+    const existing = fields.get(name);
     if (existing === undefined) {
-      fields.push({
+      fields.set(name, {
         name,
         controls: [controlFactValue],
         range: control.range,
       });
     } else {
-      const existingIndex = fields.indexOf(existing);
-      fields[existingIndex] = {
-        ...existing,
-        controls: [...existing.controls, controlFactValue],
-      };
+      existing.controls.push(controlFactValue);
     }
   }
 
@@ -115,7 +114,7 @@ function formFact(documentPath: string, form: IndexedFormFact): FormFact {
     method: methodValue(documentPath, form.method),
     methodRange: evidenceRange(form.method, form.range),
     action: actionValue(documentPath, form.action, form.range),
-    fields: fields.sort((left, right) => compareText(left.name, right.name)),
+    fields: [...fields.values()].sort((left, right) => compareText(left.name, right.name)),
     unsupportedControls: unsupportedControls.sort((left, right) =>
       compareText(left.name, right.name) || compareText(left.reason, right.reason),
     ),
