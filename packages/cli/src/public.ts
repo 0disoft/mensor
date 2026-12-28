@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import path from "node:path";
-import { describeInputFailure, checkRecovery, packReview, preparePackedReview, composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
+import { describeInputFailure, checkRecovery, checkRecoveryBatch, packReview, preparePackedReview, composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
   readArtifact, compareEvidence, traceImpact } from "@0disoft/mensor-compiler";
 import { cliVersion, runCli as migration } from "./cli.js";
 import { formatDiagnosticReportSarif } from "./sarif.js";
@@ -9,6 +9,7 @@ export { cliVersion, formatDiagnosticReportSarif, type RunCliOptions };
 
 const help = `Mensor ${cliVersion}
   --diagnose   Explain input errors on 2.x checks, builds and reviews. Combine with --json for CI.
+  recovery-batch [root] --recovery batch.json [--json]   Check 1–10 candidate step arrays.
   recovery-check [root] --recovery recovery.json [--json]
   pack-review [root] --context review.json --out review.pack
   Use --pack review.pack instead of --context for rollout, retention-check and release-review.
@@ -60,6 +61,13 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       if (positionals.length > 1 || Object.keys(values).some(k => k !== "json" && k !== "diagnose" && !allowed.includes(k))) {
         throw new Error("Invalid command options. Run mensor --help.");
       }
+    }
+    if (command === "recovery-batch") {
+      only("recovery");
+      if (!values.recovery) throw new Error("Supply --recovery with one observation and 1–10 candidates.");
+      const batch = await checkRecoveryBatch(root, values.recovery);
+      return output(batch, batch.results.some(r => r.status === "failed") ? 1 :
+        batch.results.some(r => r.status !== "passed") ? 2 : 0);
     }
     if (command === "recovery-check") {
       only("recovery");

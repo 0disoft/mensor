@@ -201,3 +201,7 @@ summaries.
 ## Rollout order comparison (2.13)
 
 [2.13 rollout comparisons](releasing/2.13.0.md) explain order differences and shared retention decisions.
+
+## Recovery batches (2.14)
+
+[2.14 recovery batches](releasing/2.14.0.md) verify alternative steps against one observed state.

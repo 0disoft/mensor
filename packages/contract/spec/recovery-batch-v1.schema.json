@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recovery-batch-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "policy",
+    "scope",
+    "revisions",
+    "start",
+    "target",
+    "absent",
+    "history",
+    "atomic",
+    "candidates"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "$ref": "recovery-v1.schema.json#/properties/schemaVersion"
+    },
+    "policy": {
+      "$ref": "recovery-v1.schema.json#/properties/policy"
+    },
+    "scope": {
+      "$ref": "recovery-v1.schema.json#/properties/scope"
+    },
+    "revisions": {
+      "$ref": "recovery-v1.schema.json#/properties/revisions"
+    },
+    "start": {
+      "$ref": "recovery-v1.schema.json#/properties/start"
+    },
+    "target": {
+      "$ref": "recovery-v1.schema.json#/properties/target"
+    },
+    "absent": {
+      "$ref": "recovery-v1.schema.json#/properties/absent"
+    },
+    "history": {
+      "$ref": "recovery-v1.schema.json#/properties/history"
+    },
+    "atomic": {
+      "$ref": "recovery-v1.schema.json#/properties/atomic"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {},
+      "minItems": 1,
+      "maxItems": 10,
+      "description": "Each item is validated separately as RecoveryV1.steps. Invalid candidates retain their position."
+    }
+  }
+}

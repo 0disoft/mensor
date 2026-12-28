@@ -35,9 +35,9 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { analyzeProject, checkRecovery, analyzeHistory, explainHistory, buildRevision, checkProject, composeRevisions, explainComposition, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
+import { analyzeProject, checkRecovery, checkRecoveryBatch, analyzeHistory, explainHistory, buildRevision, checkProject, composeRevisions, explainComposition, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
 import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { parseRuntimeManifestV3, validateOrderComparisonV1, validateHistoryExplanationV1, validateCompositionExplanationV1 } from "@0disoft/mensor-contract";
+import { parseRuntimeManifestV3, validateRecoveryBatchReportV1, validateOrderComparisonV1, validateHistoryExplanationV1, validateCompositionExplanationV1 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 const checkReport = await checkProject({root:"persistent"});
 assert.equal(checkReport.schemaVersion, 4);
@@ -96,6 +96,14 @@ const recovery = await checkRecovery("persistent","recovery.json");
 assert.equal(recovery.kind,"recovery-check");
 assert.equal(recovery.status,"manual");
 assert.equal(recovery.checked.length,2);
+const {steps,...observation} = JSON.parse(await readFile("persistent/recovery.json","utf8"));
+await writeFile("persistent/batch.json",JSON.stringify({...observation,candidates:[steps,steps]}));
+const batch = await checkRecoveryBatch("persistent","batch.json");
+assert.ok(validateRecoveryBatchReportV1(batch));
+assert.deepEqual(batch.results,[recovery,recovery]);
+for (const name of ["recovery-batch-v1.schema.json","recovery-batch-report-v1.schema.json"]) {
+  assert.equal((await import("@0disoft/mensor-contract/schemas/"+name,{with:{type:"json"}})).default.$id,name);
+}
 `);
   await run(process.execPath, ["persistent-smoke.mjs"], consumerRoot);
 }

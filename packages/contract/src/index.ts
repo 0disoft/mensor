@@ -127,3 +127,5 @@ export { validateRecoveryV1, type RecoveryV1, type RouteProvider } from "./schem
 export { validateCompositionExplanationV1, type CompositionExplanationV1 } from "./schemas.js";
 export { validateHistoryExplanationV1, type HistoryExplanationV1 } from "./schemas.js";
 export { validateOrderComparisonV1, type OrderComparisonV1 } from "./schemas.js";
+export { validateRecoveryBatchV1, validateRecoveryBatchReportV1, type RecoveryBatchV1,
+  type RecoveryBatchReportV1, type RecoveryFinding, type RecoveryReport } from "./schemas.js";

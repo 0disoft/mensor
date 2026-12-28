@@ -405,3 +405,7 @@ history-explanation-v1.schema.json describes segment IDs, break reasons, require
 ## Rollout order comparison (2.13)
 
 order-comparison-v1.schema.json describes rollout comparison results in file order. Rollout order inputs remain v2.
+
+## Recovery batches (2.14)
+
+recovery-batch-v1.schema.json and recovery-batch-report-v1.schema.json reference recovery-v1.schema.json. Batch input validation covers the common observation and count. Validate every reconstructed candidate separately.

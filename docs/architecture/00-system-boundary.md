@@ -279,3 +279,7 @@ packReview stages a sibling on a trusted hard-link-capable filesystem. The v1 re
 ## Rollout order comparison (2.13)
 
 Loose and packed reviews reuse one prepared verifier and the same bounded order reader. Comparison projects verified permutations onto the selected reference without rerunning planning or inferring outcomes beyond a conflict.
+
+## Recovery batches (2.14)
+
+checkRecoveryBatch shares bounded revision reads, provider indexes, validated states and atomic groups. Each RecoveryV1 simulation starts with an independent current map, registrations, exposed pages and findings. Shared observation failures reject the batch.

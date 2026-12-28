@@ -1,5 +1,6 @@
 import {
-  actionRegistryKey, validateRecoveryV1, type RecoveryV1, type RouteProvider,
+  actionRegistryKey, validateRecoveryBatchV1, validateRecoveryV1, type RecoveryBatchReportV1,
+  type RecoveryFinding as Finding, type RecoveryReport, type RecoveryV1, type RouteProvider,
 } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
 import { compareText } from "./paths.js";
@@ -10,33 +11,7 @@ import type { PageCause } from "./partial-manifest.js";
 
 type State = Map<string, RouteProvider | null>;
 type Exposure = { page: RouteProvider; opened: number | "history"; form: Submission; expected: string | undefined };
-interface Finding {
-  reason: string;
-  step: number;
-  page?: RouteProvider;
-  opened?: Exposure["opened"];
-  formId?: string | null;
-  field?: string | null;
-  route?: string;
-  provider?: string | null;
-  expected?: string | null;
-  actual?: string | null;
-  group?: readonly string[];
-}
-
-export interface RecoveryReport {
-  schemaVersion: 1;
-  kind: "recovery-check";
-  contextId: string;
-  orderId: string;
-  status: "passed" | "failed" | "manual";
-  conflict: Finding | null;
-  findings: Finding[];
-  groups: string[][];
-  checked: { step: number; activePages: number }[];
-  unchecked: { from: number; through: number } | null;
-  manualChecks: readonly string[];
-}
+export type { RecoveryReport } from "@0disoft/mensor-contract";
 
 function indexRelease(revision: Revision) {
   const { ledger, marker, manifest, full, id } = revision;
@@ -95,7 +70,10 @@ function recoveryGroups(changed: string[], atomic: RecoveryV1["atomic"], start: 
   return orderedComponents(changed,edges);
 }
 
-function simulate(data: RecoveryV1, sources: Map<string, Source>, findings: Finding[]): RecoveryReport {
+type Observation = Omit<RecoveryV1, "steps">;
+
+function prepareState(data: Observation, sources: Map<string, Source>) {
+  const findings: Finding[] = [];
   checkAncestry(sources,findings);
   if (!data.history.known) findings.push({ step: 0, reason: "unknown-history" });
   const universe = new Set<string>();
@@ -127,28 +105,43 @@ function simulate(data: RecoveryV1, sources: Map<string, Source>, findings: Find
   }
   const start = state("start"), target = state("target");
   const changed = [...universe].filter(route => start.get(route)?.provider !== target.get(route)?.provider).sort(compareText);
+  for (const row of data.history.active) {
+    if (!validate(row).pages.has(row.route)) throw new Error("Retained history must refer to GET pages.");
+  }
+  return { sources, start, target, universe, changed, validate, findings, contextId: fingerprint(data),
+    groups: recoveryGroups(changed,data.atomic,start,target) };
+}
+
+class InvalidSchedule extends Error {
+  constructor(readonly reason: "unexpected-route" | "missing-route", message: string) {
+    super(message);
+  }
+}
+
+function simulate(data: RecoveryV1, prepared: ReturnType<typeof prepareState>): RecoveryReport {
+  const { sources, start, target, universe, changed, validate, groups, contextId } = prepared;
+  const findings = [...prepared.findings];
   const positions = new Map<string,number>();
   for (const [i,group] of data.steps.entries()) for (const route of group) {
     if (!universe.has(route) || positions.has(route) ||
         (start.has(route) && target.has(route) && start.get(route)?.provider === target.get(route)?.provider)) {
-      throw new Error("Schedule only changed routes, each exactly once.");
+      throw new InvalidSchedule("unexpected-route", "Schedule only changed routes, each exactly once.");
     }
     positions.set(route,i+1);
   }
   if (changed.some(r => !positions.has(r) && start.has(r) && target.has(r))) {
-    throw new Error("Every changed route must appear in the proposed recovery steps.");
+    throw new InvalidSchedule("missing-route", "Every changed route must appear in the proposed recovery steps.");
   }
-  const groups = recoveryGroups(changed,data.atomic,start,target);
   const split = new Map<number,string[]>();
   for (const group of groups) {
     const steps = new Set(group.map(r => positions.get(r)));
     if (steps.size > 1 && !steps.has(undefined)) split.set(Math.min(...group.map(r => positions.get(r)!)),group);
   }
-  const { steps, ...context } = data;
+  const { steps } = data;
   const checked: RecoveryReport["checked"] = [];
   function finish(conflict: Finding | null): RecoveryReport {
     const from = checked.length;
-    return { schemaVersion:1, kind:"recovery-check", contextId:fingerprint(context), orderId:fingerprint(steps),
+    return { schemaVersion:1, kind:"recovery-check", contextId, orderId:fingerprint(steps),
       status:conflict ? "failed" : findings.length ? "manual" : "passed", conflict, findings, groups, checked,
       unchecked:from <= steps.length ? {from,through:steps.length} : null,
       manualChecks:["traffic","atomic-route-switch","guards","external-state","database","sessions"] };
@@ -223,10 +216,7 @@ function simulate(data: RecoveryV1, sources: Map<string, Source>, findings: Find
   return finish(null);
 }
 
-export async function checkRecovery(rootPath: string, file: string): Promise<RecoveryReport> {
-  const root = await assertProjectRoot(rootPath);
-  const data = strict(await readProjectFile(root,file,4 * 1024 * 1024));
-  if (!validateRecoveryV1(data)) throw new Error("Expected recovery v1 with pinned providers, history and recovery steps.");
+async function prepareRecovery(root: string, data: Observation) {
   const sources = new Map<string, Source>();
   const budget = { remaining: 128 * 1024 * 1024, exceeded: "Recovery evidence exceeds 128 MiB." };
   for (const ref of data.revisions) {
@@ -234,5 +224,38 @@ export async function checkRecovery(rootPath: string, file: string): Promise<Rec
     const revision = await readRevision(root, ref.directory, ref.id, budget);
     sources.set(ref.id,indexRelease(revision));
   }
-  return simulate(data,sources,[]);
+  return prepareState(data, sources);
+}
+
+async function readInput(rootPath: string, file: string) {
+  const root = await assertProjectRoot(rootPath);
+  return { root, data: strict(await readProjectFile(root,file,4 * 1024 * 1024)) };
+}
+
+export async function checkRecovery(rootPath: string, file: string): Promise<RecoveryReport> {
+  const { root, data } = await readInput(rootPath, file);
+  if (!validateRecoveryV1(data)) throw new Error("Expected recovery v1 with pinned providers, history and recovery steps.");
+  const { steps, ...context } = data;
+  return simulate(data, await prepareRecovery(root, context));
+}
+
+export async function checkRecoveryBatch(rootPath: string, file: string): Promise<RecoveryBatchReportV1> {
+  const { root, data } = await readInput(rootPath, file);
+  if (!validateRecoveryBatchV1(data)) {
+    throw new Error("Expected one recovery v1 observation with candidates replacing steps. Supply 1–10 step arrays.");
+  }
+  const { candidates, ...context } = data;
+  const prepared = await prepareRecovery(root, context);
+  const results = candidates.map((steps): RecoveryBatchReportV1["results"][number] => {
+    const candidate = { ...context, steps };
+    if (!validateRecoveryV1(candidate)) return { status: "invalid", reason: "invalid-steps" };
+    try {
+      // Groups, page references and initial findings must not alias other returned reports.
+      return structuredClone(simulate(candidate, prepared));
+    } catch (error) {
+      if (error instanceof InvalidSchedule) return { status: "invalid", reason: error.reason };
+      throw error;
+    }
+  });
+  return { schemaVersion: 1, kind: "recovery-batch", contextId: prepared.contextId, results };
 }

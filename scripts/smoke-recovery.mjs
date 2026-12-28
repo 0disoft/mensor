@@ -58,11 +58,13 @@ try {
     {...row,provider:row.action.endsWith("0")?b.id:c.id}:row);
   const posts=start.filter(row=>row.action).map(row=>row.route);
   const pages=start.filter(row=>!row.action).map(row=>row.route);
+  const reports=[];
   for(const [steps,status,code] of [[[posts,pages],"passed",0],[[pages,posts],"failed",1]]) {
     const data={...common,revisions,start,target,absent:{start:[],target:[]},steps};
     assert.ok(current.contract.validateRecoveryV1(data));
     await write("recovery.json",data);
     const report=await current.compiler.checkRecovery(root,"recovery.json");
+    reports.push(report);
     assert.equal(report.status,status);
     const result=spawnSync(process.execPath,[current.bin,"recovery-check",".","--recovery","recovery.json","--json"],
       {cwd:root,encoding:"utf8"});
@@ -75,6 +77,19 @@ try {
       assert.equal(replay.status,code,replay.stderr || replay.stdout);
       assert.deepEqual(JSON.parse(replay.stdout),report);
     }
+  }
+  if (candidate) {
+    const batch = {...common,revisions,start,target,absent:{start:[],target:[]},
+      candidates:[[posts,pages],[pages,posts],[posts,pages]]};
+    await write("batch.json",batch);
+    const result = await candidate.compiler.checkRecoveryBatch(root,"batch.json");
+    assert.ok(candidate.contract.validateRecoveryBatchV1(batch));
+    assert.ok(candidate.contract.validateRecoveryBatchReportV1(result));
+    assert.deepEqual(result.results,[...reports,reports[0]]);
+    const replay = spawnSync(process.execPath,[candidate.bin,"recovery-batch",".","--recovery","batch.json","--json"],
+      {cwd:root,encoding:"utf8"});
+    assert.equal(replay.status,1,replay.stderr || replay.stdout);
+    assert.deepEqual(JSON.parse(replay.stdout),result);
   }
   const manifest=current.contract.parseRuntimeManifestV3(await read("d/manifest.json")).value;
   const register=fn=>Object.fromEntries(manifest.actions.map(action=>[action.id,fn]));

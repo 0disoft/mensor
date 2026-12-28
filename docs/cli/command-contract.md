@@ -44,7 +44,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.13.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.14.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 
@@ -302,3 +302,7 @@ pack-review retains its flags and JSON output. The project directory must suppor
 ## Rollout order comparison (2.13)
 
 rollout accepts --compare-to N with 2–50 --verify-order paths. N is one-based. Both --context and --pack support this opt-in output. Existing batch exit precedence (3, 1, 2, 0) is preserved. See [comparison semantics](../releasing/2.13.0.md).
+
+## Recovery batches (2.14)
+
+recovery-batch [root] --recovery batch.json [--json] accepts 1–10 candidate step arrays. Exit precedence is 1 for failed, 2 for manual or invalid, 0 for all passed. Shared errors exit 2. See [batch review](../releasing/2.14.0.md).

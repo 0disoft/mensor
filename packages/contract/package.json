@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/mensor-contract",
-  "version": "2.13.0",
+  "version": "2.14.0",
   "description": "Serializable contracts, schemas, and deterministic diagnostics for Mensor.",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -45,6 +45,8 @@
     "./schemas/order-comparison-v1.schema.json": "./dist/spec/order-comparison-v1.schema.json",
     "./schemas/composition-v1.schema.json": "./dist/spec/composition-v1.schema.json",
     "./schemas/recovery-v1.schema.json": "./dist/spec/recovery-v1.schema.json",
+    "./schemas/recovery-batch-v1.schema.json": "./dist/spec/recovery-batch-v1.schema.json",
+    "./schemas/recovery-batch-report-v1.schema.json": "./dist/spec/recovery-batch-report-v1.schema.json",
     "./schemas/project-contract-v1.schema.json": "./dist/spec/project-contract-v1.schema.json",
     "./schemas/feature-contract-v1.schema.json": "./dist/spec/feature-contract-v1.schema.json",
     "./schemas/diagnostic-report-v1.schema.json": "./dist/spec/diagnostic-report-v1.schema.json",

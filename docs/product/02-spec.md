@@ -652,3 +652,7 @@ A review pack becomes visible at its chosen name only after stored bytes and rev
 ## Rollout order comparison (2.13)
 
 Reviewers select a reference among 2–50 orders. Each valid alternative retains its own verdict and first violation. Shared retention status is visible even when changing an order cannot resolve it.
+
+## Recovery batches (2.14)
+
+Reviewers can check 1–10 alternative schedules for a single mixed recovery state. The checker returns each decision in input order without executing or optimizing recovery.

@@ -172,3 +172,7 @@ packReview requires a readable, writable output directory supporting hard links.
 ## Rollout order comparison (2.13)
 
 Use prepared.compareFiles(files, reference) with a one-based reference for 2–50 orders. Both packed and loose reviews support it.
+
+## Recovery batches (2.14)
+
+Use checkRecoveryBatch(rootPath, file) with a recovery v1 observation containing candidates in place of steps. Results preserve candidate order and isolate invalid schedules.

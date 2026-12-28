@@ -127,4 +127,4 @@ export function compareEvidence(baseline: string, current: string) {
 export { analyzeHistory, explainHistory, type HistoryReport } from "./history.js";
 export { composeRevisions, explainComposition, type CompositionReport } from "./composition.js";
 export { packReview, preparePackedReview } from "./packed-review.js";
-export { checkRecovery, type RecoveryReport } from "./recovery.js";
+export { checkRecovery, checkRecoveryBatch, type RecoveryReport } from "./recovery.js";

@@ -92,6 +92,8 @@ for (const file of [
   "history-explanation-v1.schema.json",
   "order-comparison-v1.schema.json",
   "recovery-v1.schema.json",
+  "recovery-batch-v1.schema.json",
+  "recovery-batch-report-v1.schema.json",
   "release-v1.schema.json",
   "review-context-v1.schema.json",
   "rollout-order-v2.schema.json",

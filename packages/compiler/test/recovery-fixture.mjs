@@ -1,11 +1,11 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildRevision, checkRecovery, rules } from "@0disoft/mensor-compiler";
+import { buildRevision, checkRecoveryBatch, checkRecovery, rules } from "@0disoft/mensor-compiler";
 import { runCli } from "../../cli/dist/src/public.js";
 import { createPerformanceProject } from "../../../scripts/lib/performance-projects.mjs";
 
-export async function recoveryFixture(t) {
+export async function recoveryFixture(t, build = buildRevision) {
   const root = await mkdtemp(path.join(tmpdir(),"mensor-recovery-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   await createPerformanceProject(root,{features:1,actions:2,modules:1});
@@ -27,7 +27,7 @@ export async function recoveryFixture(t) {
     }
     for(const a of source.actions) await write(prefix+a.form.template,forms.join("")+"<!--"+directory+"-->");
     await write(feature,source);
-    const {id}=await buildRevision({root,output:directory,parent:revisions.at(-1)??null});
+    const {id}=await build({root,output:directory,parent:revisions.at(-1)??null});
     revisions.push({directory,id});
     return id;
   }
@@ -44,11 +44,15 @@ export async function recoveryFixture(t) {
     await write("recovery.json",doc);
     return checkRecovery(root,"recovery.json");
   };
+  const batch=async ({steps,...observation},candidates)=>{
+    await write("batch.json",{...observation,candidates});
+    return checkRecoveryBatch(root,"batch.json");
+  };
   const cli=async (...extra)=>{
     let stdout="";
     const code=await runCli({cwd:root,argv:["recovery-check",".","--recovery","recovery.json","--json",...extra],
       stdout:text=>{stdout+=text;},stderr:text=>{throw new Error(text);}});
     return {code,report:JSON.parse(stdout)};
   };
-  return {a,b,c,d,routes,state,input,run,cli,root,write,release,source};
+  return {a,b,c,d,routes,state,input,run,batch,cli,root,write,release,source};
 }

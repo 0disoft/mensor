@@ -1,3 +1,5 @@
+import batch from "../spec/recovery-batch-v1.schema.json" with { type: "json" };
+import batchReport from "../spec/recovery-batch-report-v1.schema.json" with { type: "json" };
 import comparison from "../spec/order-comparison-v1.schema.json" with { type: "json" };
 import historyExplanation from "../spec/history-explanation-v1.schema.json" with { type: "json" };
 import explanation from "../spec/composition-explanation-v1.schema.json" with { type: "json" };
@@ -247,3 +249,48 @@ export interface OrderComparisonV1 {
 }
 
 export const validateOrderComparisonV1 = ajv.compile<OrderComparisonV1>(comparison);
+
+export interface RecoveryFinding {
+  reason: string;
+  step: number;
+  page?: RouteProvider;
+  opened?: number | "history";
+  formId?: string | null;
+  field?: string | null;
+  route?: string;
+  provider?: string | null;
+  expected?: string | null;
+  actual?: string | null;
+  group?: readonly string[];
+}
+
+export interface RecoveryReport {
+  schemaVersion: 1;
+  kind: "recovery-check";
+  contextId: string;
+  orderId: string;
+  status: "passed" | "failed" | "manual";
+  conflict: RecoveryFinding | null;
+  findings: RecoveryFinding[];
+  groups: string[][];
+  checked: { step: number; activePages: number }[];
+  unchecked: { from: number; through: number } | null;
+  manualChecks: readonly string[];
+}
+
+export interface RecoveryBatchV1 extends Omit<RecoveryV1, "steps"> {
+  readonly candidates: readonly unknown[];
+}
+
+export interface RecoveryBatchReportV1 {
+  readonly schemaVersion: 1;
+  readonly kind: "recovery-batch";
+  readonly contextId: string;
+  readonly results: readonly (RecoveryReport | {
+    readonly status: "invalid";
+    readonly reason: "invalid-steps" | "unexpected-route" | "missing-route";
+  })[];
+}
+
+export const validateRecoveryBatchV1 = ajv.compile<RecoveryBatchV1>(batch);
+export const validateRecoveryBatchReportV1 = ajv.compile<RecoveryBatchReportV1>(batchReport);

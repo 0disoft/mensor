@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { checkRecoveryBatch } from "@0disoft/mensor-compiler";
+import { validateRecoveryBatchReportV1, validateRecoveryBatchV1 } from "@0disoft/mensor-contract";
+import { runCli } from "../../cli/dist/src/public.js";
+import { recoveryFixture } from "./recovery-fixture.mjs";
+
+async function cli(root) {
+  let output = "";
+  const code = await runCli({ cwd: root, argv: ["recovery-batch","--recovery","batch.json","--json"],
+    stdout: value => { output += value; }, stderr: assert.fail });
+  return { code, data: JSON.parse(output) };
+}
+
+test("recovery batch isolates invalid schedules and split groups while preserving result order", async t => {
+  const { root, routes, input, batch, run } = await recoveryFixture(t);
+  const observation = { ...input, atomic: [routes] };
+  const all = [routes];
+  const candidates = [all, [], null, input.steps, [routes, routes], { steps: all, target: [] }, all];
+  const data = await batch(observation,candidates);
+  assert.ok(validateRecoveryBatchReportV1(data));
+  assert.equal(validateRecoveryBatchReportV1({...data,results:[]}),false);
+  const passed = await run({...observation,steps:all});
+  const split = await run(observation);
+  assert.equal(split.conflict.reason,"split-atomic-group");
+  assert.deepEqual(data.results,[passed,{status:"invalid",reason:"missing-route"},
+    {status:"invalid",reason:"invalid-steps"},split,{status:"invalid",reason:"unexpected-route"},
+    {status:"invalid",reason:"invalid-steps"},passed]);
+  assert.deepEqual(await cli(root),{code:1,data});
+  data.results[0].groups[0].length = 0;
+  assert.deepEqual(data.results.at(-1),passed);
+  assert.equal(JSON.stringify(data).includes("private-value"),false);
+  await batch(input,[input.steps,null]);
+  assert.equal((await cli(root)).code,2);
+  await batch(input,[input.steps,all]);
+  assert.equal((await cli(root)).code,0);
+});
+
+test("recovery batch keeps unknown owners and previously open tabs local to each simulation", async t => {
+  const { root, input, routes, run, batch } = await recoveryFixture(t);
+  const unknown = {...input,start:input.start.filter(row=>row.route!==routes[1])};
+  const previous = {...input,history:{...input.history,active:[input.target[0]]}};
+  for (const observation of [unknown,previous]) {
+    const expected = await run(observation);
+    const data = await batch(observation,[input.steps,input.steps]);
+    assert.deepEqual(data.results,[expected,expected]);
+    assert.ok(validateRecoveryBatchReportV1(data));
+    if (observation===unknown) {
+      assert.equal(expected.status,"manual");
+      assert.ok(expected.findings.some(f=>f.reason==="unknown-post"));
+      assert.equal((await cli(root)).code,2);
+      data.results[0].findings[0].reason = "changed";
+    } else {
+      assert.equal(expected.conflict.opened,"history");
+      assert.equal(expected.conflict.step,0);
+      data.results[0].conflict.page.provider = "changed";
+    }
+    assert.deepEqual(data.results[1],expected);
+  }
+});
+
+test("recovery batch rejects bad shared inputs, excess candidates and oversized files before simulation", async t => {
+  const { root, input, batch, write } = await recoveryFixture(t);
+  const { steps,...context } = input;
+  assert.ok(validateRecoveryBatchV1({...context,candidates:[steps]}));
+  assert.equal(validateRecoveryBatchV1({...input,candidates:[steps]}),false);
+  for (const candidates of [[],Array(11).fill(steps)]) await assert.rejects(batch(input,candidates),/1–10/);
+  await assert.rejects(batch({...input,policy:"other"},[steps]),/1–10/);
+  await assert.rejects(batch({...input,revisions:[...input.revisions,input.revisions[0]]},[null]),/Duplicate/);
+  await assert.rejects(batch({...input,start:[...input.start,input.start[0]]},[null]),/two providers/);
+  await write("batch.json",JSON.stringify({...context,candidates:[steps]})+" ".repeat(4*1024*1024));
+  await assert.rejects(checkRecoveryBatch(root,"batch.json"), {code:"file.size_limit_exceeded"});
+});

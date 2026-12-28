@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.14.0] - Local release candidate
+
+[Recovery batches](docs/releasing/2.14.0.md) add checkRecoveryBatch and recovery-batch. Up to ten candidate schedules share verified release indexes. Each has an isolated simulation and a result in input order.
+
 ## [2.13.0] - Local release candidate
 
 [Order comparisons](docs/releasing/2.13.0.md) add rollout --compare-to N and prepared.compareFiles. The opt-in report separates group differences, first conflicts, unchecked steps and shared retention status.

@@ -184,3 +184,7 @@ Review grouped routes and reverse order manually before switching deployments.
 ## Rollout order comparison (2.13)
 
 Add --compare-to 2 to rollout with two --verify-order arguments to compare against the second order. Input order and exit precedence are preserved.
+
+## Recovery batches (2.14)
+
+Use mensor recovery-batch . --recovery batch.json --json for 1–10 schedules sharing one observed state and target.

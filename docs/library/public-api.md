@@ -375,3 +375,7 @@ packReview keeps its arguments and result. Staged I/O and link errors reject the
 ## Rollout order comparison (2.13)
 
 prepareReview and preparePackedReview expose compareFiles(files: readonly string[], reference: number) returning Promise<OrderComparisonV1>. Reference numbers start at 1. The contract exports OrderComparisonV1 and validateOrderComparisonV1. See [examples](../releasing/2.13.0.md).
+
+## Recovery batches (2.14)
+
+checkRecoveryBatch(rootPath: string, file: string) returns Promise<RecoveryBatchReportV1>. The contract exports RecoveryBatchV1, RecoveryBatchReportV1 and their validate-prefixed validators. See [examples and error isolation](../releasing/2.14.0.md).

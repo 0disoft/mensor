@@ -104,3 +104,7 @@ Use validateHistoryExplanationV1 and HistoryExplanationV1 to read history-explan
 ## Rollout order comparison (2.13)
 
 Use OrderComparisonV1 and validateOrderComparisonV1 for order-comparison-v1.schema.json output.
+
+## Recovery batches (2.14)
+
+Use validateRecoveryBatchV1 for the shared input envelope, validateRecoveryV1 for reconstructed schedules and validateRecoveryBatchReportV1 for batch output.

@@ -325,3 +325,7 @@ Check concurrent publication, partial writes, substituted temporary files, inval
 ## Rollout order comparison (2.13)
 
 Check the 48 directional permutations, 50-file limit, stale contexts, invalid references, I/O failures, unchecked ranges and retention failures in persistent.test.mjs. Exercise the installed schema and compare both packed and loose results.
+
+## Recovery batches (2.14)
+
+Exercise the eight interrupted states, sixteen permutations, repeated schedules and invalid cases in rollout.test.mjs and recovery-batch.test.mjs. Run node scripts/measure-recovery-batch.mjs V24 V213 V214 with trusted installed directories. Compare full reports before accepting a median reduction of at least 40% against ten sequential 2.14 calls. The script rotates four modes for four warmups and twenty timed rounds.

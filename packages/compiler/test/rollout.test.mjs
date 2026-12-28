@@ -845,7 +845,7 @@ test("batch usage exit 3 is specific to rollout including strict parser and outp
 
 test("mixed recovery agrees with the direct form oracle at every interruption and remaining permutation",async t=>{
   const { recoveryFixture }=await import("./recovery-fixture.mjs");
-  const {a,b,c,d,routes,state,input,run}=await recoveryFixture(t);
+  const {a,b,c,d,routes,state,input,run,batch}=await recoveryFixture(t);
   function permutations(xs) {
     if (!xs.length) return [[]];
     return xs.flatMap(x=>permutations(xs.filter(y=>y!==x)).map(rest=>[x,...rest]));
@@ -857,6 +857,7 @@ test("mixed recovery agrees with the direct form oracle at every interruption an
   for (let mask=0;mask<8;mask++) {
     const start=state(initial.map((id,i)=>mask & (1<<i)?d:id));
     const remaining=[0,1,2].filter(i=>!(mask & (1<<i)));
+    const candidates=[], reports=[];
     for(const permutation of permutations(remaining)) {
       let current=mask;
       let earliest=null;
@@ -867,6 +868,8 @@ test("mixed recovery agrees with the direct form oracle at every interruption an
       }
       const steps=permutation.map(i=>[routes[i]]);
       const result=await run({...input,start,steps});
+      candidates.push(steps);
+      reports.push(result);
       assert.equal(result.status,earliest===null?"passed":"failed");
       assert.equal(result.conflict?.step??null,earliest);
       if(earliest!==null){
@@ -877,6 +880,12 @@ test("mixed recovery agrees with the direct form oracle at every interruption an
       }
       inspected++;
     }
+    const result=await batch({...input,start},candidates);
+    assert.equal(result.contextId,reports[0].contextId);
+    assert.deepEqual(result.results,reports);
+    const indices=Array.from({length:10},(_,i)=>(i*5+mask+1)%reports.length);
+    const repeated=await batch({...input,start},indices.map(i=>candidates[i]));
+    assert.deepEqual(repeated.results,indices.map(i=>reports[i]));
   }
   assert.equal(inspected,16);
 });
