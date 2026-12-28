@@ -1,3 +1,4 @@
+import type { BigIntStats } from "node:fs";
 import { deploymentBundleFiles } from "@0disoft/mensor-compiler/migration-v1";
 import {
   lstat,
@@ -12,11 +13,25 @@ import * as path from "node:path";
 
 let temporaryFileCounter = 0;
 
+async function stillOwned(file: string, created: BigIntStats): Promise<boolean> {
+  const current = await lstat(file, { bigint: true });
+  return created.ino !== 0n && current.dev === created.dev && current.ino === created.ino &&
+    current.birthtimeNs === created.birthtimeNs && !current.isSymbolicLink();
+}
+
+async function removeOwnedFile(file: string, created: BigIntStats): Promise<void> {
+  if (await stillOwned(file, created)) await unlink(file);
+}
+
 export async function writeCanonicalArtifactAtomic(
   root: string,
   relativeOutput: string,
   text: string,
 ): Promise<void> {
+  await publishArtifact(root, relativeOutput, text);
+}
+
+async function publishArtifact(root: string, relativeOutput: string, text: string): Promise<BigIntStats> {
   const rootPath = await realpath(root);
   const outputPath = path.resolve(rootPath, relativeOutput);
   const parentPath = path.dirname(outputPath);
@@ -38,16 +53,19 @@ export async function writeCanonicalArtifactAtomic(
   );
   // Only an exclusive create gives this writer ownership of the temp path.
   const handle = await open(temporaryPath, "wx", 0o600);
+  let created: BigIntStats | undefined;
   try {
     try {
+      created = await handle.stat({ bigint: true });
       await handle.writeFile(text, "utf8");
       await handle.sync();
     } finally {
       await handle.close();
     }
     await rename(temporaryPath, outputPath);
+    return created;
   } catch (error) {
-    await unlink(temporaryPath).catch(() => undefined);
+    if (created) await removeOwnedFile(temporaryPath, created).catch(() => undefined);
     throw error;
   }
 }
@@ -67,21 +85,24 @@ export async function writeBundle(
   if (!isWithin(base, target) || target === base) throw new Error("Invalid bundle output directory.");
   await ensureSafeParent(base, path.dirname(target));
   await mkdir(target, { mode: 0o700 });
-  const recorded: string[] = [];
+  const directoryIdentity = await lstat(target, { bigint: true });
+  const recorded: { file: string; created: BigIntStats }[] = [];
   try {
     for (const key of ["impact", "inclusion"] as const) {
       const text = files[key];
       if (text === undefined) continue;
       const file = deploymentBundleFiles[key];
-      await writeCanonicalArtifactAtomic(target, file, text);
-      recorded.push(file);
+      const created = await publishArtifact(target, file, text);
+      recorded.push({ file, created });
     }
     await writeCanonicalArtifactAtomic(target, deploymentBundleFiles.manifest, files.manifest);
   } catch (error) {
-    for (const file of recorded.reverse()) {
-      await unlink(path.join(target, file)).catch(() => undefined);
+    for (const { file, created } of recorded.reverse()) {
+      await removeOwnedFile(path.join(target, file), created).catch(() => undefined);
     }
-    await rmdir(target).catch(() => undefined);
+    if (await stillOwned(target, directoryIdentity).catch(() => false)) {
+      await rmdir(target).catch(() => undefined);
+    }
     throw error;
   }
 }

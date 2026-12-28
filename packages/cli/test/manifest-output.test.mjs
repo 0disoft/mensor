@@ -123,3 +123,54 @@ test("bundle reader distinguishes an interrupted write from a manifest without a
   await fs.symlink(dir,path.join(root,"linked"),"junction");
   assert.equal((await planRolloutFiles({...options,baselineBundle:"linked"})).failure.code,"path.symlink_forbidden");
 });
+
+test("failed publication preserves replaced staging and bundle files but rolls back its own writes", async t => {
+  const { writeBundle } = await import("../dist/src/manifest-output.js");
+  const root = await workspace(t);
+  const target = path.join(root,"bundle");
+  const rename = fs.rename;
+  let temporary;
+  const failure = new Error("interrupted publication");
+  const mock = t.mock.method(fs,"rename",async (from,to) => {
+    if (path.basename(to) !== "manifest.json") return rename(from,to);
+    temporary = from;
+    for (const file of [from,path.join(target,"impact.json")]) {
+      await rename(file,file+".moved");
+      await writeFile(file,"another writer");
+    }
+    throw failure;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(writeBundle(root,"bundle",{impact:"graph",inclusion:"selection",manifest:"runtime"}),
+      error => error === failure);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(await readFile(temporary,"utf8"),"another writer");
+  assert.equal(await readFile(path.join(target,"impact.json"),"utf8"),"another writer");
+  for (const file of ["manifest.json","inclusion.json"]) {
+    await assert.rejects(readFile(path.join(target,file)),{code:"ENOENT"});
+  }
+});
+
+test("a failed writer does not remove a replacement directory at the same path", async t => {
+  const { writeBundle } = await import("../dist/src/manifest-output.js");
+  const root = await workspace(t);
+  const target = path.join(root,"bundle");
+  const rename = fs.rename;
+  const mock = t.mock.method(fs,"rename",async () => {
+    await rename(target,target+".moved");
+    await fs.mkdir(target);
+    throw new Error("directory replaced");
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(writeBundle(root,"bundle",{manifest:"runtime"}),/directory replaced/);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(await readdir(target),[]);
+});
