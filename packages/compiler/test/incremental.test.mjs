@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cp, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkProject, createIncrementalChecker } from "@0disoft/mensor-compiler/migration-v1";
@@ -188,4 +188,30 @@ test("CLI preserves canonical stdout, exit codes and output isolation",async t=>
   assert.equal((await cli("compile","--cache-dir",cacheDirectory)).code,2);
   assert.equal((await cli("check","--verify-cache")).code,2);
   assert.equal((await cli("check","--cache-dir","relative")).code,2);
+});
+
+test("disk lookup, incremental check and verification use one request even when the caller reuses it", async t => {
+  const {root,cacheDirectory} = await workspace(t);
+  const empty = path.join(path.dirname(root),"empty");
+  await mkdir(empty);
+  const settings = {cacheDirectory,verify:true};
+  const session = createIncrementalChecker(settings);
+  const input = {root:empty,limits:{maxFiles:1000}};
+  const pending = session.check(input);
+  input.root = root;
+  const rejected = await pending;
+  assert.deepEqual(rejected.result,await checkProject({root:empty}));
+  assert.equal(rejected.result.ok,false);
+  assert.deepEqual(await readdir(cacheDirectory),[]);
+
+  const valid = session.check(input);
+  input.configFile = "missing.json";
+  input.limits.maxFiles = 1;
+  settings.verify = false;
+  const checked = await valid;
+  assert.equal(checked.stats.verified,true);
+  assert.deepEqual(checked.result,await checkProject({root}));
+  assert.equal(checked.result.ok,true);
+  const next = await createIncrementalChecker({cacheDirectory}).check({root,limits:{maxFiles:1000}});
+  assert.equal(next.stats.reusedActions,1);
 });

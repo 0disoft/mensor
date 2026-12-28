@@ -82,13 +82,19 @@ async function save(store: Location, data: StoredEvidence): Promise<void> {
 export function createIncrementalChecker(settings: IncrementalOptions = {}): IncrementalChecker {
   let previous: StoredEvidence | undefined;
   return {
-    async check(options) {
+    async check(input) {
+      const { cacheDirectory, verify } = settings;
+      const options = {
+        ...input,
+        root: path.resolve(input.root),
+        ...(input.limits && { limits: { ...input.limits } }),
+      };
       let store: Location | undefined;
       let damaged = false;
       let prior = previous;
-      if (settings.cacheDirectory !== undefined) {
+      if (cacheDirectory !== undefined) {
         try {
-          store = await location(settings.cacheDirectory, options);
+          store = await location(cacheDirectory, options);
           prior = await load(store);
         } catch {
           prior = undefined;
@@ -96,7 +102,7 @@ export function createIncrementalChecker(settings: IncrementalOptions = {}): Inc
         }
       }
       const pass = new IncrementalPass(prior);
-      pass.stats.storage = store ? "disk" : settings.cacheDirectory === undefined ? "memory" : "unavailable";
+      pass.stats.storage = store ? "disk" : cacheDirectory === undefined ? "memory" : "unavailable";
       let result: CheckProjectResult;
       try {
         result = await runIncrementalPass(options, pass);
@@ -109,7 +115,7 @@ export function createIncrementalChecker(settings: IncrementalOptions = {}): Inc
         previous = undefined;
         return { result: await checkProject(options), stats: { ...pass.stats, mode: "fallback" } };
       }
-      if (settings.verify) {
+      if (verify) {
         const reference = await checkProject(options);
         if (JSON.stringify(result) !== JSON.stringify(reference)) {
           previous = undefined;
@@ -123,7 +129,7 @@ export function createIncrementalChecker(settings: IncrementalOptions = {}): Inc
         if (store) {
           try { await save(store, pass.next); }
           catch { pass.stats.storage = "unavailable"; }
-        } else if (settings.cacheDirectory === undefined) {
+        } else if (cacheDirectory === undefined) {
           previous = pass.next;
         }
       }
