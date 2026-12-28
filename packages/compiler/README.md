@@ -1,5 +1,9 @@
 # @0disoft/mensor-compiler
 
+## 2.2 release composition
+
+Use await composeRevisions(root, "parts.json", "combined") to export a proven union. Omit the output directory to inspect coverage. See the [composition guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.2.0.md).
+
 ## 2.1 action history
 
 Use await analyzeHistory(root, "lineage.json") for moves, retirement, label reuse and candidate submission compatibility. See the [history guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.1.0.md).

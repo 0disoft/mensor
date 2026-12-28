@@ -1,5 +1,9 @@
 # @0disoft/mensor-contract
 
+## 2.2 release composition
+
+CompositionV1 and validateCompositionV1 describe the pinned inventory and partial releases. The compiler verifies component bytes, shared registrations and coverage. See the [composition guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.2.0.md).
+
 ## 2.1 action history
 
 ActionLineageV1 describes pinned releases and joins. validateActionLineageV1 checks the input shape. The compiler validates ancestry and component bytes. See the [history guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.1.0.md).

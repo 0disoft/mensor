@@ -1,6 +1,6 @@
 import { actionRegistryKey, validateActionLineageV1, type ActionKey, type RevisionRef } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
-import { fingerprint, projectGraph, readRevision, RetiredIdentity, strict, type Revision } from "./revision.js";
+import { activeOwners, fingerprint, projectGraph, readRevision, RetiredIdentity, strict, type Revision } from "./revision.js";
 import { comparePair, prepareRevision, prepareServer } from "./compatibility.js";
 import { InputFailure } from "./paths.js";
 
@@ -17,7 +17,7 @@ type Finding =
 function summarize(revision: Revision) {
   const { ledger, marker, id } = revision;
   const active = ledger.at(-1)!;
-  const owners = new Map(active.active.map(a => [actionRegistryKey(a.key), a.id]));
+  const owners = activeOwners(active);
   const keys = new Map(active.active.map(a => [a.id, a.key]));
   const { runtime } = projectGraph(revision.manifest, revision.index);
   return { id, parent: marker.parent, partial: marker.scope === "partial", runtime,

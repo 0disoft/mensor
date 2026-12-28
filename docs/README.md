@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.2 release composition
+
+Check whether pinned partial releases cover a whole project before using them as one review input. See the [composition guide](releasing/2.2.0.md).
+
 ## 2.1 action history
 
 Start with action history for multi-generation moves and branch conflicts. See the [history guide](releasing/2.1.0.md).

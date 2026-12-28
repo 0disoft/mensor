@@ -1,3 +1,4 @@
+import composition from "../spec/composition-v1.schema.json" with { type: "json" };
 import lineage from "../spec/action-lineage-v1.schema.json" with { type: "json" };
 import RolloutOrderV2Schema from "../spec/rollout-order-v2.schema.json" with { type: "json" };
 import ReviewContextV1Schema from "../spec/review-context-v1.schema.json" with { type: "json" };
@@ -138,3 +139,10 @@ export interface ActionLineageV1 {
   readonly merges: readonly { readonly at: string; readonly branch: readonly RevisionRef[] }[];
 }
 export const validateActionLineageV1 = ajv.compile<ActionLineageV1>(lineage);
+
+export interface CompositionV1 {
+  readonly schemaVersion: 1;
+  readonly inventoryId: string;
+  readonly parts: readonly RevisionRef[];
+}
+export const validateCompositionV1 = ajv.compile<CompositionV1>(composition);

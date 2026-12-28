@@ -8,7 +8,7 @@ import { orderedComponents } from "./rollout-graph.js";
 import { preparePlannedOrder } from "./verify-order.js";
 import { compareRetained } from "./retention.js";
 import { strict, object, name, list, encode, requireValue, fingerprint,
-  comparisonIndex, projectGraph, readRevision, rules, type Revision } from "./revision.js";
+  providers, comparisonIndex, projectGraph, readRevision, rules, type Revision } from "./revision.js";
 
 function reference(value: unknown) {
   const row = object(value, ["directory", "id"]);
@@ -43,13 +43,6 @@ function project(revision: Revision) {
   const index = comparisonIndex(graph, "2.0.0");
   const producer = index.snapshot.report.producer;
   return { text: serializeRuntimeManifestV2({ ...runtime, producer }), index: encode(index) };
-}
-
-function providers(revision: Revision) {
-  return [
-    ...revision.manifest.pages.map(p => ({ route: "GET " + p.path, provider: revision.id, action: null })),
-    ...revision.manifest.actions.map(a => ({ route: "POST " + a.path, provider: revision.id, action: a.id })),
-  ];
 }
 
 export interface RolloutOrderV2 {

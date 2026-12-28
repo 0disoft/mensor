@@ -1,12 +1,13 @@
 import { parseArgs } from "node:util";
 import path from "node:path";
-import { analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
+import { composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
   readArtifact, compareEvidence, traceImpact } from "@0disoft/mensor-compiler";
 import { cliVersion, runCli as migration } from "./cli.js";
 import type { RunCliOptions } from "./types.js";
 export { cliVersion, type RunCliOptions };
 
-const help = `Mensor 2.1
+const help = `Mensor 2.2
+  compose [root] --parts parts.json [--out directory] [--json]
   history [root] --lineage lineage.json [--json]
   check|snapshot|impact-index [root] [--config file] [--json]
   compile|bundle [root] --out directory (--genesis | --parent dir --parent-id digest) [--feature id ...]
@@ -29,7 +30,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
   function output(value: unknown, code = 0) { io.stdout(JSON.stringify(value, null, 2) + "\n"); return code; }
   try {
     const { values, positionals, tokens } = parseArgs({ args, tokens: true, allowPositionals: true, options: {
-      lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
+      parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
       genesis: { type: "boolean" }, parent: { type: "string" }, "parent-id": { type: "string" },
       feature: { type: "string", multiple: true }, context: { type: "string" }, template: { type: "boolean" },
       "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
@@ -46,6 +47,12 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       if (positionals.length > 1 || Object.keys(values).some(k => k !== "json" && !allowed.includes(k))) {
         throw new Error("Invalid command options. Run mensor --help.");
       }
+    }
+    if (command === "compose") {
+      only("parts","out");
+      if (!values.parts) throw new Error("Supply --parts with a pinned composition file.");
+      const report = await composeRevisions(root, values.parts, values.out);
+      return output(report, report.status === "complete" ? 0 : report.status === "failed" ? 1 : 2);
     }
     if (command === "history") {
       only("lineage");

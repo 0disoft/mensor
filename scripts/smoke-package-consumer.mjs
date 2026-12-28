@@ -364,7 +364,7 @@ if (compiled.ok) {
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { analyzeHistory, buildRevision, checkProject } from "@0disoft/mensor-compiler";
+import { analyzeHistory, buildRevision, checkProject, composeRevisions } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 assert.equal((await checkProject({root:"persistent"})).schemaVersion, 4);
@@ -379,6 +379,11 @@ await writeFile("persistent/lineage.json",JSON.stringify({schemaVersion:1,chain:
 const report = await analyzeHistory("persistent","lineage.json");
 assert.equal(report.kind,"action-history");
 assert.deepEqual(report.findings,[]);
+const part = await buildRevision({root:"persistent",output:"part",parent:first,features:["tasks"]});
+await writeFile("persistent/parts.json",JSON.stringify({schemaVersion:1,inventoryId:part.inventoryId,parts:[{directory:"part",id:part.id}]}));
+const composition = await composeRevisions("persistent","parts.json","composed");
+assert.equal(composition.status,"complete");
+assert.equal(composition.releaseId,second.id);
 `);
   await run(process.execPath, ["persistent-smoke.mjs"], consumerRoot);
   await assertInstalledEnumHints(consumerRoot);

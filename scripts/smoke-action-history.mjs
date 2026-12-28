@@ -2,20 +2,12 @@ import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { installed } from "./lib/installed-consumer.mjs";
 import { spawnSync } from "node:child_process";
 
 // Both arguments are trusted offline installations of the four public packages.
 const [oldDir, currentDir] = process.argv.slice(2);
 if (!oldDir || !currentDir) throw new Error("Provide the 2.0 and candidate consumer directories.");
-async function installed(dir) {
-  const folder = name => path.resolve(dir, "node_modules/@0disoft/mensor-" + name);
-  const metadata = async name => JSON.parse(await readFile(path.join(folder(name),"package.json"),"utf8"));
-  const load = async name => import(pathToFileURL(path.join(folder(name),(await metadata(name)).exports["."].import)));
-  const cli = await load("cli");
-  return { compiler: await load("compiler"), runtime: await load("reference-runtime"),
-    contract: await load("contract"), cli, bin: path.join(folder("cli"), (await metadata("cli")).bin.mensor) };
-}
 const pinned = await installed(oldDir), current = await installed(currentDir);
 assert.equal(pinned.cli.cliVersion, "2.0.0");
 assert.equal(current.cli.cliVersion, "2.1.0");

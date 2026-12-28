@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0] - Local release candidate
+
+[Compose pinned partial releases](docs/releasing/2.2.0.md) to verify coverage, report route conflicts and export a full release for review.
+
 ## [2.1.0] - Local release candidate
 
 [Action history](docs/releasing/2.1.0.md) checks pinned ancestry, ownership changes, explicit branch joins and earlier submissions against one candidate.

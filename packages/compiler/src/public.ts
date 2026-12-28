@@ -91,3 +91,4 @@ export function compareEvidence(baseline: string, current: string) {
 }
 
 export { analyzeHistory, type HistoryReport } from "./history.js";
+export { composeRevisions, type CompositionReport } from "./composition.js";

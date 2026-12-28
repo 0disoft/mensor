@@ -1,5 +1,9 @@
 # Validation
 
+## 2.2 release composition
+
+packages/compiler/test/partial-manifest.test.mjs checks all 15 nonempty ordered subsets of three selections, shared GETs, missing routes, tampering, different parents, mixed inventories and full-build parity. Run scripts/smoke-composition.mjs with three trusted installed package sets on Node 22 and 24. See the [composition guide](docs/releasing/2.2.0.md).
+
 ## 2.1 action history
 
 The persistent compiler suite covers label returns, replacement, broken ancestry, route and field changes and conflicting joins. Run scripts/smoke-action-history.mjs against the two installed package sets on Node 22 and 24. See the [history guide](docs/releasing/2.1.0.md).

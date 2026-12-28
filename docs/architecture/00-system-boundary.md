@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.2 release composition
+
+The composition reader revalidates each marker and its selected routes. It compares the union with the original full inventory, verifies ownership and rejects mixed ledgers. Only a complete match can use the common full-release writer. Provider provenance stays in the report so the full build and composition have identical release IDs. See the [composition guide](../releasing/2.2.0.md).
+
 ## 2.1 action history
 
 The optional history reader verifies parent links, cumulative ledger prefixes and pinned components. Side ancestry is supplied explicitly because releases have one parent. Existing submission comparison checks each historical page against the candidate separately. See the [history guide](../releasing/2.1.0.md).

@@ -1,5 +1,9 @@
 # Public API
 
+## 2.2 release composition
+
+The compiler adds composeRevisions(root, partsFile, output?) and CompositionReport. The contract package adds CompositionV1 and validateCompositionV1. A missing output argument requests inspection only. The 2.0 review API accepts the emitted directory and release ID. See the [composition guide](../releasing/2.2.0.md).
+
 ## 2.1 action history
 
 The compiler exports analyzeHistory(root, file) and HistoryReport. The contract package adds RevisionRef, ActionLineageV1 and validateActionLineageV1. Existing v2 inputs and orders retain their wire formats. See the [history guide](../releasing/2.1.0.md).

@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.2 release composition
+
+Full coverage requires all selected providers together to match every method, path and registration in one pinned inventory and one identity history. Shared GET pages and identical POST actions count once. A coverage result does not replace release review. See the [composition guide](../releasing/2.2.0.md).
+
 ## 2.1 action history
 
 History distinguishes a move from a new owner of a reused label. A missing intermediate release breaks continuity. Retired IDs cannot reappear. A stable ID does not establish compatibility with prior submissions. See the [history guide](../releasing/2.1.0.md).

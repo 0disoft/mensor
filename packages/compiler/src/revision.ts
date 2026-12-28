@@ -17,7 +17,7 @@ import type { CompileProjectOptions } from "./types.js";
 export const encode = (data: unknown) => JSON.stringify(data, null, 2) + "\n";
 export const fingerprint = (data: unknown) => digest(encode(data));
 export const rules = "mensor-static-2.0.0";
-const staticProducers = new Set(["2.0.0", "2.1.0"]);
+const staticProducers = new Set(["2.0.0", "2.1.0", "2.2.0"]);
 
 export function requireValue<T>(result: ContractResult<T>, label: string): T {
   if (!result.ok) throw new Error(label + " failed validation.");
@@ -56,6 +56,10 @@ export interface LedgerEntry {
 
 export class RetiredIdentity extends Error {
   constructor(readonly id: string) { super("Cannot reactivate a retired identity."); }
+}
+
+export function activeOwners(active: LedgerEntry) {
+  return new Map(active.active.map(a => [actionRegistryKey(a.key), a.id]));
 }
 
 function ledgerFor(full: RuntimeManifestV3, previous: readonly LedgerEntry[], parent: string | null) {
@@ -149,7 +153,7 @@ function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: strin
     scope: selection ? "partial" : "full", features, inclusion: selection?.reasons ?? null,
     files: Object.fromEntries(Object.entries(files).map(([file, text]) => [file, digest(text)])) };
   if (!validateReleaseV1(marker)) throw new Error("Invalid release marker.");
-  return { marker, files, ledger, manifest, index, id: fingerprint(marker) };
+  return { marker, files, ledger, manifest, full, index, id: fingerprint(marker) };
 }
 
 export type Revision = ReturnType<typeof assemble>;
@@ -206,17 +210,32 @@ export async function buildRevision(options: BuildRevisionOptions) {
   const index = requireValue(parseImpactIndexV2(encode(artifacts.index)), "Impact index");
   const revision = assemble(full, index, options.features ? [...options.features].sort() : null,
     previous?.ledger ?? [], previous?.id ?? null);
-  const output = path.resolve(root, options.output);
-  if (!/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/u.test(options.output) ||
-      options.output.split("/").some(s => s === "." || s === "..")) throw new Error("Use a fresh project-relative release directory.");
-  await assertParentPathHasNoSymlink(root, options.output);
+  return publishRevision(root, options.output, revision);
+}
+
+export function providers(revision: Revision) {
+  return [
+    ...revision.manifest.pages.map(p => ({ route: "GET " + p.path, provider: revision.id, action: null })),
+    ...revision.manifest.actions.map(a => ({ route: "POST " + a.path, provider: revision.id, action: a.id })),
+  ];
+}
+
+export function fullRevision(part: Revision) {
+  return assemble(part.full, part.index, null, part.ledger.slice(0, -1), part.marker.parent);
+}
+
+export async function publishRevision(root: string, directory: string, revision: Revision) {
+  const output = path.resolve(root, directory);
+  if (!/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/u.test(directory) ||
+      directory.split("/").some(s => s === "." || s === "..")) throw new Error("Use a fresh project-relative release directory.");
+  await assertParentPathHasNoSymlink(root, directory);
   await mkdir(output);
   for (const [file, content] of Object.entries(revision.files)) {
     if (Buffer.byteLength(content) > 32 * 1024 * 1024) throw new Error("Release component exceeds 32 MiB.");
     await writeFile(path.join(output, file), content, { flag: "wx" });
   }
   for (const [file, content] of Object.entries(revision.files)) {
-    if (await readProjectFile(root, options.output + "/" + file, 32 * 1024 * 1024) !== content) {
+    if (await readProjectFile(root, directory + "/" + file, 32 * 1024 * 1024) !== content) {
       throw new Error("Revision changed during publication.");
     }
   }

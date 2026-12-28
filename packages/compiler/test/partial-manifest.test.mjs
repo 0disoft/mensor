@@ -382,9 +382,9 @@ test("retention bundles bind each server to its own index, completion marker and
   assert.equal(JSON.parse(incomplete.stdout).failure.code,"bundle.incomplete");
 });
 
-test("v2 selection binds both shared POSTs, full inventory and the exact selected page", async t => {
-  const { buildRevision, prepareReview, rules } = await import("@0disoft/mensor-compiler");
-  const { root, html } = await workspace(t);
+async function persistentWorkspace(t) {
+  const app = await workspace(t);
+  const { root } = app;
   for (const i of [0,1,2]) {
     const file = path.join(root,"src/features/feature00" + i,"feature.mensor.jsonc");
     const feature = JSON.parse(await readFile(file,"utf8"));
@@ -392,6 +392,12 @@ test("v2 selection binds both shared POSTs, full inventory and the exact selecte
     feature.actions[0].persistentId = "act_0000000" + i;
     await writeFile(file, JSON.stringify(feature));
   }
+  return app;
+}
+
+test("v2 selection binds both shared POSTs, full inventory and the exact selected page", async t => {
+  const { buildRevision, prepareReview, rules } = await import("@0disoft/mensor-compiler");
+  const { root, html } = await persistentWorkspace(t);
   const initial = await buildRevision({root,output:"base",parent:null});
   const baseline = {directory:"base",id:initial.id};
   const part = await buildRevision({root,output:"selected",parent:baseline,features:selected});
@@ -409,4 +415,135 @@ test("v2 selection binds both shared POSTs, full inventory and the exact selecte
   manifest.actions.pop();
   await writeFile(path.join(root,"selected/manifest.json"),JSON.stringify(manifest,null,2)+"\n");
   await assert.rejects(prepareReview(root,"review.json"),/component mismatch/);
+});
+
+async function compositionWorkspace(t) {
+  const { buildRevision, composeRevisions, prepareReview, rules } = await import("@0disoft/mensor-compiler");
+  const { runCli } = await import("../../cli/dist/src/public.js");
+  const app = await persistentWorkspace(t);
+  const { root, view, publish, html } = app;
+  const read = file => readFile(path.join(root,file),"utf8");
+  const write = (file,data) => writeFile(path.join(root,file),JSON.stringify(data));
+  const closed = text => text.replaceAll('<input name="title" required>','<input name="title" type="hidden" value="x">')
+    .replaceAll('<input name="count" type="number" required>','<input name="count" type="hidden" value="1">');
+  await publish(closed(html));
+  await writeFile(view(2),closed(await readFile(view(2),"utf8")));
+  const build = async (directory,features,parent) => {
+    const result = await buildRevision({root,output:directory,features,parent});
+    return {directory,id:result.id};
+  };
+  const base = await build("base",undefined,null);
+  const full = await build("full",undefined,base);
+  const inventoryId = JSON.parse(await read("full/release.json")).inventoryId;
+  const part = (directory,i,parent=base) => build(directory,["feature00"+i],parent);
+  const parts = [];
+  for (const i of [0,1,2]) parts.push(await part("part"+i,i));
+  async function compose(parts,output) {
+    await write("parts.json",{schemaVersion:1,inventoryId,parts});
+    return composeRevisions(root,"parts.json",output);
+  }
+  async function cli(...args) {
+    let out = "";
+    const code = await runCli({cwd:root,argv:["compose",".","--parts","parts.json","--json",...args],
+      stdout:s=>{out+=s;},stderr:assert.fail});
+    return {code,data:JSON.parse(out)};
+  }
+  async function review(current) {
+    await write("review.json",{schemaVersion:1,policy:rules,baseline:base,current,scope:"tasks",
+      history:{known:true,reason:"checked",active:[]},atomic:[]});
+    return prepareReview(root,"review.json");
+  }
+  return {...app,read,write,compose,part,parts,cli,base,full,review};
+}
+
+test("composition proves each nonempty subset in every order and exports the full build exactly", async t => {
+  const { compose,parts,root,read,full,review,cli } = await compositionWorkspace(t);
+  const canonical = await review(full);
+  const expected = canonical.verify(JSON.stringify(canonical.summary.template));
+  assert.equal(expected.status,"passed");
+  function permutations(items) {
+    return items.length ? items.flatMap(x=>permutations(items.filter(y=>y!==x)).map(rest=>[x,...rest])) : [[]];
+  }
+  let checked = 0;
+  for (let mask=1;mask<8;mask++) {
+    const chosen = parts.filter((_,i)=>mask & (1<<i));
+    let previous;
+    for (const order of permutations(chosen)) {
+      const report = await compose(order);
+      checked++;
+      if (previous) assert.deepEqual(report,previous);
+      previous = report;
+      const complete = Boolean((mask & 3) && (mask & 4));
+      assert.equal(report.status,complete?"complete":"manual");
+      assert.equal(report.releaseId,complete?full.id:null);
+      assert.deepEqual(report.state,complete?canonical.summary.target:null);
+      if (!complete) assert.ok(report.missing.some(route=>route.startsWith("POST ")));
+    }
+  }
+  assert.equal(checked,15);
+  const report = await compose(parts);
+  assert.equal(report.routes.length,5);
+  assert.equal(report.routes.find(r=>r.route==="GET /shared").providers.length,2);
+  assert.equal(report.routes.filter(r=>r.action && r.providers.length===2).length,2);
+  assert.deepEqual(await compose([...parts,parts[0]]),report);
+  assert.deepEqual(await cli("--out","union"),{code:0,data:report});
+  const files = await readdir(path.join(root,"full"));
+  assert.deepEqual(await readdir(path.join(root,"union")),files);
+  for (const file of files) assert.equal(await read("union/"+file),await read("full/"+file));
+  const prepared = await review({directory:"union",id:report.releaseId});
+  assert.deepEqual(prepared.summary.target,canonical.summary.target);
+  assert.equal(prepared.verify(JSON.stringify(prepared.summary.template)).status,expected.status);
+  await assert.rejects(compose(parts,"union"),{code:"EEXIST"});
+  await assert.rejects(compose(parts,"part0/nested"),/outside/);
+});
+
+test("composition refuses gaps, different parents, wrong pins and tampered POST or handler evidence", async t => {
+  const { compose,parts,part,full,cli,root,read,write } = await compositionWorkspace(t);
+  const gap = await compose(parts.slice(0,2),"gap");
+  assert.deepEqual(gap.missing,["GET /other","POST /feature002/create0"]);
+  assert.deepEqual(await cli("--out","gap"),{code:2,data:gap});
+  await assert.rejects(readdir(path.join(root,"gap")),{code:"ENOENT"});
+  const other = await part("other",2,null);
+  const lineage = await compose([parts[0],other],"unsafe");
+  assert.equal(lineage.status,"failed");
+  assert.ok(lineage.conflicts.some(c=>c.kind==="lineage"));
+  assert.equal((await cli()).code,1);
+  await assert.rejects(readdir(path.join(root,"unsafe")),{code:"ENOENT"});
+  await assert.rejects(compose([full]),/partial/);
+  await assert.rejects(compose([{...parts[1],id:parts[0].id},parts[0]]),/digest mismatch/);
+  const file = "part2/manifest.json";
+  const original = await read(file);
+  for (const change of [m=>m.actions.pop(),m=>{m.actions[0].handlerId="act_00000001";}]) {
+    const manifest = JSON.parse(original);
+    change(manifest);
+    await write(file,manifest);
+    await assert.rejects(compose(parts,"tampered"),/component mismatch/);
+  }
+  await assert.rejects(readdir(path.join(root,"tampered")),{code:"ENOENT"});
+});
+
+test("composition identifies conflicting pages, owners and codecs without exposing original HTML", async t => {
+  const { part,parts,compose,read,write,publish,view } = await compositionWorkspace(t);
+  const check = async (directory,kind) => {
+    const changed = await part(directory,0);
+    const result = await compose([...parts,changed]);
+    assert.equal(result.status,"failed");
+    assert.equal(result.state,null);
+    assert.ok(result.conflicts.some(c=>c.kind==="inventory"));
+    assert.ok(result.conflicts.some(c=>c.kind===kind));
+    assert.equal(JSON.stringify(result).includes("private-markup"),false);
+    assert.deepEqual(await compose([changed,...parts]),result);
+  };
+  const html = await readFile(view(0),"utf8");
+  await publish(html+"<!--private-markup-->");
+  await check("changed-page","page");
+  await publish(html);
+  const file = "src/features/feature000/feature.mensor.jsonc";
+  const feature = JSON.parse(await read(file));
+  feature.actions[0].input.schema.properties.count.maximum = 50;
+  await write(file,feature);
+  await check("changed-contract","registration");
+  feature.actions[0].persistentId = "act_77777777";
+  await write(file,feature);
+  await check("changed-owner","owner");
 });

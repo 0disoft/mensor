@@ -1,5 +1,9 @@
 # @0disoft/mensor-cli
 
+## 2.2 release composition
+
+Run `pnpm exec mensor compose . --parts parts.json --out combined --json` before reviewing a union of partial releases. See the [composition guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.2.0.md).
+
 ## 2.1 action history
 
 Run `pnpm exec mensor history . --lineage lineage.json --json` with a pinned release chain and explicit joins. See the [history guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.1.0.md).
