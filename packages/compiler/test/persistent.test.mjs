@@ -101,6 +101,44 @@ test("v2 dogfood binds handlers and guards to identity across label moves", asyn
   await assert.rejects(checkProject({ root }));
 });
 
+test("each POST uses its own persistent guard and handler even with different registry orders", async t => {
+  const { recoveryFixture } = await import("./recovery-fixture.mjs");
+  const { root, source } = await recoveryFixture(t);
+  const manifest = parseRuntimeManifestV3(await readFile(path.join(root, "rollback/manifest.json"), "utf8")).value;
+  const [first, second] = source.actions;
+  const calls = [];
+  const guard = owner => ({ actionId, fields }) => {
+    calls.push(["guard", owner, actionId]);
+    return fields.title[0] === owner
+      ? { allowed: true, securityContext: { owner } }
+      : { allowed: false, status: 403 };
+  };
+  const handler = owner => ({ actionId, securityContext }) => {
+    calls.push(["handler", owner, actionId, securityContext]);
+    return { kind: "html", body: owner };
+  };
+  const a = first.persistentId, b = second.persistentId;
+  const runtime = createReferenceRuntime({
+    manifest,
+    guards: { [b]: guard(b), [a]: guard(a) },
+    handlers: { [a]: handler(a), [b]: handler(b) },
+  });
+  const post = (action, title) => runtime.handle(new Request("https://app" + action.route.path, {
+    method: "POST", body: new URLSearchParams({ title, count: "1" }),
+  }));
+  for (const [action, other] of [[first, b], [second, a]]) {
+    const owner = action.persistentId;
+    calls.length = 0;
+    assert.equal((await post(action, other)).status, 403);
+    assert.deepEqual(calls, [["guard", owner, owner]]);
+    calls.length = 0;
+    const response = await post(action, owner);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), owner);
+    assert.deepEqual(calls, [["guard", owner, owner], ["handler", owner, owner, { owner }]]);
+  }
+});
+
 test("context binds scope and history, empty differs from unknown, stale orders fail closed", async t => {
   const { create, review, cli, write, action } = await setup(t);
   const older = await create("older", null, ["red","private-value"]);
