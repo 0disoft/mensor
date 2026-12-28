@@ -133,8 +133,8 @@ function simulate(data: RecoveryV1, prepared: ReturnType<typeof prepareState>, s
   const groups = sharedGroups ?? prepared.groups();
   const split = new Map<number,string[]>();
   for (const group of groups) {
-    const steps = new Set(group.map(r => positions.get(r)));
-    if (steps.size > 1 && !steps.has(undefined)) split.set(Math.min(...group.map(r => positions.get(r)!)),group);
+    const scheduled = new Set(group.map(route => positions.get(route)).filter(step => step !== undefined));
+    if (scheduled.size > 1) split.set(Math.min(...scheduled),group);
   }
   const { steps } = data;
   const checked: RecoveryReport["checked"] = [];

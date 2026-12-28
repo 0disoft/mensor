@@ -81,3 +81,23 @@ test("single recovery preserves schedule error precedence while batches validate
   await assert.rejects(run(post),/Every changed route/);
   await assert.rejects(batch(post,[null]),/Retained history/);
 });
+
+test("an unscheduled unknown page cannot hide a confirmed split between two atomic POSTs", async t => {
+  const { input, routes, run, batch, cli: singleCli, root } = await recoveryFixture(t);
+  const [page, first, second] = routes;
+  const observation = { ...input, start: input.start.slice(1), atomic: [[page,first],[page,second]] };
+  const split = [[first],[second]];
+  const together = [[first,second]];
+  const failed = await run({...observation,steps:split});
+  assert.equal(failed.status,"failed");
+  assert.deepEqual(failed.conflict,{reason:"split-atomic-group",step:1,group:[...routes].sort()});
+  assert.deepEqual(failed.unchecked,{from:1,through:2});
+  assert.ok(failed.findings.some(f => f.reason === "unknown-start" && f.route === page));
+  assert.deepEqual(await singleCli(),{code:1,report:failed});
+  const manual = await run({...observation,steps:together});
+  assert.equal(manual.status,"manual");
+  assert.equal(manual.conflict,null);
+  const data = await batch(observation,[together,split]);
+  assert.deepEqual(data.results,[manual,failed]);
+  assert.deepEqual(await cli(root),{code:1,data});
+});
