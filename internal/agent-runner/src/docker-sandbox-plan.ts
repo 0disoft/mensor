@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 
+import { validateSandboxLimits } from "./sandbox-limits.js";
 import type { CommandAgentAdapterOptions } from "./command-adapter.js";
 import { validateDockerSandboxWorkspaceRoot } from "./docker-sandbox-workspace.js";
 
@@ -89,14 +90,7 @@ export function createDockerSandboxPlan(
       credentials: "none",
       user: "65532:65532",
     },
-    limits: {
-      timeoutMs: boundedInteger(options.timeoutMs, 1, 300_000, "timeoutMs"),
-      maxInputBytes: boundedInteger(options.maxInputBytes, 1, 65_536, "maxInputBytes"),
-      maxOutputBytes: boundedInteger(options.maxOutputBytes, 1, 1_048_576, "maxOutputBytes"),
-      memoryMiB: boundedInteger(options.memoryMiB, 64, 16_384, "memoryMiB"),
-      cpuCount: boundedInteger(options.cpuCount, 1, 16, "cpuCount"),
-      pidsLimit: boundedInteger(options.pidsLimit, 16, 4_096, "pidsLimit"),
-    },
+    limits: validateSandboxLimits(options, ""),
   };
   return plan;
 }
@@ -211,24 +205,7 @@ export function validateDockerSandboxPlanCommitment(
       ),
       user: requireConstant(security["user"], "65532:65532", "security.user"),
     },
-    limits: {
-      timeoutMs: boundedInteger(limits["timeoutMs"], 1, 300_000, "limits.timeoutMs"),
-      maxInputBytes: boundedInteger(
-        limits["maxInputBytes"],
-        1,
-        65_536,
-        "limits.maxInputBytes",
-      ),
-      maxOutputBytes: boundedInteger(
-        limits["maxOutputBytes"],
-        1,
-        1_048_576,
-        "limits.maxOutputBytes",
-      ),
-      memoryMiB: boundedInteger(limits["memoryMiB"], 64, 16_384, "limits.memoryMiB"),
-      cpuCount: boundedInteger(limits["cpuCount"], 1, 16, "limits.cpuCount"),
-      pidsLimit: boundedInteger(limits["pidsLimit"], 16, 4_096, "limits.pidsLimit"),
-    },
+    limits: validateSandboxLimits(limits),
   };
   if (JSON.stringify(value) !== JSON.stringify(canonical)) {
     throw new Error("Docker sandbox plan commitment must use canonical field ordering.");
@@ -292,18 +269,6 @@ export function materializeDockerSandboxCommand(
     maxInputBytes: plan.limits.maxInputBytes,
     maxOutputBytes: plan.limits.maxOutputBytes,
   };
-}
-
-function boundedInteger(value: unknown, minimum: number, maximum: number, label: string): number {
-  if (
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < minimum ||
-    value > maximum
-  ) {
-    throw new Error(`${label} must be an integer from ${minimum} to ${maximum}.`);
-  }
-  return value;
 }
 
 function requireRecord(value: unknown, label: string): Record<string, unknown> {

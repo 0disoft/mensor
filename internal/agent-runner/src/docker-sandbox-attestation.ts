@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { validateResourceLimits } from "./sandbox-limits.js";
 import {
   dockerSandboxPlanCommitmentDigest,
   dockerSandboxPlanDigest,
@@ -189,11 +190,7 @@ export function validateDockerSandboxRuntimeAttestation(
         "security.temporaryFilesystem",
       ),
     },
-    limits: {
-      memoryMiB: requireInteger(limits["memoryMiB"], 64, 16_384, "limits.memoryMiB"),
-      cpuCount: requireInteger(limits["cpuCount"], 1, 16, "limits.cpuCount"),
-      pidsLimit: requireInteger(limits["pidsLimit"], 16, 4_096, "limits.pidsLimit"),
-    },
+    limits: validateResourceLimits(limits),
   };
   if (JSON.stringify(value) !== JSON.stringify(canonical)) {
     throw new Error("Docker sandbox runtime attestation must use canonical field ordering.");
@@ -310,13 +307,6 @@ function requireImageReference(value: unknown): string {
 function requireImageId(value: unknown): string {
   if (typeof value !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value)) {
     throw new Error("image.id must be a lowercase Docker SHA-256 image ID.");
-  }
-  return value;
-}
-
-function requireInteger(value: unknown, minimum: number, maximum: number, label: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum || value > maximum) {
-    throw new Error(`${label} must be an integer from ${minimum} to ${maximum}.`);
   }
   return value;
 }

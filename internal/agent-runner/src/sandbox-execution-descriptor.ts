@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { validateSandboxLimits } from "./sandbox-limits.js";
 import {
   dockerSandboxRuntimeAttestationDigest,
   validateDockerSandboxRuntimeAttestation,
@@ -316,14 +317,7 @@ export function validateSandboxExecutionDescriptor(value: unknown): SandboxExecu
         "environment.evidenceLevel",
       ),
     },
-    limits: {
-      timeoutMs: requireInteger(limits["timeoutMs"], 1, 300_000, "limits.timeoutMs"),
-      maxInputBytes: requireInteger(limits["maxInputBytes"], 1, 65_536, "limits.maxInputBytes"),
-      maxOutputBytes: requireInteger(limits["maxOutputBytes"], 1, 1_048_576, "limits.maxOutputBytes"),
-      memoryMiB: requireInteger(limits["memoryMiB"], 64, 16_384, "limits.memoryMiB"),
-      cpuCount: requireInteger(limits["cpuCount"], 1, 16, "limits.cpuCount"),
-      pidsLimit: requireInteger(limits["pidsLimit"], 16, 4_096, "limits.pidsLimit"),
-    },
+    limits: validateSandboxLimits(limits),
   };
   if (JSON.stringify(value) !== JSON.stringify(canonical)) {
     throw new Error("Sandbox execution descriptor must use canonical field ordering.");
@@ -389,13 +383,6 @@ function requireImageReference(value: unknown): string {
 function requireImageId(value: unknown): string {
   if (typeof value !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value)) {
     throw new Error("environment.image.id must be a Docker SHA-256 image ID.");
-  }
-  return value;
-}
-
-function requireInteger(value: unknown, minimum: number, maximum: number, label: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum || value > maximum) {
-    throw new Error(`${label} must be an integer from ${minimum} to ${maximum}.`);
   }
   return value;
 }
