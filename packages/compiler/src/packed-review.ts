@@ -81,12 +81,24 @@ async function publishPack(root: string, output: string, text: string, expected:
       await handle.writeFile(text);
       await handle.sync();
     } catch (write) {
+      const errors = [write];
+      if (!identity) {
+        // Retry only the handle lookup for cleanup. Never infer ownership from the path.
+        try {
+          identity = await handle.stat({ bigint: true });
+        } catch (lookup) {
+          errors.push(lookup);
+        }
+      }
       try {
         await handle.close();
       } catch (close) {
-        throw new AggregateError([write, close], "Review pack staging and close failed.", { cause: write });
+        errors.push(close);
       }
-      throw write;
+      if (errors.length === 1) throw write;
+      const message = identity ? "Review pack staging and close failed." :
+        "Review pack staging failed. Temporary file ownership could not be verified for cleanup.";
+      throw new AggregateError(errors, message, { cause: write });
     }
     await handle.close();
     const snapshot = await lstat(file, { bigint: true });

@@ -828,3 +828,52 @@ test("pack staging preserves both write and close failures without publishing or
   assert.equal(closes,1);
   assert.deepEqual((await readdir(root)).sort(),before);
 });
+
+test("pack cleanup retries only the failed identity lookup and never removes an unidentified file", async t => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { packReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review } = await setup(t);
+  const a = await create("a",null);
+  await review(a,await create("b",a));
+  const before = (await readdir(root)).sort();
+  const originalOpen = fs.open;
+  for (const persistent of [false,true]) {
+    const first = new Error("initial lookup");
+    const second = new Error("cleanup lookup");
+    let calls = 0;
+    let writes = 0;
+    let temporary;
+    const mock = t.mock.method(fs,"open",async (...args) => {
+      const file = await originalOpen(...args);
+      if (args[1] === "wx") {
+        temporary = path.basename(args[0]);
+        const stat = file.stat.bind(file);
+        file.stat = async (...params) => {
+          if (++calls === 1) throw first;
+          if (persistent) throw second;
+          return stat(...params);
+        };
+        file.writeFile = async () => { writes++; };
+      }
+      return file;
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(packReview(root,"review.json","out.pack"),error => {
+        if (!persistent) return error === first;
+        assert.ok(error instanceof AggregateError);
+        assert.equal(error.cause,first);
+        assert.deepEqual(error.errors,[first,second]);
+        assert.match(error.message,/ownership/);
+        return true;
+      });
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.equal(calls,2);
+    assert.equal(writes,0);
+    assert.deepEqual((await readdir(root)).sort(),persistent ? [...before,temporary].sort() : before);
+  }
+});
