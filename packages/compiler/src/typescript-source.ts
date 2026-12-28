@@ -26,7 +26,7 @@ export interface ModuleImportFact {
 
 type BindingKind = "type" | "value";
 
-const maxSourceStructuralDepth = 1_024;
+export const maxSourceStructuralDepth = 1_024;
 
 export function extractModuleFact(
   sourceText: string,

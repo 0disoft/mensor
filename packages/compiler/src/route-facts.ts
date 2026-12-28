@@ -1,8 +1,8 @@
 import * as path from "node:path";
 import type { LinkedRoute, RouteScope, ContentDigest, SourceRange } from "@0disoft/mensor-contract";
 import ts from "@typescript/typescript6";
+import { maxSourceStructuralDepth, sourceFileSyntaxDiagnostics, sourceStructuralDepthExceeds } from "./typescript-source.js";
 
-const maxSourceStructuralDepth = 1_024;
 export class HonoRouteIndexError extends Error {
   public constructor(
     public readonly code: string,
@@ -166,59 +166,6 @@ function receiverState(
     (ts.isStringLiteral(routePath) || ts.isNoSubstitutionTemplateLiteral(routePath)) &&
     /^\/[^?#]*$/u.test(routePath.text)
   ) ? "selected" : "unsupported";
-}
-
-function sourceStructuralDepthExceeds(sourceText: string, limit: number): boolean {
-  const scanner = ts.createScanner(
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.LanguageVariant.JSX,
-    sourceText,
-  );
-  let depth = 0;
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    if (
-      token === ts.SyntaxKind.OpenBraceToken ||
-      token === ts.SyntaxKind.OpenBracketToken ||
-      token === ts.SyntaxKind.OpenParenToken
-    ) {
-      depth += 1;
-      if (depth > limit) {
-        return true;
-      }
-    } else if (
-      token === ts.SyntaxKind.CloseBraceToken ||
-      token === ts.SyntaxKind.CloseBracketToken ||
-      token === ts.SyntaxKind.CloseParenToken
-    ) {
-      depth = Math.max(0, depth - 1);
-    }
-  }
-  return false;
-}
-
-function sourceFileSyntaxDiagnostics(
-  sourceFile: ts.SourceFile,
-  sourceText: string,
-  fileName: string,
-): readonly ts.Diagnostic[] {
-  const diagnostics = (sourceFile as ts.SourceFile & {
-    readonly parseDiagnostics?: readonly ts.Diagnostic[];
-  }).parseDiagnostics;
-  if (diagnostics !== undefined) {
-    return diagnostics;
-  }
-  return ts.transpileModule(sourceText, {
-    compilerOptions: {
-      allowJs: true,
-      checkJs: false,
-      jsx: ts.JsxEmit.Preserve,
-      module: ts.ModuleKind.ESNext,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName,
-    reportDiagnostics: true,
-  }).diagnostics ?? [];
 }
 
 function scriptKind(fileName: string): ts.ScriptKind {

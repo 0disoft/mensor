@@ -7,6 +7,17 @@ import {
   verifyRouteIndex,
 } from "../dist/src/route-index.js";
 
+test("route parsing preserves the depth boundary, syntax errors and uppercase TSX support", () => {
+  const file = "src/views.TSX";
+  const scope = { file, receiver: "app", kind: "hono" };
+  const extract = source => extractRouteFacts(file, source, contentDigest(source), scope);
+  const blocks = depth => "{".repeat(depth) + "}".repeat(depth);
+  assert.deepEqual(extract(blocks(1024)), []);
+  assert.throws(() => extract(blocks(1025)), { code: "route_indexer.source_too_deep", file });
+  assert.throws(() => extract("app.post("), { code: "route_indexer.source_syntax_invalid", file });
+  assert.equal(extract("app.get('/view', () => <main />);")[0].path, "/view");
+});
+
 test("shared route imports retain file-wide shadowing and callback-local ambiguity", () => {
   const scope = { file: "src/routes.ts", receiver: "app", kind: "hono" };
   const source = [

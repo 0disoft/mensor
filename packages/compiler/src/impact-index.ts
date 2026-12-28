@@ -6,14 +6,14 @@ import {
 import { createContentDigest } from "./form-index.js";
 import { resolveImport } from "./module-boundary-rule.js";
 import { compareText, InputFailure } from "./paths.js";
-import { scriptKind, sourceFileSyntaxDiagnostics, sourceStructuralDepthExceeds } from "./typescript-source.js";
+import { maxSourceStructuralDepth, scriptKind, sourceFileSyntaxDiagnostics, sourceStructuralDepthExceeds } from "./typescript-source.js";
 
 export function symbolId(ref: SymbolRef): string {
   return JSON.stringify([ref.file, ref.name]);
 }
 
 function moduleSymbols(file: string, text: string, files: ReadonlySet<string>): ImpactSymbol[] {
-  if (sourceStructuralDepthExceeds(text, 1024)) {
+  if (sourceStructuralDepthExceeds(text, maxSourceStructuralDepth)) {
     throw new InputFailure("configuration", "impact.depth", "Source nesting limit exceeded.", file);
   }
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true, scriptKind(file));
