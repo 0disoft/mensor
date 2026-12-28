@@ -59,6 +59,42 @@ test("recovery batch keeps unknown owners and previously open tabs local to each
   }
 });
 
+test("removing a GET keeps its open tab exposed to a later unknown or removed POST", async t => {
+  const { root, input, routes, run, batch, cli: singleCli } = await recoveryFixture(t);
+  const [page, post, other] = routes;
+  const steps = [[page], [post], [other]];
+  for (const confirmed of [false, true]) {
+    const observation = {
+      ...input, steps, target: input.target.filter(row => row.route === other),
+      absent: { start: [], target: confirmed ? [page, post] : [page] },
+    };
+    const report = await run(observation);
+    assert.equal(report.status, confirmed ? "failed" : "manual");
+    assert.deepEqual(report.checked, (confirmed ? [0, 1, 2] : [0, 1, 2, 3])
+      .map(step => ({ step, activePages: 1 })));
+    assert.deepEqual(report.unchecked, confirmed ? { from: 3, through: 3 } : null);
+    if (confirmed) {
+      assert.deepEqual(report.findings, []);
+      assert.equal(report.conflict.reason, "missing-post");
+    } else {
+      assert.equal(report.conflict, null);
+      assert.ok(report.findings.some(f => f.reason === "unknown-target" && f.route === post));
+    }
+    const issue = confirmed ? report.conflict : report.findings.find(f => f.reason === "unknown-post");
+    assert.ok(issue);
+    assert.equal(issue.step, 2);
+    assert.equal(issue.opened, 0);
+    assert.deepEqual(issue.page, input.start[0]);
+    assert.equal(issue.route, post);
+    assert.equal(issue.provider, null);
+    const code = confirmed ? 1 : 2;
+    assert.deepEqual(await singleCli(), { code, report });
+    const data = await batch(observation, [steps]);
+    assert.deepEqual(data.results, [report]);
+    assert.deepEqual(await cli(root), { code, data });
+  }
+});
+
 test("recovery batch rejects bad shared inputs, excess candidates and oversized files before simulation", async t => {
   const { root, input, batch, write } = await recoveryFixture(t);
   const { steps,...context } = input;
