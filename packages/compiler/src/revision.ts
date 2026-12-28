@@ -257,15 +257,19 @@ export interface BuildRevisionOptions extends Omit<CompileProjectOptions, "produ
 }
 
 export async function buildRevision(options: BuildRevisionOptions) {
-  const root = await assertProjectRoot(options.root);
-  const previous = options.parent === null ? null : await readRevision(root, options.parent.directory, options.parent.id);
-  const analysis = await persistentAnalysis(options);
+  const { root: project, output, parent, features, limits, ...optionsSnapshot } = options;
+  const pin = parent === null ? null : { directory: parent.directory, id: parent.id };
+  const selection = features ? [...features].sort() : null;
+  const analysisOptions = { ...optionsSnapshot, ...(limits && { limits: { ...limits } }) };
+  const root = await assertProjectRoot(project);
+  const previous = pin === null ? null : await readRevision(root, pin.directory, pin.id);
+  const analysis = await persistentAnalysis({ ...analysisOptions, root });
   const artifacts = await analysis.artifacts();
   const full = requireValue(parseRuntimeManifestV3(serializeRuntimeManifestV3(artifacts.manifest)), "Inventory");
   const index = requireValue(parseImpactIndexV2(encode(artifacts.index)), "Impact index");
-  const revision = assemble(full, index, options.features ? [...options.features].sort() : null,
+  const revision = assemble(full, index, selection,
     previous?.ledger ?? [], previous?.id ?? null);
-  return publishRevision(root, options.output, revision);
+  return publishRevision(root, output, revision);
 }
 
 export function providers(revision: Revision) {

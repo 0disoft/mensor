@@ -711,3 +711,27 @@ test("history keeps partial scope separate from parent and ledger continuity", a
   assert.deepEqual(conflict.main.breaks,[{revision,reason:"ledger-conflict",required:[a.id,revision]}]);
   assert.equal(conflict.branches[0].check,"skipped");
 });
+
+test("revision publication binds the root, destination and nested inputs at invocation", async t => {
+  const a = await setup(t);
+  const b = await setup(t);
+  const first = await a.create("first",null,["red"]);
+  const second = await b.create("second",null,["blue"]);
+  assert.notEqual(first.id,second.id);
+  const request = { root:a.root, output:"original", parent:null };
+  const pending = buildRevision(request);
+  request.root = b.root;
+  request.output = "redirected";
+  assert.equal((await pending).id,first.id);
+  assert.equal(await a.read("original/release.json"),await a.read("first/release.json"));
+  await assert.rejects(a.read("redirected/release.json"),{code:"ENOENT"});
+
+  const options = { root:a.root, output:"child", parent:{...first}, features:["tasks"], limits:{maxFiles:1000} };
+  const child = buildRevision(options);
+  options.parent.id = second.id;
+  options.features[0] = "missing";
+  options.limits.maxFiles = 1;
+  const result = await child;
+  assert.equal(result.scope,"partial");
+  assert.equal(JSON.parse(await a.read("child/release.json")).parent,first.id);
+});
