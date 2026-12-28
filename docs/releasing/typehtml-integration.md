@@ -13,3 +13,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 2b isolate Bun verification and package boundaries
 
 01 ae9e723. Import 08b0fcf (parents ae9e723, 6489cab) has identical tree b7c7c089b7aa4de941470a1f5c9174a0d339c9ea and both branches as ancestors. Tag mapping in fixtures/typehtml/original-tags.txt. Root CI mirrors TypeHTML build and seven consumer jobs, no publishing. Mensor's four release targets unchanged. pnpm install --frozen-lockfile, check:structure, lint, typecheck, build and release:pack -- --version 2.14.0 passed. Bun frozen install, typecheck, generate:check, test --timeout 60000 (1191), build, pack and baseline compare passed. Original and relocated archives have 582 files each, seven differ only in line endings. Initial package-smoke inherited frozen lockfile in the empty consumer. Retry without that environment override and TypeHTML consumer smoke in progress. Docker daemon unavailable. Next compare common facts without changing runtime paths.
+
+## 3 compare shared HTML facts against both parsers
+
+02b 3651f27. Independent Mensor package-smoke retry and TypeHTML package:smoke and v4:smoke all passed. Private source module, no registry dependency. Strict tsc6 with parse5 declaration path passed after setting the temporary project root. bun fixtures/typehtml/facts.mjs compared ownership, legend exceptions, ordering and duplicate IDs under parse5 8.0.1 and 8.1.1. compare.mjs unchanged. Next embed checked source copies, one consumer at a time. Original logic remains recoverable at this commit.
