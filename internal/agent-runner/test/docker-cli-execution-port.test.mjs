@@ -5,7 +5,9 @@ import test from "node:test";
 import {
   createDockerCliExecutionPort,
   createDockerSandboxPlan,
+  dockerSandboxFailureDetails,
   dockerSandboxPlanDigest,
+  runDockerSandbox,
 } from "../dist/src/index.js";
 
 const handle = "a".repeat(64);
@@ -349,4 +351,38 @@ test("start and removal independently recheck identity after a successful inspec
       assert.deepEqual(fake.events.slice(4), ["inspect", "remove"]);
     }
   }
+});
+
+test("a successful CLI attachment cannot turn a failed container into sandbox evidence", async () => {
+  const plan = sandboxPlan();
+  const fake = fakeDocker(plan, {
+    changeInspection(snapshot) {
+      if (snapshot.State.Status === "exited") snapshot.State.ExitCode = 17;
+    },
+  });
+  const port = createDockerCliExecutionPort({ processRunner: fake.runner, nonceFactory: () => nonce });
+  await assert.rejects(
+    runDockerSandbox({
+      plan,
+      port,
+      workspaceRoot: path.resolve("workspace"),
+      input: new TextEncoder().encode("input\n"),
+      collector: { id: "docker-inspect-normalizer", revision: "v1", sha256: "b".repeat(64) },
+    }),
+    error => {
+      assert.deepEqual(dockerSandboxFailureDetails(error), {
+        stage: "execute",
+        code: "nonzero-exit",
+        primaryStage: "execute",
+        primaryCode: "nonzero-exit",
+        cleanupFailed: false,
+        cleanupCode: null,
+      });
+      return true;
+    },
+  );
+  assert.deepEqual(fake.events, [
+    "create", "inspect", "version", "inspect", "start", "inspect", "inspect", "remove",
+  ]);
+  assert.deepEqual(fake.calls.at(-1).args, ["container", "rm", "--force", handle]);
 });
