@@ -1,0 +1,33 @@
+{
+  "name": "@0disoft/mensor-typehtml",
+  "version": "0.1.0-alpha.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0disoft/mensor.git",
+    "directory": "packages/typehtml-integration"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "mensor-typehtml": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "peerDependencies": {
+    "@0disoft/mensor-compiler": "2.14.0",
+    "@0disoft/mensor-contract": "2.14.0",
+    "@0disoft/typehtml": "4.9.0"
+  }
+}

@@ -25,3 +25,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 4b adapt Doctor to shared HTML facts and check generated sources
 
 04a 9805bfd. node packages/html-analysis/sync.mjs, bun fixtures/typehtml/compare.mjs and facts.mjs passed. TypeHTML frozen install, typecheck, generate:check, 1191 tests, build and pack passed. Mensor release:pack and 671 tests passed. Independent installed reruns pending. Legacy code is retained in 76a71bc, not in either live parse path. Compare pinned hashes before any subsequent engine update. Next add optional link artifacts.
+
+## 5 bind reviewed persistent IDs to TypeHTML graphs and build digests
+
+04b 02fec36. Isolated local install of five tarballs using npm --offline --ignore-scripts --no-save --package-lock=false. New opt-in peers only. Strict tsc6 -p packages/typehtml-integration and node --test packages/typehtml-integration/test/*.test.mjs passed (2). Corrected validationVersion access to the public plan during typecheck. Link verification re-derives the exact record from reviewed inputs. No submitted values or automatic codec conversion. Next expose separate diagnostics.
