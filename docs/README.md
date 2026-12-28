@@ -1,5 +1,7 @@
 # Documentation
 
+[Check retained page submissions](releasing/1.18.0.md) before switching or reverting servers.
+
 [Verify multiple orders from one analysis](releasing/1.17.0.md) with the compiler API.
 
 [Read structured deployment explanations in CI](releasing/1.16.0.md) with --explain-json.

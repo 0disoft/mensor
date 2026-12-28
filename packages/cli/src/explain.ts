@@ -1,4 +1,4 @@
-import type { CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
+import type { RetentionReport, RetentionComparison, CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
 
 type Reason = Extract<DeploymentExplanation, { kind: "submission" }>["code"];
 
@@ -32,6 +32,37 @@ const advice: Record<Reason, string> = {
   value: "A submitted value violates the codec or schema. Test decoding and schema boundaries.",
 };
 
+function submissionLine(note: RetentionComparison["notes"][number], hint: string): string {
+  const where = [
+    note.page === null ? "inventory" : "GET " + JSON.stringify(note.page),
+    note.formId === null ? "" : "form " + JSON.stringify(note.formId),
+    note.field === null ? "" : "field " + JSON.stringify(note.field),
+    note.path === null ? "" : "POST " + JSON.stringify(note.path),
+  ].filter(Boolean);
+  return "  " + where.join(" / ") + " [" + note.code + "]" + (hint ? " " + hint : "");
+}
+
+export function formatRetention(report: RetentionReport, explain: boolean): string {
+  const lines = ["Retained page compatibility " + report.status,
+    "Baseline " + report.baseline, "Current " + report.current];
+  for (const [i, entry] of report.retained.entries()) {
+    lines.push("Retained " + (i + 1) + " " + entry.digest);
+    for (const name of ["baseline","current"] as const) {
+      const result = entry[name];
+      lines.push("  " + name + " server " + result.status + " (raw " + result.comparison.status +
+        ", scope " + result.scope + ")");
+      for (const note of result.notes) {
+        const uncertain = note.code === "missing-post" && result.scope === "unconfirmed";
+        const hint = uncertain ? "POST absent from the supplied inventory. Confirm full server coverage."
+          : explain ? advice[note.code] : "";
+        lines.push("  " + submissionLine(note, hint));
+      }
+    }
+  }
+  lines.push("Check active releases, page lifetimes, guards, sessions and database compatibility manually.");
+  return lines.join("\n") + "\n";
+}
+
 export function formatExplanations(notes: readonly DeploymentExplanation[]): string {
   if (!notes.length) return "No submission issues or ordering constraints found.\n";
   const lines: string[] = [];
@@ -48,13 +79,7 @@ export function formatExplanations(notes: readonly DeploymentExplanation[]): str
       const pair = note.pageRevision + " page -> " + note.serverRevision + " server";
       if (pair !== lastPair) lines.push(pair);
       lastPair = pair;
-      const where = [
-        note.page === null ? "inventory" : "GET " + JSON.stringify(note.page),
-        note.formId === null ? "" : "form " + JSON.stringify(note.formId),
-        note.field === null ? "" : "field " + JSON.stringify(note.field),
-        note.path === null ? "" : "POST " + JSON.stringify(note.path),
-      ].filter(Boolean);
-      lines.push("  " + where.join(" / ") + " [" + note.code + "] " + advice[note.code]);
+      lines.push(submissionLine(note, advice[note.code]));
     }
   }
   return lines.join("\n") + "\n";

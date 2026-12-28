@@ -1,3 +1,4 @@
+import { compareRetained, type RetentionInputs, type RetentionReport } from "./retention.js";
 import { verifyRolloutOrder } from "./verify-order.js";
 import { planRollout, type RolloutInputs } from "./rollout.js";
 import { compareDeployments, type CompatibilityReport, type DeploymentExplanation } from "./compatibility.js";
@@ -95,6 +96,25 @@ async function readRollout<T>(options: RolloutSource,
     }
   }
   return result;
+}
+
+export async function checkRetentionFiles(options: RetentionInputs): Promise<
+  { readonly ok: true; readonly report: RetentionReport } | CheckProjectFailure
+> {
+  const { root, baseline, current, retained, fullServers = [] } = options;
+  const missing = (path: string) => typeof path !== "string" || !path;
+  if (missing(baseline) || missing(current) || !Array.isArray(retained) || retained.length < 1 || retained.length > 5 ||
+      Array.from(retained).some(item => !item || missing(item.manifest) || "renames" in item ||
+        (item.baselineRenames !== undefined && missing(item.baselineRenames)) ||
+        (item.currentRenames !== undefined && missing(item.currentRenames))) ||
+      !Array.isArray(fullServers) || new Set(fullServers).size !== fullServers.length ||
+      fullServers.some(name => name !== "baseline" && name !== "current") || "renames" in options) {
+    return { ok: false, failure: { kind: "configuration", code: "retention.inputs_invalid",
+      message: "Supply 1 to 5 retained manifests, pair-specific renames and distinct full server names." } };
+  }
+  const inputs = { root, baseline, current, retained: retained.map(item => ({ ...item })), fullServers: [...fullServers] };
+  const result = await readPair(inputs, (a, b, _, read) => compareRetained(inputs, a, b, read));
+  return result.ok ? { ok: true, report: result.value } : result;
 }
 
 export async function compareDeploymentFiles(options: Inputs, notes?: DeploymentExplanation[]): Promise<

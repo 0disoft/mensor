@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.0] - Release candidate
+
+[Check submissions from retained pages](docs/releasing/1.18.0.md) against baseline and candidate servers. Scope uncertainty is reported separately from raw compatibility.
+
 ## [1.17.0] - Release candidate
 
 [Prepare a verifier once](docs/releasing/1.17.0.md) and reuse it for independent order candidates. Existing CLI behavior and wire formats are unchanged.

@@ -288,3 +288,18 @@ test("bundle options require one pair with no individual paths and stay inside t
     assert.equal(JSON.parse(result.stdout).failure.kind,"configuration");
   }
 });
+
+test("retention checks never treat a partial bundle as a complete POST registry",async t=>{
+  const {cli}=await workspace(t);
+  assert.equal((await cli("bundle","--out","full")).code,0);
+  assert.equal((await cli("bundle","--out","part","--feature","feature000")).code,0);
+  const args=["retention-check","--baseline","full/manifest.json","--current","part/manifest.json",
+    "--retained","full/manifest.json","--json"];
+  const result=await cli(...args);
+  assert.equal(result.code,2);
+  const [row]=JSON.parse(result.stdout).retained;
+  assert.deepEqual(row.baseline.unconfirmedPaths,[]);
+  assert.deepEqual(row.current.unconfirmedPaths,["/feature002/create0"]);
+  assert.equal(row.current.comparison.status,"incompatible");
+  assert.equal(row.current.status,"unknown");
+});

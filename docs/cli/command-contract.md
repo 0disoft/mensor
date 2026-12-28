@@ -23,6 +23,7 @@ mensor impact [root] --baseline <path> --current <path> [--file <path> --export 
 mensor snapshot [root] [--config <path>] [--json]
 mensor rollout [root] --baseline-bundle <dir> --current-bundle <dir> [--verify-order <path> | --order-template] [--renames <path>] [--json | --explain | --explain-json]
 mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> [--verify-order <path> | --order-template] [--renames <path>] [--json | --explain | --explain-json]
+mensor retention-check [root] --baseline <manifest> --current <manifest> --retained <manifest> ... [--retained-renames <n>:<baseline|current>:<file> ...] [--full-server <baseline|current> ...] [--json | --explain]
 mensor compatibility [root] --baseline <manifest> --current <manifest> [--renames <path>] [--json | --explain | --explain-json]
 mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--json]
 mensor migrate [root] [--config <path>] [--json]
@@ -35,9 +36,10 @@ mensor index-ts-forms [root] --source <path> --tag <identifier> [--out <path>] [
 mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-config <path> --renderer <path> [--out <path>] [--json]
 ```
 
+- [retention-check](../releasing/1.18.0.md) checks 1–5 previous manifests against both servers. It returns 0 for compatible, 1 for incompatible, 2 for unknown or invalid input, and 3 for I/O or internal failure. Missing POST routes are uncertain unless the relevant inventory is declared complete.
 - [--explain-json](../releasing/1.16.0.md) emits deployment-explanation v1 with command, report and notes. Use it alone as the output mode for compatibility, rollout or --verify-order. Existing exit codes and v3 error envelopes apply.
-- [--explain](../releasing/1.12.0.md) adds human advice to compatibility and
-  rollout only. It cannot be combined with --json. Misuse returns exit 2.
+- [--explain](../releasing/1.12.0.md) adds human advice to compatibility,
+  retention-check and rollout. It cannot be combined with --json. Misuse returns exit 2.
   With valid input, verdicts and exit codes are unchanged.
 - [Bundle input](../releasing/1.15.0.md) requires two root-relative directories in place of all four artifact paths. Invalid inclusion records return 2. Missing required files return 3.
 - [--order-template](../releasing/1.14.0.md) emits only order v1 on success, including with --json. It excludes --verify-order, --explain and --explain-json. Blocked (1) and manual (2) send findings to stderr with empty stdout, or the non-planned plan to stdout with --json.
@@ -197,7 +199,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.17.0"
+    "version": "1.18.0"
   },
   "status": "error",
   "failure": {

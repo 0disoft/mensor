@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 
 import {
   checkProject,
+  checkRetentionFiles,
   inspectForm,
   type CheckProjectSuccess,
   createIncrementalChecker,
@@ -43,7 +44,8 @@ import {
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
-import { formatExplanationJson, formatExplanations } from "./explain.js";
+import { retentionFlags, retentionOptions } from "./retention.js";
+import { formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
 import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
 import type {
@@ -77,12 +79,13 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|rollout|inspect-form|bundle> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|retention-check|rollout|inspect-form|bundle> [root] [options]
 
 Commands:
   bundle             Write manifest and full impact index together to a new --out directory.
   inspect-form       List static forms before writing contracts. Requires one --source.
   rollout            Plan route groups and reverse order without deploying.
+  retention-check    Check already open pages against baseline and current servers.
   compatibility      Compare old and new manifest pages against both servers.
   impact-index       Capture symbol references and action evidence as JSON.
   impact             Trace changed exports to affected forms in two indexes.
@@ -105,14 +108,17 @@ Options:
   --current-bundle <dir>   Current deployment bundle instead of four file paths.
   --baseline-index <path>  Baseline impact index for rollout.
   --current-index <path>   Current impact index for rollout.
-  --baseline <path>  Baseline for compare, compatibility, rollout or impact (root-relative).
+  --retained <path>  Earlier page manifest for retention-check. Repeat 1 to 5 times.
+  --retained-renames <n>:<baseline|current>:<path>  Reviewed moves for one retained pair.
+  --full-server <baseline|current>  Declare a complete POST inventory for retention-check.
+  --baseline <path>  Baseline for compare, compatibility, retention-check, rollout or impact.
   --current <path>   Current artifact (root-relative).
   --renames <path>   Reviewed action moves for compare, impact, compatibility or rollout.
   --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
   --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
   --config <path>    Root-relative project contract path.
   --explain-json     Emit the deployment report and structured reasons for CI.
-  --explain          Explain compatibility or rollout in human output only.
+  --explain          Explain compatibility, retention-check or rollout in human output only.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
   --feature <id>     Select features for compile or bundle. Repeatable. --out must name a new directory.
@@ -167,6 +173,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         "current-bundle": { type: "string", multiple: true },
         "baseline-index": { type: "string", multiple: true },
         "current-index": { type: "string", multiple: true },
+        retained: { type: "string", multiple: true },
+        "retained-renames": { type: "string", multiple: true },
+        "full-server": { type: "string", multiple: true },
         baseline: { type: "string", multiple: true },
         current: { type: "string", multiple: true },
         renames: { type: "string", multiple: true },
@@ -254,6 +263,22 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   if (explainJson && command !== "compatibility" && command !== "rollout") {
     return writeUsageFailure(options, "Use --explain-json with compatibility or rollout.", true, reportVersion);
   }
+  if (command === "retention-check") {
+    if (parsed.positionals.length > 2) return writeUsageFailure(options, "Specify at most one comparison root.", json, reportVersion);
+    const inputs = retentionOptions(path.resolve(options.cwd, parsed.positionals[1] ?? "."), parsed.values);
+    if (typeof inputs === "string") return writeUsageFailure(options, inputs, json, reportVersion);
+    const result = await checkRetentionFiles(inputs);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    const { report } = result;
+    options.stdout(json ? JSON.stringify(report, null, 2) + "\n" : formatRetention(report, parsed.values["explain"] === true));
+    return report.status === "compatible" ? 0 : report.status === "incompatible" ? 1 : 2;
+  }
+  if (retentionFlags.some(key => parsed.values[key] !== undefined)) {
+    return writeUsageFailure(options, "Use --retained, --retained-renames and --full-server only with retention-check.", json, reportVersion);
+  }
   const mode = rolloutOptions(command, parsed.values);
   if (mode.error) return writeUsageFailure(options, mode.error, json, reportVersion);
   const explain = parsed.values["explain"] === true;
@@ -290,7 +315,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, inspect-form, compile, bundle, migrate, snapshot, compare, compatibility, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, inspect-form, compile, bundle, migrate, snapshot, compare, compatibility, retention-check, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );

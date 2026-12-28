@@ -1,5 +1,7 @@
 # Product Specification
 
+[Retained page checks](../releasing/1.18.0.md) assess earlier static pages against both server inventories independently. Operators supply the retained revisions and confirm full coverage when known. Cache expiry and rollout approval remain separate decisions.
+
 Teams comparing several schedules for one pair of releases can [reuse the same analysis](../releasing/1.17.0.md). Each proposal is judged independently.
 
 PR automation can consume [structured deployment explanations](../releasing/1.16.0.md) and distinguish forward constraints from the direction of a verification conflict.

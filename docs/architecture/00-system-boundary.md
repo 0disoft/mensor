@@ -1,5 +1,7 @@
 # System Boundary
 
+[Retention analysis](../releasing/1.18.0.md) prepares the two server registries once and processes historical manifests sequentially. It reuses the directional compatibility comparison and applies scope interpretation only to the new report.
+
 [Prepared order verification](../releasing/1.17.0.md) indexes the planner’s mixed submission constraints and action moves in both directions. The caller owns the verifier lifetime. Per-candidate state remains local to each call. The contract package validates nested snapshots and reports directly on the parsed tree. Its public parsers still accept text and enforce the same schema and semantic checks.
 
 The CLI projects compiler notes into a [versioned CI document](../releasing/1.16.0.md) with an explicit field list. The compiler remains responsible for the report, ordering and verdicts.

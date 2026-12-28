@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { Parser } from "parse5";
-import { compareDeployments, compilePartialProject } from "@0disoft/mensor-compiler";
+import { checkRetentionFiles, compareDeployments, compilePartialProject } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV2, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -456,4 +456,168 @@ test("CI projection omits extra analyzer properties and keeps forward constraint
   assert.doesNotMatch(output,/private|html|value|error|advice/);
   assert.deepEqual(JSON.parse(output).notes,[submission,{...order,direction:"forward"},
     {kind:"impact",code:"unknown-impact",key:["tasks","create"]}]);
+});
+
+async function retentionWorkspace(t, baseline, current, ...older) {
+  const root = await mkdtemp(path.join(tmpdir(),"mensor-retention-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const retained = older.map((_,i)=>({manifest:"old"+i}));
+  const options = {root,baseline:"baseline",current:"current",retained};
+  for (const [name,data] of [["baseline",baseline],["current",current],...older.map((data,i)=>["old"+i,data])]) {
+    await writeFile(path.join(root,name),encode(data));
+  }
+  const flags = ["retention-check","--baseline","baseline","--current","current"];
+  async function invoke(...argv) {
+    let stdout="",stderr="";
+    const code = await runCli({cwd:root,argv,stdout:s=>{stdout+=s;},stderr:s=>{stderr+=s;}});
+    return {code,stdout,stderr};
+  }
+  const cli = (...extra)=>invoke(...flags,...retained.flatMap(r=>["--retained",r.manifest]),...extra);
+  return {root,flags,options,cli,invoke};
+}
+
+test("retained pages detect a two-release enum regression and a rollback-only failure",async t=>{
+  const older = release({choices:["red","blue"]});
+  const narrow = release({choices:["red"]});
+  const bridge = release({choices:["red","blue"],html:narrow.pages[0].html});
+  assert.equal(compare(bridge,narrow).status,"compatible");
+  assert.equal(await submit(bridge,"choice=blue"),200);
+  assert.equal(await submit(narrow,"choice=blue"),400);
+  for (const [a,b,failed] of [[bridge,narrow,"current"],[narrow,bridge,"baseline"]]) {
+    const {options,cli,root} = await retentionWorkspace(t,a,b,older,narrow);
+    const before = await readdir(root);
+    const parse = t.mock.method(Parser,"parse");
+    const result = await checkRetentionFiles(options);
+    assert.equal(parse.mock.callCount(),2);
+    parse.mock.restore();
+    assert.ok(result.ok);
+    const {report}=result;
+    assert.equal(report.kind,"retention-check");
+    assert.equal(report.schemaVersion,1);
+    assert.equal(report.status,"incompatible");
+    for(const [i,source] of [older,narrow].entries()){
+      const entry=report.retained[i];
+      assert.equal(entry.digest,compare(source,a).baseline);
+      for(const [name,server] of [["baseline",a],["current",b]]){
+        const reference=compare(source,server);
+        const {status,forms}=reference.pairs[1];
+        assert.equal(report[name],reference.current);
+        assert.deepEqual(entry[name].comparison,{status,forms});
+        assert.equal(entry[name].status,i===0 && name===failed?"incompatible":"compatible");
+      }
+    }
+    assert.deepEqual(report.retained[0][failed].notes,[{page:"/tasks",formId:"pick",path:"/tasks",field:"choice",code:"enum"}]);
+    const json=await cli("--json");
+    assert.deepEqual(json,{code:1,stdout:JSON.stringify(report,null,2)+"\n",stderr:""});
+    assert.deepEqual(await cli("--json"),json);
+    const human=await cli("--explain");
+    assert.equal(human.code,1);
+    assert.match(human.stdout,new RegExp(failed+" server incompatible"));
+    assert.match(human.stdout,/form "pick".*field "choice".*enum.*Submit/);
+    assert.doesNotMatch(json.stdout+human.stdout,/blue|<select|<form/);
+    assert.deepEqual(await readdir(root),before);
+  }
+});
+
+test("retention only assesses older pages against the two specified servers",async t=>{
+  const target=release();
+  const old=release({choices:["other"],html:target.pages[0].html});
+  assert.equal(compare(old,target).pairs[0].status,"incompatible");
+  const {cli}=await retentionWorkspace(t,target,target,old);
+  const ok=await cli("--json");
+  assert.equal(ok.code,0);
+  assert.equal(JSON.parse(ok.stdout).status,"compatible");
+  const free=release({html:'<form id="pick" method="post"><input name="choice" value="private"></form>'});
+  const mixed=await retentionWorkspace(t,target,target,free,old);
+  const detail=await mixed.cli("--json");
+  assert.equal(detail.code,2);
+  const report=JSON.parse(detail.stdout);
+  assert.equal(report.status,"unknown");
+  assert.equal(report.retained[0].baseline.notes[0].code,"open-input");
+  assert.equal(report.retained[1].current.status,"compatible");
+  assert.doesNotMatch(ok.stdout+detail.stdout,/private|<input/);
+});
+
+test("retention isolates reviewed keys by pair and separates missing POST evidence from scope",async t=>{
+  const older=release(), newer=release({id:"new"});
+  const alternate=release({html:older.pages[0].html+"<!-- different -->"});
+  const {root,cli}=await retentionWorkspace(t,newer,newer,older,alternate);
+  const moves=JSON.stringify({schemaVersion:1,renames:[{from:["tasks","create"],to:["tasks","new"]}]});
+  await writeFile(path.join(root,"moves"),moves);
+  const one=await cli("--retained-renames","1:current:moves","--json");
+  assert.equal(one.code,1);
+  const [first,second]=JSON.parse(one.stdout).retained;
+  assert.equal(first.current.status,"compatible");
+  assert.equal(first.baseline.notes[0].code,"wrong-action");
+  assert.equal(second.current.notes[0].code,"wrong-action");
+  const moved=release({id:"new",route:"/new"});
+  const other=await retentionWorkspace(t,older,moved,older);
+  await writeFile(path.join(other.root,"moves"),moves);
+  const flags=["--retained-renames","1:current:moves"];
+  const raw=await other.cli(...flags,"--json");
+  assert.equal(raw.code,2);
+  const result=JSON.parse(raw.stdout).retained[0].current;
+  assert.equal(result.scope,"unconfirmed");
+  assert.equal(result.status,"unknown");
+  assert.deepEqual(result.unconfirmedPaths,["/tasks"]);
+  assert.equal(result.comparison.status,"incompatible");
+  assert.deepEqual(result.comparison.forms,compare(older,moved,moves).pairs[1].forms);
+  assert.match((await other.cli(...flags,"--explain")).stdout,/Confirm full server coverage/);
+  const confirmed=await other.cli(...flags,"--full-server","current","--json");
+  assert.equal(confirmed.code,1);
+  assert.equal(JSON.parse(confirmed.stdout).retained[0].current.status,"incompatible");
+  const invalid=await other.cli("--retained-renames","1:baseline:moves","--json");
+  assert.equal(invalid.code,2);
+  assert.match(JSON.parse(invalid.stdout).failure.message,/to baseline/);
+});
+
+test("retention rejects duplicate artifacts, ambiguous options and invalid inputs without partial results",async t=>{
+  const old=release();
+  const samples=Array.from({length:5},(_,i)=>release({html:old.pages[0].html+"<!--"+i+"-->"}));
+  const {root,cli,invoke,flags}=await retentionWorkspace(t,old,old,...samples);
+  assert.equal((await cli("--json")).code,0);
+  const names=["--retained","old0"];
+  for(const args of [flags,[...flags,...names,"--renames","shared"],[...flags,...names,"--full-server","other"],
+    [...flags,...names,"--retained-renames","2:baseline:other"],[...flags,...names,"--retained-renames","1:current:a","--retained-renames","1:current:b"],
+    [...flags,...names,"--out","temp"],[...flags,...names,"--explain"],["check",...names]]){
+    const result=await invoke(...args,"--json");
+    assert.equal(result.code,2);
+    assert.equal(JSON.parse(result.stdout).failure.code,"cli.usage_invalid");
+  }
+  assert.equal((await cli(...names,"--json")).code,2);
+  await writeFile(path.join(root,"copy"),encode(samples[0]));
+  const duplicate=await invoke(...flags,...names,"--retained","copy","--json");
+  assert.equal(duplicate.code,2);
+  assert.match(JSON.parse(duplicate.stdout).failure.message,/duplicates/);
+  for(const [file,code] of [["../outside",2],["missing",3],["broken",2],["oversize",3]]){
+    if(file==="broken") await writeFile(path.join(root,file),"{");
+    if(file==="oversize") await writeFile(path.join(root,file),Buffer.alloc(16*1024*1024+1));
+    const result=await invoke(...flags,...names,"--retained",file,"--json");
+    assert.equal(result.code,code);
+    const data=JSON.parse(result.stdout);
+    assert.equal(data.status,"error");
+    assert.ok(!("retained" in data));
+  }
+});
+
+test("retention enforces the 32 MiB aggregate boundary in UTF-8 bytes",async t=>{
+  const target=release();
+  const {root,flags,invoke}=await retentionWorkspace(t,target,target);
+  const limit=16*1024*1024;
+  for (const id of ["a","b"]) {
+    const item=release();
+    item.pages[0].html+="<!--"+id+"-->";
+    const bytes=limit-Buffer.byteLength(encode(item));
+    item.pages[0].html=item.pages[0].html.replace("-->","\u754c".repeat(Math.floor(bytes/3))+" ".repeat(bytes%3)+"-->");
+    const text=encode(item);
+    assert.equal(Buffer.byteLength(text),limit);
+    await writeFile(path.join(root,id),text);
+  }
+  const args=[...flags,"--retained","a","--retained","b","--json"];
+  const atLimit=await invoke(...args);
+  assert.equal(atLimit.code,0,atLimit.stdout.slice(0,500));
+  assert.equal(JSON.parse(atLimit.stdout).retained.length,2);
+  const above=await invoke(...args,"--retained","current");
+  assert.equal(above.code,2);
+  assert.match(JSON.parse(above.stdout).failure.message,/32 MiB/);
 });
