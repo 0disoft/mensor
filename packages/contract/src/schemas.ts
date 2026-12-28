@@ -1,3 +1,4 @@
+import lineage from "../spec/action-lineage-v1.schema.json" with { type: "json" };
 import RolloutOrderV2Schema from "../spec/rollout-order-v2.schema.json" with { type: "json" };
 import ReviewContextV1Schema from "../spec/review-context-v1.schema.json" with { type: "json" };
 import ReleaseV1Schema from "../spec/release-v1.schema.json" with { type: "json" };
@@ -129,3 +130,11 @@ export const validateImpactIndexV2 = ajv.compile<import("./persistent.js").Impac
 export const validateReleaseV1 = ajv.compile(ReleaseV1Schema);
 export const validateReviewContextV1 = ajv.compile(ReviewContextV1Schema);
 export const validateRolloutOrderV2 = ajv.compile(RolloutOrderV2Schema);
+
+export interface RevisionRef { readonly directory: string; readonly id: string }
+export interface ActionLineageV1 {
+  readonly schemaVersion: 1;
+  readonly chain: readonly RevisionRef[];
+  readonly merges: readonly { readonly at: string; readonly branch: readonly RevisionRef[] }[];
+}
+export const validateActionLineageV1 = ajv.compile<ActionLineageV1>(lineage);

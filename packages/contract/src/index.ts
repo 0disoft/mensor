@@ -118,3 +118,4 @@ export * from "./impact.js";
 
 export * from "./persistent.js";
 export { validateReleaseV1, validateReviewContextV1, validateRolloutOrderV2 } from "./schemas.js";
+export { validateActionLineageV1, type ActionLineageV1, type RevisionRef } from "./schemas.js";

@@ -1,6 +1,10 @@
 # @0disoft/mensor-cli
 
-## 2.0 release candidate
+## 2.1 action history
+
+Run `pnpm exec mensor history . --lineage lineage.json --json` with a pinned release chain and explicit joins. See the [history guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.1.0.md).
+
+## 2.0 contract
 
 Run `pnpm exec mensor check . --json` for v4, then `pnpm exec mensor bundle . --genesis --out old`. Use --context for all release decisions. See the [migration guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.0.0.md).
 

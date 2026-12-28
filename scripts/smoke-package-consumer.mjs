@@ -364,7 +364,7 @@ if (compiled.ok) {
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { checkProject } from "@0disoft/mensor-compiler";
+import { analyzeHistory, buildRevision, checkProject } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 assert.equal((await checkProject({root:"persistent"})).schemaVersion, 4);
@@ -372,6 +372,13 @@ const manifest = parseRuntimeManifestV3(await readFile("persistent/first/manifes
 const runtime = createReferenceRuntime({manifest, handlers:{act_consumer1: () => ({kind:"html",body:"ok"})},
   guards:{act_consumer1: () => ({allowed:true})}});
 assert.equal(runtime.manifest.actions[0].id,"act_consumer1");
+const { writeFile } = await import("node:fs/promises");
+const first = {directory:"first",id:"${JSON.parse(published.stdout).id}"};
+const second = await buildRevision({root:"persistent",output:"next",parent:first});
+await writeFile("persistent/lineage.json",JSON.stringify({schemaVersion:1,chain:[first,{directory:"next",id:second.id}],merges:[]}));
+const report = await analyzeHistory("persistent","lineage.json");
+assert.equal(report.kind,"action-history");
+assert.deepEqual(report.findings,[]);
 `);
   await run(process.execPath, ["persistent-smoke.mjs"], consumerRoot);
   await assertInstalledEnumHints(consumerRoot);

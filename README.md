@@ -14,20 +14,20 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `2.0.0` is the current release candidate. The last published preview
+Version `2.1.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/2.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 2.0.0 is published, use the following command. For local evaluation use
+After 2.1.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@2.0.0
+pnpm add --save-dev @0disoft/mensor-cli@2.1.0
 ```
 
-Read the [2.0 migration and rollback guide](docs/releasing/2.0.0.md) before using this local candidate. Release approval is pending.
+See [2.1 action history](docs/releasing/2.1.0.md) for multi-generation checks. Read the [2.0 migration and rollback guide](docs/releasing/2.0.0.md) before using this local candidate. Release approval is pending.
 
 ## 1.x replay reference
 

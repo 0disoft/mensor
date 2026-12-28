@@ -86,6 +86,7 @@ for (const file of [
   "impact-report-v1.schema.json",
   "evidence-snapshot-v1.schema.json",
   "route-index-v2.schema.json",
+  "action-lineage-v1.schema.json",
   "release-v1.schema.json",
   "review-context-v1.schema.json",
   "rollout-order-v2.schema.json",

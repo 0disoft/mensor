@@ -1,6 +1,10 @@
 # @0disoft/mensor-contract
 
-## 2.0 release candidate
+## 2.1 action history
+
+ActionLineageV1 describes pinned releases and joins. validateActionLineageV1 checks the input shape. The compiler validates ancestry and component bytes. See the [history guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.1.0.md).
+
+## 2.0 contract
 
 Use parseFeatureContractV2, parseRuntimeManifestV3, parseCheckOutputV4, parseEvidenceSnapshotV2 and parseImpactIndexV2. Action persistentId survives label changes. See the [migration guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.0.0.md).
 

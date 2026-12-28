@@ -1,6 +1,10 @@
 # Product Specification
 
-## 2.0 release candidate
+## 2.1 action history
+
+History distinguishes a move from a new owner of a reused label. A missing intermediate release breaks continuity. Retired IDs cannot reappear. A stable ID does not establish compatibility with prior submissions. See the [history guide](../releasing/2.1.0.md).
+
+## 2.0 contract
 
 A release must identify each action independently of its label and prove coverage against its source inventory. Only a context-bound order and known retained history can authorize a static pass. Reusing a retired identity is an input error. See the [migration guide](../releasing/2.0.0.md).
 

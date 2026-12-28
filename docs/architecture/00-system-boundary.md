@@ -1,6 +1,10 @@
 # System Boundary
 
-## 2.0 release candidate
+## 2.1 action history
+
+The optional history reader verifies parent links, cumulative ledger prefixes and pinned components. Side ancestry is supplied explicitly because releases have one parent. Existing submission comparison checks each historical page against the candidate separately. See the [history guide](../releasing/2.1.0.md).
+
+## 2.0 contract
 
 The compiler validates immutable release components and joins evidence by persistent ID before graph analysis. The private pair-based graph engine receives a fixed namespace and a persistent ID. Runtime dispatch uses the ID directly. The review file and release roots must be trusted. The compiler does not discover live providers. See the [migration guide](../releasing/2.0.0.md).
 

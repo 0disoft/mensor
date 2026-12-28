@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.1 action history
+
+Start with action history for multi-generation moves and branch conflicts. See the [history guide](releasing/2.1.0.md).
+
 Start with [2.0 identity, release and order migration](releasing/2.0.0.md). The older guides describe replay inputs.
 
 See the [1.23 release review](releasing/1.23.0-review.md) for roadmap results and outstanding release conditions.

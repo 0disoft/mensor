@@ -17,6 +17,7 @@ import type { CompileProjectOptions } from "./types.js";
 export const encode = (data: unknown) => JSON.stringify(data, null, 2) + "\n";
 export const fingerprint = (data: unknown) => digest(encode(data));
 export const rules = "mensor-static-2.0.0";
+const staticProducers = new Set(["2.0.0", "2.1.0"]);
 
 export function requireValue<T>(result: ContractResult<T>, label: string): T {
   if (!result.ok) throw new Error(label + " failed validation.");
@@ -53,13 +54,18 @@ export interface LedgerEntry {
   retired: string[];
 }
 
+export class RetiredIdentity extends Error {
+  constructor(readonly id: string) { super("Cannot reactivate a retired identity."); }
+}
+
 function ledgerFor(full: RuntimeManifestV3, previous: readonly LedgerEntry[], parent: string | null) {
   const retired = new Set<string>();
   let prior = new Set<string>();
   function step(active: Identity[]) {
     const ids = new Set(active.map(a => a.id));
     for (const id of prior) if (!ids.has(id)) retired.add(id);
-    if (ids.size !== active.length || active.some(a => retired.has(a.id)) ||
+    for (const id of ids) if (retired.has(id)) throw new RetiredIdentity(id);
+    if (ids.size !== active.length ||
         new Set(active.map(a => actionRegistryKey(a.key))).size !== active.length) {
       throw new Error("Duplicate or retired identity.");
     }
@@ -96,6 +102,16 @@ export function projectIndex(index: ImpactIndexV2, pair: (id: string, key: Actio
   return graph;
 }
 
+// Only normalize the private comparator input when static rules are shared.
+export function comparisonIndex(index: ImpactIndex, version: string): ImpactIndex {
+  const { snapshot } = index;
+  const { report } = snapshot;
+  if (report.producer.version === version || !staticProducers.has(version) || !staticProducers.has(report.producer.version)) {
+    return index;
+  }
+  return { ...index, snapshot: { ...snapshot, report: { ...report, producer: { ...report.producer, version } } } };
+}
+
 function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: string[] | null,
   previous: readonly LedgerEntry[], parent: string | null) {
   const { runtime, graph } = projectGraph(full, index, true);
@@ -105,7 +121,7 @@ function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: strin
   }
   const { report } = index.snapshot;
   if (index.snapshot.inventoryDigest !== digest(serializeRuntimeManifestV3(full)) ||
-      full.actions.length !== report.actions.length || full.producer.version !== "2.0.0" ||
+      full.actions.length !== report.actions.length || !staticProducers.has(full.producer.version) ||
       full.analysisId !== report.analysisId || report.producer.version !== full.producer.version) {
     throw new Error("Incomplete or mixed release inventory.");
   }
@@ -158,7 +174,11 @@ export async function readRevision(root: string, directory: string, expected: st
   const marker = object(strict(text), ["schemaVersion","rules","parent","inventoryId","analysisId","scope","features","inclusion","files"]);
   const full = requireValue(parseRuntimeManifestV3(await read("inventory.json")), "Inventory");
   const index = requireValue(parseImpactIndexV2(await read("impact.json")), "Impact index");
-  const history = readHistory(await read("ledger.json"));
+  const ledgerText = await read("ledger.json");
+  if (!validateReleaseV1(marker)) throw new Error("Invalid release marker.");
+  const files = object(marker["files"], ["inventory.json","manifest.json","impact.json","submissions.json","ledger.json"]);
+  if (files["ledger.json"] !== digest(ledgerText)) throw new Error("Release component mismatch: ledger.json");
+  const history = readHistory(ledgerText);
   const parent = marker["parent"] === null ? null : name(marker["parent"]);
   if ((parent === null) !== (history.length === 1) || history[0]?.parent !== null ||
       history.slice(1).some(row => !row["parent"] || !/^sha256:[a-f0-9]{64}$/u.test(row["parent"]))) throw new Error("Invalid ledger parent.");

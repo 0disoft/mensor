@@ -222,3 +222,148 @@ test("historical HTML is digest-bound, never confirms identity, and a bad batch 
   await write("past.html",html+" ");
   await assert.rejects(prepareReview(root,"review.json"),/digest mismatch/);
 });
+
+async function lineage(t) {
+  const app = await setup(t);
+  const { analyzeHistory } = await import("@0disoft/mensor-compiler");
+  async function check(chain, merges = []) {
+    await app.write("lineage.json", { schemaVersion: 1, chain, merges });
+    return analyzeHistory(app.root, "lineage.json");
+  }
+  return { ...app, check };
+}
+
+test("history distinguishes a return to the original label from ownership reuse", async t => {
+  const { action, create, check, cli } = await lineage(t);
+  const original = action.id;
+  const a = await create("a",null);
+  action.id = "moved";
+  const b = await create("b",a);
+  action.id = original;
+  const c = await create("c",b);
+  const stable = await check([a,b,c]);
+  assert.equal(stable.status,"passed");
+  assert.deepEqual(stable.events.map(e => [e.kind,e.id]),[["move",id],["move",id]]);
+  assert.deepEqual(await cli("history",".","--lineage","lineage.json"),{code:0,data:stable});
+  action.persistentId = "act_00000002";
+  const replacement = await create("replacement",b);
+  const report = await check([a,b,replacement]);
+  assert.equal(report.status,"failed");
+  assert.deepEqual(report.events.filter(e=>e.kind==="name-reuse"),
+    [{kind:"name-reuse",revision:replacement.id,previous:id,id:action.persistentId,key:["tasks",original]}]);
+  assert.ok(report.submissions.every(s=>s.issues.includes("wrong-action")));
+  assert.equal((await cli("history","--lineage","lineage.json")).code,1);
+  const direct = await create("direct",a);
+  assert.equal((await check([a,direct])).status,"failed");
+});
+
+test("history replays every original page against the candidate URL and codec", async t => {
+  const { action, create, check } = await lineage(t);
+  const a = await create("a",null,["red","sensitive-choice"]);
+  action.id = "b";
+  const b = await create("b",a);
+  action.id = "c";
+  const c = await create("c",b);
+  const result = await check([a,b,c]);
+  assert.equal(result.status,"failed");
+  assert.equal(result.submissions[0].revision,a.id);
+  assert.ok(result.submissions[0].issues.includes("enum"));
+  assert.equal(result.submissions[1].status,"compatible");
+  assert.equal(JSON.stringify(result).includes("sensitive-choice"),false);
+  action.route.path = "/new";
+  const changed = await create("changed",c);
+  const moved = await check([b,c,changed]);
+  assert.equal(moved.status,"failed");
+  assert.ok(moved.submissions.every(s=>s.issues.includes("missing-post")));
+});
+
+test("history never bridges skipped, missing or tampered evidence", async t => {
+  const { root, action, create, check, cli, write } = await lineage(t);
+  const a = await create("a",null);
+  action.id = "b";
+  const b = await create("b",a);
+  action.id = "c";
+  const c = await create("c",b);
+  const gap = await check([a,c]);
+  assert.equal(gap.status,"manual");
+  assert.deepEqual(gap.events,[]);
+  assert.equal(gap.findings[0].kind,"gap");
+  assert.equal((await cli("history","--lineage","lineage.json")).code,2);
+  await assert.rejects(check([a,b,b,c]),/Repeated/);
+  await assert.rejects(check([a,{ ...b, id:"sha256:"+"0".repeat(64) },c]),/digest mismatch/);
+  await unlink(path.join(root,"b/release.json"));
+  const missing = await check([a,b,c]);
+  assert.equal(missing.status,"manual");
+  assert.deepEqual(missing.events,[]);
+  assert.equal(missing.findings[0].kind,"missing");
+  await write("b/release.json","{}");
+  await assert.rejects(check([a,b,c]),/digest mismatch/);
+});
+
+test("history compares fork ownership, tombstones and independent label claims at a merge", async t => {
+  const { action, create, check } = await lineage(t);
+  const a = await create("a",null);
+  action.id = "main";
+  const b = await create("b",a);
+  const c = await create("c",b);
+  action.id = "other";
+  const side = await create("side",a);
+  const conflict = await check([a,b,c],[{at:c.id,branch:[a,side]}]);
+  assert.equal(conflict.status,"failed");
+  assert.ok(conflict.findings.some(f=>f.kind==="branch-identity" && f.id===id));
+  action.persistentId = "act_00000002";
+  action.id = "main";
+  const reused = await create("other",a);
+  const collision = await check([a,b,c],[{at:c.id,branch:[a,reused]}]);
+  assert.equal(collision.status,"failed");
+  assert.ok(collision.findings.some(f=>f.kind==="branch-owner"));
+  assert.ok(collision.findings.some(f=>f.kind==="retired-id" && f.id===id));
+  action.persistentId = id;
+  const aligned = await create("aligned",a,["red"],["tasks"]);
+  const partial = await check([a,b,c],[{at:c.id,branch:[a,aligned]}]);
+  assert.equal(partial.status,"manual");
+  assert.deepEqual(partial.findings.map(f=>f.kind),["partial"]);
+  await assert.rejects(check([a,b,c],[{at:a.id,branch:[b,side]}]),/fork/);
+});
+
+test("history rejects a reactivated identity even with a newly pinned ledger digest", async t => {
+  const { createHash } = await import("node:crypto");
+  const { action, create, check, read, write } = await lineage(t);
+  const a = await create("a",null);
+  action.persistentId = "act_00000002";
+  const b = await create("b",a);
+  const c = await create("c",b);
+  const ledger = JSON.parse(await read("c/ledger.json"));
+  ledger[0].active[0].id = action.persistentId;
+  ledger[1].active[0].id = id;
+  ledger[1].retired = [action.persistentId];
+  const hash = text => "sha256:"+createHash("sha256").update(text).digest("hex");
+  const encode = data => JSON.stringify(data,null,2)+"\n";
+  const marker = JSON.parse(await read("c/release.json"));
+  marker.files["ledger.json"] = hash(encode(ledger));
+  await write("c/ledger.json",encode(ledger));
+  await write("c/release.json",encode(marker));
+  const report = await check([a,b,{directory:"c",id:hash(encode(marker))}]);
+  assert.equal(report.status,"failed");
+  assert.equal(report.findings[0].kind,"retired-id");
+});
+
+test("a side-branch retirement remains binding after a clean join", async t => {
+  const { action, create, check } = await lineage(t);
+  const a = await create("a",null);
+  const b = await create("b",a);
+  const c = await create("c",b);
+  const extra = structuredClone(action);
+  extra.persistentId = "act_00000003";
+  action.persistentId = extra.persistentId;
+  const side = await create("side",a);
+  action.persistentId = "act_00000004";
+  const retired = await create("retired",side);
+  const joined = await create("joined",c);
+  const merges = [{at:joined.id,branch:[a,side,retired]}];
+  action.persistentId = extra.persistentId;
+  const invalid = await create("invalid",joined);
+  const result = await check([a,b,c,joined,invalid],merges);
+  assert.equal(result.status,"failed");
+  assert.ok(result.findings.some(f=>f.kind==="retired-id" && f.id===extra.persistentId && f.revision===invalid.id));
+});

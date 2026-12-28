@@ -1,6 +1,10 @@
 # Validation
 
-## 2.0 release candidate
+## 2.1 action history
+
+The persistent compiler suite covers label returns, replacement, broken ancestry, route and field changes and conflicting joins. Run scripts/smoke-action-history.mjs against the two installed package sets on Node 22 and 24. See the [history guide](docs/releasing/2.1.0.md).
+
+## 2.0 contract
 
 Run pnpm run typecheck and pnpm run check. packages/compiler/test/persistent.test.mjs covers the v2 public workflow, real Request/Response handling, tamper rejection and all 48 two-feature orders. Retain the 4,096-graph oracle and previous regression suite. Hosted CI, real installations, operator rollback and independent onboarding remain release gates. See the [migration guide](docs/releasing/2.0.0.md).
 

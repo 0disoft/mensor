@@ -1,6 +1,10 @@
 # Public API
 
-## 2.0 release candidate
+## 2.1 action history
+
+The compiler exports analyzeHistory(root, file) and HistoryReport. The contract package adds RevisionRef, ActionLineageV1 and validateActionLineageV1. Existing v2 inputs and orders retain their wire formats. See the [history guide](../releasing/2.1.0.md).
+
+## 2.0 contract
 
 The compiler root provides checkProject, snapshotProject, indexProjectImpact, buildRevision and prepareReview. The reference runtime requires ID-keyed handlers and guards. For a 1.x comparison only, use the migration-v1 export of those packages. See the [migration guide](../releasing/2.0.0.md).
 

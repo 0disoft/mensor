@@ -8,7 +8,7 @@ import { orderedComponents } from "./rollout-graph.js";
 import { preparePlannedOrder } from "./verify-order.js";
 import { compareRetained } from "./retention.js";
 import { strict, object, name, list, encode, requireValue, fingerprint,
-  projectGraph, readRevision, rules, type Revision } from "./revision.js";
+  comparisonIndex, projectGraph, readRevision, rules, type Revision } from "./revision.js";
 
 function reference(value: unknown) {
   const row = object(value, ["directory", "id"]);
@@ -40,7 +40,9 @@ function parseContext(text: string) {
 
 function project(revision: Revision) {
   const { runtime, graph } = projectGraph(revision.manifest, revision.index);
-  return { text: serializeRuntimeManifestV2(runtime), index: encode(graph) };
+  const index = comparisonIndex(graph, "2.0.0");
+  const producer = index.snapshot.report.producer;
+  return { text: serializeRuntimeManifestV2({ ...runtime, producer }), index: encode(index) };
 }
 
 function providers(revision: Revision) {

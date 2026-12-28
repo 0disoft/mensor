@@ -1,6 +1,10 @@
 # @0disoft/mensor-compiler
 
-## 2.0 release candidate
+## 2.1 action history
+
+Use await analyzeHistory(root, "lineage.json") for moves, retirement, label reuse and candidate submission compatibility. See the [history guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.1.0.md).
+
+## 2.0 contract
 
 checkProject({root}) returns a v4 report. Use buildRevision({root, output:"old", parent:null}) and prepareReview(root,"review.json") for release work. See the [migration guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.0.0.md).
 

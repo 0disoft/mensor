@@ -3,7 +3,7 @@ import { parseRuntimeManifestV2, parseFeatureContract, parseFeatureContractV2, a
   parseImpactIndexV2, compareEvidence as compareSnapshots, type EvidenceSnapshotV2, parseEvidenceSnapshotV2 } from "@0disoft/mensor-contract";
 import { persistentAnalysis } from "./check-project.js";
 import type { CompileProjectOptions } from "./types.js";
-import { projectIndex, requireValue, encode, object, list, name, strict } from "./revision.js";
+import { comparisonIndex, projectIndex, requireValue, encode, object, list, name, strict } from "./revision.js";
 import { traceParsedImpact } from "./impact.js";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
 
@@ -60,7 +60,8 @@ export function traceImpact(baseline: string, current: string) {
   const left = requireValue(parseImpactIndexV2(baseline), "Baseline index");
   const right = requireValue(parseImpactIndexV2(current), "Current index");
   const before = labels(left.snapshot), after = labels(right.snapshot);
-  const result = requireValue(traceParsedImpact(projectIndex(left), projectIndex(right), {}), "Impact");
+  const result = requireValue(traceParsedImpact(
+    comparisonIndex(projectIndex(left), right.snapshot.report.producer.version), projectIndex(right), {}), "Impact");
   return { ...result, schemaVersion: 2 as const, affected: result.affected.map(item => {
     const persistentId = (item.before ?? item.after)?.key[1];
     if (!persistentId) throw new Error("Missing impact identity.");
@@ -75,7 +76,7 @@ export function compareEvidence(baseline: string, current: string) {
   const right = requireValue(parseEvidenceSnapshotV2(current), "Current snapshot");
   const before = labels(left), after = labels(right);
   const project = (snapshot: EvidenceSnapshotV2) =>
-    encode(projectIndex({ schemaVersion: 2, snapshot, symbols: [] }).snapshot);
+    encode(comparisonIndex(projectIndex({ schemaVersion: 2, snapshot, symbols: [] }), right.report.producer.version).snapshot);
   const result = requireValue(compareSnapshots(project(left), project(right)), "Comparison");
   const moves = [];
   for (const [persistentId, key] of before) {
@@ -88,3 +89,5 @@ export function compareEvidence(baseline: string, current: string) {
     return { ...item, persistentId, key };
   }) };
 }
+
+export { analyzeHistory, type HistoryReport } from "./history.js";
