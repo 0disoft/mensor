@@ -1,5 +1,7 @@
 # Product Specification
 
+Teams can [verify planned route group permutations](../releasing/1.13.0.md) before rollout and rollback. Manual and blocked plans remain ineligible.
+
 [Submission explanations](../releasing/1.12.0.md) identify uncertain evidence, affected form fields and checks for the reviewer. They cannot turn a manual decision into approval.
 
 [Deployment bundles](../releasing/1.10.0.md) join one passing manifest analysis to its full impact index, including when only selected features ship.

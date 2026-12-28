@@ -1,5 +1,7 @@
 # Validation
 
+The [1.13 order checks](docs/releasing/1.13.0.md) in packages/compiler/test/rollout.test.mjs exercise independent groups, atomic moves, stale bindings, incomplete schedules, no-op plans, manual and blocked results and first conflicts in both directions.
+
 The [1.12 explanation tests](docs/releasing/1.12.0.md) cover cached pages, mixed releases, overrides, value omission, human guidance and stable JSON in the compiler compatibility and rollout suites.
 
 The [1.11 rollout protocol](docs/releasing/1.11.0.md) records local timing and equivalence checks. Rollout and compatibility tests cover parsing order, analyzer versions, renames and digest preservation.

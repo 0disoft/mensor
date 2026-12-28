@@ -1,5 +1,7 @@
 # Public API
 
+The compiler exports verifyRolloutOrder(inputs, orderText, notes?) returning ContractResult<RolloutVerification> and async verifyRolloutOrderFiles(options, notes?) taking the same file options as planRolloutFiles plus order. Success returns a report, failure returns CheckProjectFailure. See [RolloutOrder and RolloutConflict](../releasing/1.13.0.md) for the v1 shapes.
+
 The optional final `DeploymentExplanation[]` parameter on compareDeployments, compareDeploymentFiles, planRollout and planRolloutFiles collects [submission and ordering notes](../releasing/1.12.0.md) separately. The original result types are unchanged.
 
 The compiler exports `compileDeploymentArtifacts(options, features?)` and `DeploymentArtifactsResult`. Success adds the full impact `index` and optional partial `inclusion` to a compilation. Omit features for full output. An explicit empty list is invalid. See [bundle](../releasing/1.10.0.md).

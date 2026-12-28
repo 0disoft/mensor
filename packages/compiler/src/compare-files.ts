@@ -1,4 +1,5 @@
-import { planRollout, type RolloutPlan } from "./rollout.js";
+import { verifyRolloutOrder } from "./verify-order.js";
+import { planRollout, type RolloutInputs } from "./rollout.js";
 import { compareDeployments, type CompatibilityReport, type DeploymentExplanation } from "./compatibility.js";
 import { compareEvidence, type ImpactReport, type SymbolRef, type ContractResult, type EvidenceComparison } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
@@ -13,15 +14,29 @@ interface Inputs {
   readonly renames?: string;
 }
 
-export async function planRolloutFiles(options: Inputs & {
-  readonly baselineIndex: string; readonly currentIndex: string;
-}, notes?: DeploymentExplanation[]): Promise<{ readonly ok: true; readonly report: RolloutPlan } | CheckProjectFailure> {
-  const result = await readPair(options, async (baseline, current, renames, read) => planRollout({
+interface RolloutFiles extends Inputs {
+  readonly baselineIndex: string;
+  readonly currentIndex: string;
+}
+
+export function planRolloutFiles(options: RolloutFiles, notes?: DeploymentExplanation[]) {
+  return readRollout(options, inputs => planRollout(inputs, notes));
+}
+
+export function verifyRolloutOrderFiles(options: RolloutFiles & { readonly order: string }, notes?: DeploymentExplanation[]) {
+  return readRollout(options, async (inputs, read) => verifyRolloutOrder(inputs, await read(options.order, 16 * 1024 * 1024), notes));
+}
+
+async function readRollout<T>(options: RolloutFiles,
+  evaluate: (inputs: RolloutInputs, read: (file: string, limit: number) => Promise<string>)
+    => ContractResult<T> | Promise<ContractResult<T>>,
+): Promise<{ readonly ok: true; readonly report: T } | CheckProjectFailure> {
+  const result = await readPair(options, async (baseline, current, renames, read) => evaluate({
     baseline, current,
     baselineIndex: await read(options.baselineIndex, 16 * 1024 * 1024),
     currentIndex: await read(options.currentIndex, 16 * 1024 * 1024),
     ...(renames === undefined ? {} : { renames }),
-  }, notes));
+  }, read));
   return result.ok ? { ok: true, report: result.value } : result;
 }
 

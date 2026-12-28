@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { compareDeployments, compilePartialProject, indexProjectImpact, planRollout, traceImpact } from "@0disoft/mensor-compiler";
+import { compareDeployments, compilePartialProject, indexProjectImpact, planRollout, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { orderedComponents } from "../dist/src/rollout-graph.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -166,6 +166,10 @@ test("all 16 mixed deployments of two changed features agree with runtime POST o
   assert.equal(report.status,"planned");
   assert.equal(report.units.length,4);
   assert.equal(report.forward.length,2);
+  for (const direction of ["forward","rollback"]) {
+    const swapped = {...orderOf(report),[direction]:[...report[direction]].reverse()};
+    assert.equal(verifyRolloutOrder(inputs(...releases),JSON.stringify(swapped)).value.status,"verified");
+  }
   const routes = report.units.map(u => u.route);
   const bit = route => 1 << routes.indexOf(route);
   const manifests = releases.map(r => JSON.parse(r.manifest));
@@ -307,4 +311,89 @@ test("rollout records a missing order endpoint and uncertain impact from structu
   assert.ok(notes.some(note => note.kind === "impact" && note.key[1] === "tasks.create"));
   assert.ok(notes.some(note => note.kind === "order" && !note.resolved &&
     note.first === "GET /tasks" && note.then === "POST /tasks" && note.formId === "create-task"));
+});
+
+function orderOf({baseline,current,baselineIndex,currentIndex,forward,rollback}) {
+  return {schemaVersion:1,baseline,current,baselineIndex,currentIndex,forward,rollback};
+}
+
+test("verification binds all four artifacts and rejects malformed or incomplete permutations", async t => {
+  const {release} = await setup(t);
+  const a = await release(["red","blue"]), b = await release(["red"]);
+  const order = orderOf(plan(a,b));
+  const verify = text => verifyRolloutOrder(inputs(a,b), text);
+  const json = JSON.stringify(order);
+  assert.equal(verify(json).value.status,"verified");
+  for (const key of ["baseline","current","baselineIndex","currentIndex"]) {
+    const stale = verify(JSON.stringify({...order,[key]:plan(b,a)[key]}));
+    assert.equal(stale.ok,false);
+    assert.match(stale.issues[0].message,new RegExp(key));
+  }
+  for (const text of ["{", "null", "[]", "/*order*/"+json, '{"schemaVersion":1,'+json.slice(1),
+    JSON.stringify({...order,schemaVersion:2}), JSON.stringify({...order,rollback:undefined}),
+    JSON.stringify(plan(a,b))]) assert.equal(verify(text).ok,false);
+  const [get,post] = order.forward;
+  for (const direction of ["forward","rollback"]) {
+    for (const groups of [[get],[get,get],[get,post,[]],[get,["POST /other"]],[[...get,...post]],null]) {
+      assert.equal(verify(JSON.stringify({...order,[direction]:groups})).ok,false);
+    }
+  }
+  const old = await release(["red"],"title",{version:"1.12.0"});
+  assert.match(verifyRolloutOrder(inputs(old,b),json).issues[0].message,/Analyzer versions differ/);
+  assert.equal(verifyRolloutOrder(inputs(a,a),JSON.stringify(orderOf(plan(a,a)))).value.status,"verified");
+});
+
+test("order checks preserve atomic form and key moves, manual review and release blockers", async t => {
+  const {release} = await setup(t);
+  const a = await release(["red"]);
+  for (const b of [await release(["red"],"subject"),await release(["red"],"title",{route:"/new"})]) {
+    const order = orderOf(plan(a,b));
+    const verify = obj => verifyRolloutOrder(inputs(a,b),JSON.stringify(obj));
+    assert.equal(verify(order).value.status,"verified");
+    for (const direction of ["forward","rollback"]) {
+      assert.equal(verify({...order,[direction]:order[direction].flat().map(route=>[route])}).ok,false);
+    }
+  }
+  for (const [b,status] of [[await release(["red"],"title",{free:true}),"manual"],
+    [await release(["red"],"title",{offered:["blue"]}),"blocked"]]) {
+    const original = plan(a,b);
+    const result = verifyRolloutOrder(inputs(a,b),JSON.stringify(orderOf(original))).value;
+    assert.equal(result.status,status);
+    assert.deepEqual(result.findings,original.findings);
+    assert.equal(result.conflict,null);
+  }
+});
+
+test("CLI reports the first unsafe step in either direction and keeps order files read-only", async t => {
+  const {release,root} = await setup(t);
+  const a = await release(["red","blue"]), b = await release(["red"]);
+  for (const [name,data] of Object.entries(inputs(a,b))) await writeFile(path.join(root,name),data);
+  const order = orderOf(plan(a,b));
+  const file = path.join(root,"order.json");
+  async function cli(...extra) {
+    let stdout = "";
+    const argv = ["rollout","--baseline","baseline","--current","current","--baseline-index","baselineIndex",
+      "--current-index","currentIndex","--verify-order","order.json",...extra];
+    const code = await runCli({cwd:root,argv,stdout:s=>{stdout+=s;},stderr:assert.fail});
+    return {code,stdout};
+  }
+  await writeFile(file,JSON.stringify(order));
+  assert.equal((await cli("--json")).code,0);
+  assert.equal((await cli("--json","--verify-order","order.json")).code,2);
+  for (const direction of ["forward","rollback"]) {
+    const [[first],[then]] = order[direction];
+    const text = JSON.stringify({...order,[direction]:[[then],[first]]});
+    await writeFile(file,text);
+    const result = await cli("--json");
+    assert.equal(result.code,1);
+    const data = JSON.parse(result.stdout);
+    assert.equal(data.kind,"rollout-order-verification");
+    assert.equal(data.status,"conflict");
+    assert.deepEqual(data.conflict,{direction,step:1,first,then,formId:"create-task",reasons:["enum"]});
+    const detail = await cli("--explain");
+    assert.equal(detail.code,1);
+    assert.match(detail.stdout,new RegExp(direction+' step 1 .*create-task.*enum'));
+    assert.match(detail.stdout,/field "title"/);
+    assert.equal(await readFile(file,"utf8"),text);
+  }
 });

@@ -21,7 +21,7 @@ mensor impact-index [root] [--config <path>] [--json]
 mensor inspect-form [root] --source <file> [--json]
 mensor impact [root] --baseline <path> --current <path> [--file <path> --export <name>] [--renames <path>] [--json]
 mensor snapshot [root] [--config <path>] [--json]
-mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> [--renames <path>] [--json | --explain]
+mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> [--verify-order <path>] [--renames <path>] [--json | --explain]
 mensor compatibility [root] --baseline <manifest> --current <manifest> [--renames <path>] [--json | --explain]
 mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--json]
 mensor migrate [root] [--config <path>] [--json]
@@ -37,6 +37,7 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
 - [--explain](../releasing/1.12.0.md) adds human advice to compatibility and
   rollout only. It cannot be combined with --json. Misuse returns exit 2.
   With valid input, verdicts and exit codes are unchanged.
+- [--verify-order](../releasing/1.13.0.md) accepts one root-relative order for rollout only. It returns 0 for verified, 1 for conflict or blocked, 2 for manual or invalid input and 3 for I/O or internal errors.
 - The read-only rollout command returns 0 for planned, 1 for blocked,
   2 for manual review or invalid inputs, and 3 for filesystem or internal
   errors. See the [rollout guide](../releasing/1.8.0.md).
@@ -192,7 +193,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.12.0"
+    "version": "1.13.0"
   },
   "status": "error",
   "failure": {

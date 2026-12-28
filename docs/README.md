@@ -1,5 +1,7 @@
 # Documentation
 
+[Verify a proposed rollout and rollback](releasing/1.13.0.md) with the same artifacts used for planning.
+
 See [1.12 submission explanations](releasing/1.12.0.md) for detailed compatibility and rollout guidance.
 
 See the [1.11 rollout comparison update](releasing/1.11.0.md) for validation boundaries and measurements.

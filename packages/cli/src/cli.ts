@@ -18,6 +18,7 @@ import {
   traceImpactFiles,
   compareEvidenceFiles,
   planRolloutFiles,
+  verifyRolloutOrderFiles,
   compareDeploymentFiles,
   type CompilerFailure,
   type DeploymentExplanation,
@@ -96,6 +97,7 @@ Commands:
 Options:
   --file <path>      Select a project-relative symbol file for impact.
   --export <name>    Select an export in --file, even if unchanged.
+  --verify-order <path>    Verify a proposed rollout and rollback order.
   --baseline-index <path>  Baseline impact index for rollout.
   --current-index <path>   Current impact index for rollout.
   --baseline <path>  Baseline for compare, compatibility, rollout or impact (root-relative).
@@ -132,6 +134,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         "verify-cache": { type: "boolean" },
         file: { type: "string", multiple: true },
         export: { type: "string", multiple: true },
+        "verify-order": { type: "string", multiple: true },
         "baseline-index": { type: "string", multiple: true },
         "current-index": { type: "string", multiple: true },
         baseline: { type: "string", multiple: true },
@@ -213,6 +216,10 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
+  const orders = stringArray(parsed.values["verify-order"]) ?? [];
+  if (orders.length && (orders.length !== 1 || !orders[0] || command !== "rollout")) {
+    return writeUsageFailure(options, "Use --verify-order once with rollout and an order path.", json, reportVersion);
+  }
   const explain = parsed.values["explain"] === true;
   if (explain && (json || (command !== "compatibility" && command !== "rollout"))) {
     return writeUsageFailure(options, "Use --explain with compatibility or rollout without --json.", json, reportVersion);
@@ -395,7 +402,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     };
     const notes: DeploymentExplanation[] | undefined = explain ? [] : undefined;
     if (command === "rollout") {
-      const result = await planRolloutFiles({ ...inputs, baselineIndex: oldIndexes[0]!, currentIndex: newIndexes[0]! }, notes);
+      const files = { ...inputs, baselineIndex: oldIndexes[0]!, currentIndex: newIndexes[0]! };
+      const result = orders[0] ? await verifyRolloutOrderFiles({ ...files, order: orders[0] }, notes)
+        : await planRolloutFiles(files, notes);
       if (!result.ok) {
         writeFailure(options, result.failure, json, reportVersion);
         return result.failure.kind === "configuration" ? 2 : 3;
@@ -403,20 +412,33 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       const { report } = result;
       if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
       else {
-        options.stdout("Rollout " + report.status + "\n");
-        for (const direction of ["forward", "rollback"] as const) {
-          report[direction].forEach((group, i) => options.stdout(direction + " " + (i + 1) + " " + JSON.stringify(group) + "\n"));
+        if ("conflict" in report) {
+          options.stdout("Rollout order " + report.status + "\n");
+          const issue = report.conflict;
+          if (issue) {
+            options.stdout(issue.direction + " step " + issue.step + " requires " + JSON.stringify(issue.first) +
+              " before " + JSON.stringify(issue.then) + " formId=" + JSON.stringify(issue.formId) +
+              " reasons=" + issue.reasons.join(", ") + "\n");
+          }
+        } else {
+          options.stdout("Rollout " + report.status + "\n");
+          for (const direction of ["forward", "rollback"] as const) {
+            report[direction].forEach((group, i) => options.stdout(direction + " " + (i + 1) + " " + JSON.stringify(group) + "\n"));
+          }
         }
         if (notes) {
           if (report.status === "blocked") options.stdout("A page fails against its own server. Fix that revision before rollout.\n");
           if (report.status === "manual") options.stdout("Resolve uncertain evidence before choosing an order.\n");
+          if ("conflict" in report && report.conflict?.direction === "rollback") {
+            options.stdout("The following constraints describe forward rollout. Reverse them for rollback.\n");
+          }
           options.stdout(formatExplanations(notes));
         } else {
           for (const finding of report.findings) options.stdout(finding + "\n");
         }
         options.stdout("Manual checks " + report.manualChecks.join(", ") + "\n");
       }
-      return report.status === "planned" ? 0 : report.status === "blocked" ? 1 : 2;
+      return report.status === "planned" || report.status === "verified" ? 0 : report.status === "manual" ? 2 : 1;
     }
     if (command === "compatibility") {
       const result = await compareDeploymentFiles(inputs, notes);

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.13.0] - Release candidate
+
+Verify proposed rollout and rollback groups with [--verify-order](docs/releasing/1.13.0.md). Existing plans and manifests are unchanged.
+
 ## [1.12.0] - Release candidate
 
 Explain uncertain submissions, mixed-version failures and rollout dependencies

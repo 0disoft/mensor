@@ -2,7 +2,7 @@ import {
   actionRegistryKey, parseImpactIndex, parseRuntimeManifestV2,
   type ActionKey, type ContractResult, type EvidenceSnapshot, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
-import { compareParsedDeployments, type DeploymentExplanation } from "./compatibility.js";
+import { compareParsedDeployments, type CompatibilityReport, type DeploymentExplanation } from "./compatibility.js";
 import { createContentDigest } from "./form-index.js";
 import { traceParsedImpact } from "./impact.js";
 import { compareText } from "./paths.js";
@@ -74,6 +74,13 @@ function deployment(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
 }
 
 export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<RolloutPlan> {
+  const result = analyzeRollout(inputs, notes);
+  return result.ok ? { ok: true, value: result.value.plan } : result;
+}
+
+export function analyzeRollout(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<{
+  plan: RolloutPlan; matrix: CompatibilityReport;
+}> {
   const left = parseRuntimeManifestV2(inputs.baseline);
   if (!left.ok) return left;
   const right = parseRuntimeManifestV2(inputs.current);
@@ -159,11 +166,12 @@ export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation
   }
   const status = blocked ? "blocked" : findings.size ? "manual" : "planned";
   const forward = status === "planned" ? orderedComponents([...routes], constraints.map(e => [e.first, e.then])) : [];
-  return { ok: true, value: {
+  const plan: RolloutPlan = {
     schemaVersion: 1, status, baseline: matrix.value.baseline, current: matrix.value.current,
     baselineIndex: impact.value.baselineId, currentIndex: impact.value.currentId,
     units, constraints, forward, rollback: [...forward].reverse(), reversible: status === "planned" ? true : null,
     findings: [...findings].sort(compareText),
     manualChecks: ["page-retention", "atomic-route-switch", "guards", "external-state", "database", "sessions"],
-  } };
+  };
+  return { ok: true, value: { plan, matrix: matrix.value } };
 }
