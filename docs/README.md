@@ -1,6 +1,6 @@
 # Documentation
 
-[Verify a proposed rollout and rollback](releasing/1.13.0.md) with the same artifacts used for planning.
+[Verify a proposed rollout and rollback](releasing/1.13.0.md) with the same artifacts used for planning. See the [1.13 release review](releasing/1.13.0-review.md) for verified behavior and open release conditions.
 
 See [1.12 submission explanations](releasing/1.12.0.md) for detailed compatibility and rollout guidance.
 

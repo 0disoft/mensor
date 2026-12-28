@@ -118,3 +118,17 @@ test("check and compile explain route mismatches only in human output", async t 
     assert.doesNotMatch(sarif.stdout, /  hint: /);
   }
 });
+
+test("inspection hides external URLs after browser whitespace normalization", async t => {
+  const root = await workspace(t);
+  const actions = ["ht&#9;tps://example.org/private", "/&#10;/example.org/private",
+    "&#1;https://example.org/private", "/tasks?private"];
+  await writeFile(path.join(root,"targets.html"),actions.map(action => '<form action="' + action + '"></form>').join(""));
+  const args = ["inspect-form","--source","targets.html"];
+  const json = await invoke(root,...args,"--json");
+  const human = await invoke(root,...args);
+  assert.equal(json.code,0);
+  assert.equal(human.code,0);
+  assert.doesNotMatch(json.stdout + human.stdout,/example\.org|private/);
+  assert.deepEqual(JSON.parse(json.stdout).forms.map(f=>f.action),["[external]","[external]","[external]","/tasks"]);
+});

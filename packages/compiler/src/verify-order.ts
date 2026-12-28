@@ -33,15 +33,25 @@ function invalid(message: string): ContractResult<never> {
 
 function parseOrder(text: string, plan: RolloutPlan): ContractResult<RolloutOrder> {
   const parsed = parseJsonc(text);
-  if (!parsed.ok) return parsed;
+  if (!parsed.ok) return { ok: false, issues: parsed.issues.map(issue => ({
+    ...issue, message: "Invalid rollout order JSON. " + issue.message,
+  })) };
   try {
     JSON.parse(text);
   } catch {
     return invalid("Supply a strict JSON order without comments.");
   }
   const value = parsed.value;
-  if (!value || typeof value !== "object" || !("schemaVersion" in value) || value["schemaVersion"] !== 1 ||
-      Object.keys(value).length !== bindings.length + directions.length + 1) return invalid("Expected a rollout order v1 with exactly seven fields.");
+  if (!value || typeof value !== "object" || !("schemaVersion" in value) || value["schemaVersion"] !== 1) {
+    return invalid("Expected a rollout order object with schemaVersion 1.");
+  }
+  const fields = ["schemaVersion", ...bindings, ...directions];
+  for (const field of fields) {
+    if (!Object.hasOwn(value, field)) return invalid("Rollout order is missing " + field + ".");
+  }
+  if (Object.keys(value).length !== fields.length) {
+    return invalid("Supply only " + fields.join(", ") + ". Save the proposed order separately from the full plan.");
+  }
   for (const key of bindings) {
     if (value[key] !== plan[key]) return invalid("Order " + key + " does not match the recomputed plan.");
   }
@@ -50,12 +60,19 @@ function parseOrder(text: string, plan: RolloutPlan): ContractResult<RolloutOrde
   function permutation(direction: Direction): ContractResult<RolloutPlan["forward"]> {
     const candidate = document[direction];
     if (!Array.isArray(candidate)) return invalid("Expected an array for " + direction + ".");
+    if (plan.status !== "planned" && candidate.length) {
+      return invalid("The recomputed plan is " + plan.status + ". Resolve its findings before proposing steps.");
+    }
     const remaining = new Map(groups);
     const ordered = [];
     for (const [i, item] of candidate.entries()) {
       const key = JSON.stringify(item);
       const group = remaining.get(key);
-      if (!group) return invalid(direction + " step " + (i + 1) + " must use an unchanged, unused group from the plan.");
+      if (!group) {
+        const step = direction + " step " + (i + 1);
+        if (groups.has(key)) return invalid(step + " repeats a group. Schedule each group exactly once.");
+        return invalid(step + " does not match a planned group. Copy the whole group in its original member order.");
+      }
       remaining.delete(key);
       ordered.push(group);
     }

@@ -16,9 +16,9 @@ minimum remains Node 22.13; the Node 22 CI lane protects public runtime support:
 
 ```text
 pnpm install --frozen-lockfile
-pnpm run release-check -- --version 0.10.0 --tag latest
+pnpm run release-check -- --version 1.13.0 --tag latest
 pnpm run check
-pnpm run release:pack -- --version 0.10.0
+pnpm run release:pack -- --version 1.13.0
 ```
 
 Review `dist/release/manifest.json`, the four tarballs, package names,
@@ -59,8 +59,9 @@ one-time local bootstrap therefore overrides that setting with
 `--provenance=false`. Version `0.1.0` will not carry provenance; later releases
 published through the trusted GitHub publisher will receive it automatically.
 
-After each successful publish, verify the exact package version in the public
-registry before publishing its dependent:
+These lookup examples also refer to the historical bootstrap. For a new release,
+verify each published version before publishing its dependents and check
+all four packages after publication.
 
 ```text
 npm view @0disoft/mensor-contract@0.1.0 version --json

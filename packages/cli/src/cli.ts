@@ -102,7 +102,7 @@ Options:
   --current-index <path>   Current impact index for rollout.
   --baseline <path>  Baseline for compare, compatibility, rollout or impact (root-relative).
   --current <path>   Current artifact (root-relative).
-  --renames <path>   Reviewed one-to-one action moves for compare.
+  --renames <path>   Reviewed action moves for compare, impact, compatibility or rollout.
   --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
   --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
   --config <path>    Root-relative project contract path.
@@ -395,7 +395,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   if (command === "compare" || command === "impact" || command === "rollout" || command === "compatibility") {
     if (config !== undefined || baseline?.length !== 1 || !baseline[0] || current?.length !== 1 ||
         !current[0] || (renames && (renames.length > 1 || renames[0] === ""))) {
-      return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file> [--renames <file>].", json, reportVersion);
+      const indexes = command === "rollout" ? " --baseline-index <file> --current-index <file>" : "";
+      return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file>" + indexes + " [--renames <file>].", json, reportVersion);
     }
     const inputs = {
       root, baseline: baseline[0], current: current[0], ...(renames?.[0] ? { renames: renames[0] } : {}),

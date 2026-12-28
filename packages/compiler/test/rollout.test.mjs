@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { compareDeployments, compilePartialProject, indexProjectImpact, planRollout, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
+import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { orderedComponents } from "../dist/src/rollout-graph.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -332,7 +332,11 @@ test("verification binds all four artifacts and rejects malformed or incomplete 
   for (const text of ["{", "null", "[]", "/*order*/"+json, '{"schemaVersion":1,'+json.slice(1),
     JSON.stringify({...order,schemaVersion:2}), JSON.stringify({...order,rollback:undefined}),
     JSON.stringify(plan(a,b))]) assert.equal(verify(text).ok,false);
+  assert.match(verify("{").issues[0].message,/rollout order JSON/);
+  assert.match(verify(JSON.stringify(plan(a,b))).issues[0].message,/separately from the full plan/);
+  assert.match(verify(JSON.stringify({...order,rollback:undefined})).issues[0].message,/missing rollback/);
   const [get,post] = order.forward;
+  assert.match(verify(JSON.stringify({...order,forward:[get,get]})).issues[0].message,/forward step 2 repeats/);
   for (const direction of ["forward","rollback"]) {
     for (const groups of [[get],[get,get],[get,post,[]],[get,["POST /other"]],[[...get,...post]],null]) {
       assert.equal(verify(JSON.stringify({...order,[direction]:groups})).ok,false);
@@ -361,6 +365,10 @@ test("order checks preserve atomic form and key moves, manual review and release
     assert.equal(result.status,status);
     assert.deepEqual(result.findings,original.findings);
     assert.equal(result.conflict,null);
+    const proposed = {...orderOf(original),forward:[["GET /tasks"]]};
+    const rejected = verifyRolloutOrder(inputs(a,b),JSON.stringify(proposed));
+    assert.equal(rejected.ok,false);
+    assert.match(rejected.issues[0].message,new RegExp("plan is " + status));
   }
 });
 
@@ -395,5 +403,65 @@ test("CLI reports the first unsafe step in either direction and keeps order file
     assert.match(detail.stdout,new RegExp(direction+' step 1 .*create-task.*enum'));
     assert.match(detail.stdout,/field "title"/);
     assert.equal(await readFile(file,"utf8"),text);
+  }
+});
+
+test("all 24 orders in each direction agree with two independent narrowing POST contracts", async t => {
+  const root = await mkdtemp(path.join(tmpdir(),"mensor-orders-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  await createPerformanceProject(root,{features:2,actions:1,modules:2});
+  const features = ["feature000","feature001"];
+  async function release(limit) {
+    for (const id of features) {
+      const dir = path.join(root,"src/features",id);
+      const file = path.join(dir,"feature.mensor.jsonc");
+      const contract = JSON.parse(await readFile(file,"utf8"));
+      const action = contract.actions[0];
+      action.form.documentPath = "/" + id;
+      action.input.schema.properties.count.maximum = limit;
+      await writeFile(file,JSON.stringify(contract));
+      await writeFile(path.join(dir,"views/create0.html"),
+        '<form id="create0" method="post" action="' + action.route.path + '">' +
+        '<input type="hidden" name="title" value="x"><input type="hidden" name="count" value="' + limit +
+        '"><input name="done" type="checkbox" value="on"></form>');
+    }
+    const compiled = await compileDeploymentArtifacts({root});
+    assert.ok(compiled.ok,JSON.stringify(compiled));
+    return {manifest:serializeRuntimeManifestV2(compiled.manifest),index:JSON.stringify(compiled.index)};
+  }
+  const a = await release(2), b = await release(1);
+  const order = orderOf(plan(a,b));
+  const routes = features.flatMap(id => ["GET /" + id,"POST /" + id + "/create0"]);
+  function permutations(items) {
+    if (!items.length) return [[]];
+    return items.flatMap(item => permutations(items.filter(other => other !== item)).map(rest => [item,...rest]));
+  }
+  const orders = permutations(routes);
+  assert.equal(orders.length,24);
+  for (const direction of ["forward","rollback"]) {
+    let accepted = 0;
+    for (const sequence of orders) {
+      // An old page sends 2. A new server accepts at most 1.
+      const current = new Set(direction === "forward" ? [] : routes);
+      let failure;
+      for (const [i,route] of sequence.entries()) {
+        if (direction === "forward") current.add(route);
+        else current.delete(route);
+        const id = features.find(key => !current.has("GET /" + key) && current.has("POST /" + key + "/create0"));
+        if (id) {
+          const get = "GET /" + id, post = "POST /" + id + "/create0";
+          failure = {direction,step:i+1,first:direction === "forward" ? get : post,then:route,
+            formId:"create0",reasons:["value"]};
+          break;
+        }
+      }
+      const proposed = {...order,[direction]:sequence.map(route=>[route])};
+      const result = verifyRolloutOrder(inputs(a,b),JSON.stringify(proposed));
+      assert.ok(result.ok,JSON.stringify(result));
+      assert.equal(result.value.status,failure ? "conflict" : "verified");
+      assert.deepEqual(result.value.conflict,failure ?? null);
+      if (!failure) accepted++;
+    }
+    assert.equal(accepted,6);
   }
 });

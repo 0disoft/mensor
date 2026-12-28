@@ -25,7 +25,8 @@ export interface FormInspection {
 export type FormInspectionResult = { readonly ok: true; readonly report: FormInspection } | CheckProjectFailure;
 
 function actionPath(action: string): string {
-  const path = action.trim().split(/[?#]/u, 1)[0] ?? "";
+  // URL parsing removes leading C0 controls and embedded ASCII tabs and newlines.
+  const path = action.replace(/^[\u0000-\u0020]+/u, "").replace(/[\t\r\n]/gu, "").trim().split(/[?#]/u, 1)[0] ?? "";
   // Never print credentials or payloads embedded in non-local targets.
   if (/^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/iu.test(path)) return "[external]";
   return path || "[current document]";
