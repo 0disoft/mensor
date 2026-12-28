@@ -1,3 +1,4 @@
+import { DiagnosticError, safeLocation } from "./input-diagnostic.js";
 import { rules, requireProducer } from "./static-policy.js";
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -185,7 +186,8 @@ export function ledgerEntries(value: unknown) {
 export async function readRevision(root: string, directory: string, expected: string) {
   const read = (file: string) => readProjectFile(root, directory + "/" + file, 32 * 1024 * 1024);
   const text = await read("release.json");
-  if (digest(text) !== expected) throw new Error("Release digest mismatch.");
+  if (digest(text) !== expected) throw new DiagnosticError("Release digest mismatch.",
+    "[release.digest]" + safeLocation(directory + "/release.json") + " — Verify the pinned directory and ID together. For a parent, use the matching --parent and --parent-id.");
   const marker = object(strict(text), ["schemaVersion","rules","parent","inventoryId","analysisId","scope","features","inclusion","files"]);
   const full = requireValue(parseRuntimeManifestV3(await read("inventory.json")), "Inventory");
   const index = requireValue(parseImpactIndexV2(await read("impact.json")), "Impact index");

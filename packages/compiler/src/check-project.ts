@@ -1,3 +1,4 @@
+import { analysisError, DiagnosticError, type ContractStage } from "./input-diagnostic.js";
 import { defaultProducerVersion } from "./producer-version.generated.js";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -89,7 +90,7 @@ interface ParsedFeature {
   readonly text: string;
 }
 
-type ProjectAnalysisResult = ProjectAnalysisSuccess | CheckProjectFailure;
+type ProjectAnalysisResult = ProjectAnalysisSuccess | (CheckProjectFailure & { stage?: ContractStage });
 export async function checkProject(options: CheckProjectOptions): Promise<CheckProjectResult> {
   return publicCheckResult(await checkProjectInternal(options));
 }
@@ -283,7 +284,7 @@ async function checkProjectInternal(
         throw new InputFailure("configuration", "project.migration_required",
           "Project v1 requires migration. Run mensor migrate . --json and review deployment.", configFile);
       }
-      return contractFailure(configFile, projectResult.issues);
+      return contractFailure(configFile, projectResult.issues, identities ? "project" : undefined);
     }
 
     const project = projectResult.value;
@@ -350,7 +351,7 @@ async function checkProjectInternal(
       inputs.set(routeIndexPath, createContentDigest(routeIndexText));
       const routeIndexResult = parseRouteIndexV2(routeIndexText);
       if (!routeIndexResult.ok) {
-        return contractFailure(routeIndexPath, routeIndexResult.issues);
+        return contractFailure(routeIndexPath, routeIndexResult.issues, identities ? "route-index" : undefined);
       }
       routeIndex = await verifyRouteIndex({
         routeIndex: routeIndexResult.value,
@@ -380,7 +381,8 @@ async function checkProjectInternal(
         const hint = identities && parseFeatureContract(featureText).ok
           ? " Mensor 2.x requires FeatureContract v2. Assign reviewed persistentId values via migrateFeature or use migration-v1 for replay."
           : "";
-        return contractFailure(safeFeatureContractPath, featureResult.issues, hint);
+        return contractFailure(safeFeatureContractPath, featureResult.issues,
+          identities ? (hint ? "legacy-feature" : "feature") : undefined, hint);
       }
       const feature = featureResult.value;
       if (feature.version === 2) {
@@ -436,7 +438,7 @@ async function checkProjectInternal(
       inputs.set(formIndexPath, createContentDigest(formIndexText));
       const formIndexResult = parseFormIndex(formIndexText);
       if (!formIndexResult.ok) {
-        return contractFailure(formIndexPath, formIndexResult.issues);
+        return contractFailure(formIndexPath, formIndexResult.issues, identities ? "form-index" : undefined);
       }
       for (const file of project.formIndexEvidence ?? []) {
         const document = formIndexResult.value.documents.find((entry) => entry.path === file);
@@ -982,15 +984,17 @@ function compareDiagnostics(left: Diagnostic, right: Diagnostic): number {
 function contractFailure(
   file: string,
   issues: readonly ContractIssue[],
+  stage?: ContractStage,
   hint = "",
-): CheckProjectFailure {
-  return failure({
+): CheckProjectFailure & { stage?: ContractStage } {
+  const result = failure({
     kind: "configuration",
     code: "contract.invalid",
     message: `Contract file ${JSON.stringify(file)} is invalid.` + hint,
     file,
     issues,
   });
+  return stage ? { ...result, stage } : result;
 }
 
 function failure(failureValue: CompilerFailure): CheckProjectFailure {
@@ -1000,8 +1004,9 @@ function failure(failureValue: CompilerFailure): CheckProjectFailure {
 export async function persistentAnalysis(options: CompileProjectOptions) {
   const ids = new Map<string, string>();
   const analysis = await checkProjectInternal({ ...options, producerVersion: defaultProducerVersion }, undefined, 8, undefined, undefined, ids);
-  if (!analysis.ok) throw new Error(analysis.failure.code + ": " + analysis.failure.message);
-  if (new Set(ids.values()).size !== ids.size) throw new Error("Duplicate persistent ID across features.");
+  if (!analysis.ok) throw analysisError(analysis.failure, analysis.stage);
+  if (new Set(ids.values()).size !== ids.size) throw new DiagnosticError("Duplicate persistent ID across features.",
+    "[feature.identity] /actions — Check persistentId uniqueness across features.");
   function identify<T extends { key: readonly [string, string] }>(row: T) {
     const persistentId = ids.get(actionRegistryKey(row.key));
     if (!persistentId) throw new Error("Missing action identity.");
@@ -1022,7 +1027,8 @@ export async function persistentAnalysis(options: CompileProjectOptions) {
     return { ...impact.index, schemaVersion: 2 as const, snapshot: evidence };
   };
   return { report, evidence, index, async artifacts() {
-    if (!manifest) throw new Error("Release requires a passing manifest deployment.");
+    if (!manifest) throw new DiagnosticError("Release requires a passing manifest deployment.",
+      "[release.build] Run check and resolve errors. Verify /deployment is manifest before building a release.");
     return { manifest, index: await index() };
   } };
 }

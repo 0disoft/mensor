@@ -1,12 +1,13 @@
 import { parseArgs } from "node:util";
 import path from "node:path";
-import { checkRecovery, packReview, preparePackedReview, composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
+import { describeInputFailure, checkRecovery, packReview, preparePackedReview, composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
   readArtifact, compareEvidence, traceImpact } from "@0disoft/mensor-compiler";
 import { cliVersion, runCli as migration } from "./cli.js";
 import type { RunCliOptions } from "./types.js";
 export { cliVersion, type RunCliOptions };
 
 const help = `Mensor ${cliVersion}
+  --diagnose   Explain input errors on 2.x checks, builds and reviews. Combine with --json for CI.
   recovery-check [root] --recovery recovery.json [--json]
   pack-review [root] --context review.json --out review.pack
   Use --pack review.pack instead of --context for rollout, retention-check and release-review.
@@ -31,13 +32,15 @@ export async function runCli(io: RunCliOptions): Promise<number> {
   if (!command || command === "--help" || command === "-h") { io.stdout(help); return 0; }
   if (command === "--version") { io.stdout(cliVersion + "\n"); return 0; }
   function output(value: unknown, code = 0) { io.stdout(JSON.stringify(value, null, 2) + "\n"); return code; }
+  let diagnose = args.includes("--diagnose");
   try {
     const { values, positionals, tokens } = parseArgs({ args, tokens: true, allowPositionals: true, options: {
-      recovery: { type: "string" }, pack: { type: "string" }, parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
+      diagnose: { type: "boolean" }, recovery: { type: "string" }, pack: { type: "string" }, parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
       genesis: { type: "boolean" }, parent: { type: "string" }, "parent-id": { type: "string" },
       feature: { type: "string", multiple: true }, context: { type: "string" }, template: { type: "boolean" },
       "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
     } });
+    diagnose = values.diagnose === true;
     const seen = new Set<string>();
     for (const token of tokens) {
       if (token.kind !== "option" || ["verify-order","feature"].includes(token.name)) continue;
@@ -47,7 +50,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
     const root = path.resolve(io.cwd, positionals[0] ?? ".");
     const options = { root, ...(values.config ? { configFile: values.config } : {}) };
     function only(...allowed: string[]) {
-      if (positionals.length > 1 || Object.keys(values).some(k => k !== "json" && !allowed.includes(k))) {
+      if (positionals.length > 1 || Object.keys(values).some(k => k !== "json" && k !== "diagnose" && !allowed.includes(k))) {
         throw new Error("Invalid command options. Run mensor --help.");
       }
     }
@@ -124,7 +127,8 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       results.some(r => r.status === "io-error") ? 3 : results.some(r => r.status === "failed") ? 1 :
         results.some(r => r.status !== "passed") ? 2 : 0);
   } catch (error) {
-    const message = error instanceof Error && !("code" in error) ? error.message : "Invalid options or unreadable artifact. Check paths and use --help.";
+    const message = diagnose ? describeInputFailure(error)
+      : error instanceof Error && !("code" in error) ? error.message : "Invalid options or unreadable artifact. Check paths and use --help.";
     if (args.includes("--json")) return output({ schemaVersion: 4, status: "error",
       producer: { name: "mensor", version: cliVersion }, failure: { kind: "configuration", code: "input.invalid", message } }, 2);
     io.stderr(message + "\n");

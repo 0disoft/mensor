@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.6 input diagnostics
+
+See [first input failure guidance](releasing/2.6.0.md) for project setup, feature contracts and release pin errors.
+
 ## 2.5 producer compatibility
 
 Start with the [2.5 producer compatibility guide](releasing/2.5.0.md) when evaluating a new package set.

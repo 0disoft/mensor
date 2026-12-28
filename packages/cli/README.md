@@ -1,5 +1,9 @@
 # @0disoft/mensor-cli
 
+## 2.6 input diagnostics
+
+Try `mensor check . --diagnose` to locate the first setup error. Add --json for the same guidance in failure.message. See the [2.6 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.6.0.md).
+
 ## 2.4 mixed deployment recovery
 
 Use `pnpm exec mensor recovery-check . --recovery recovery.json --json` to check a proposed recovery without changing routes. See the [recovery guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.4.0.md).

@@ -1,5 +1,9 @@
 # Validation
 
+## 2.6 input diagnostics
+
+packages/cli/test/input-diagnostic.test.mjs checks first failures, output channels, redaction, v4 parsing and default behavior. Run node scripts/smoke-input-diagnostics.mjs <2.5> <2.6> on trusted installation directories under Node 22 and 24. The comparison allows only the producer version to change in default JSON. Run the existing producer and recovery replay checks with 2.6 as candidate. Record the independent first-use trial separately as described in the [2.6 guide](docs/releasing/2.6.0.md).
+
 ## 2.5 producer compatibility
 
 Run pnpm run typecheck and pnpm run check. The release-check command runs typecheck before the replay gate, including on a clean checkout. After installing all four candidate tarballs in a separate consumer directory, run node scripts/smoke-producer-replay.mjs <candidate> and node scripts/smoke-recovery.mjs <2.0> <2.3> <2.4> <candidate> under Node 22 and 24. The optional fourth installation must match the original order, packed review and mixed recovery outcomes. See the [replay protocol](docs/releasing/2.5.0.md).

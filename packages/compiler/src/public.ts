@@ -1,3 +1,4 @@
+export { describeInputFailure } from "./input-diagnostic.js";
 import { randomUUID } from "node:crypto";
 import { parseRuntimeManifestV2, parseFeatureContract, parseFeatureContractV2, actionRegistryKey,
   parseImpactIndexV2, compareEvidence as compareSnapshots, type EvidenceSnapshotV2, parseEvidenceSnapshotV2 } from "@0disoft/mensor-contract";

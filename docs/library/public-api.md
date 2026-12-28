@@ -1,5 +1,9 @@
 # Public API
 
+## 2.6 input diagnostics
+
+The compiler exports describeInputFailure(error: unknown): string. Pass an exception from the same installed compiler to get human guidance. Unknown errors receive a fixed fallback. The original exception message remains available to existing consumers. Avoid logging raw exceptions or treating guidance text as a stable machine identifier.
+
 ## 2.5 producer compatibility
 
 compareEvidence and traceImpact reject unsupported producer versions before private normalization. Existing public signatures, release IDs, schema versions and static rules remain unchanged. See [supported inputs](../releasing/2.5.0.md).

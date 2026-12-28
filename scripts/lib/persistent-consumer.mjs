@@ -18,6 +18,10 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
   const legacy = await capture(process.execPath, [official, "check", "valid", "--json"], consumerRoot);
   assert.equal(legacy.code, 2);
   assert.match(JSON.parse(legacy.stdout).failure.message, /FeatureContract v2.*migration-v1/);
+  const guided = await capture(process.execPath, [official, "check", "valid", "--diagnose", "--json"], consumerRoot);
+  assert.equal(guided.code, 2);
+  assert.equal(guided.stderr, "");
+  assert.match(JSON.parse(guided.stdout).failure.message, /feature.version.*migrateFeature/);
   const unknown = await capture(process.execPath, [official, "unknown", "--json"], consumerRoot);
   assert.equal(unknown.code, 2);
   assert.match(JSON.parse(unknown.stdout).failure.message, /Unknown command/);

@@ -1,5 +1,9 @@
 # @0disoft/mensor-compiler
 
+## 2.6 input diagnostics
+
+Call `describeInputFailure(error)` on a caught compiler error for safe first-failure guidance. See the [2.6 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.6.0.md).
+
 ## 2.4 mixed deployment recovery
 
 Use await checkRecovery(root, "recovery.json") to test an observed route-by-route state against an explicit target and steps. See the [recovery guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.4.0.md).

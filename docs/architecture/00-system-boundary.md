@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.6 input diagnostics
+
+The compiler carries contract stage and the first issue to the 2.x error boundary. input-diagnostic.ts formats fixed guidance with a restricted relative path and known field segments. Raw issue messages and source text are never interpolated into guidance. The CLI decides whether to select guidance or preserve the original message. Version 2.6.0 joins the approved producer list under the existing rules.
+
 ## 2.5 producer compatibility
 
 scripts/generate-compiler-version.mjs derives the compiler producer constant from packages/compiler/package.json during build and typecheck. packages/compiler/src/static-policy.ts separately owns the approved versions for mensor-static-2.0.0 and the private comparison version. Both directory and packed readers check policy. Normalization affects only private comparator inputs. Stored producer metadata and release digests remain unchanged.

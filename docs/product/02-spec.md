@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.6 input diagnostics
+
+When an input blocks a 2.x check or build, --diagnose identifies the first actionable problem. It can distinguish a missing file, JSONC error, contract field, migration requirement or pinned release mismatch. A successful diagnosis does not override the verdict. See the [2.6 guide](../releasing/2.6.0.md).
+
 ## 2.5 producer compatibility
 
 A package upgrade must prove that the candidate can read its own revisions and reviewed historical releases. Static comparisons require both producer versions to be explicitly approved, including same-version inputs. No new deployment rules or output schema are introduced.

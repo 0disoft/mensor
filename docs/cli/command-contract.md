@@ -1,5 +1,9 @@
 # Command Contract
 
+## 2.6 input diagnostics
+
+Pass --diagnose to the default 2.x check, snapshot, impact-index, compile, bundle or review commands. On thrown input failures the CLI writes guidance to stderr and exits 2. With --json the same guidance replaces only failure.message in the v4 error envelope on stdout. Existing successful output, findings, manual decisions, batch rows and codes stay unchanged. Migration and standalone index tools retain their own options. See the [diagnostic examples](../releasing/2.6.0.md).
+
 ## 2.5 producer compatibility
 
 The first line of --help uses the same full package version as --version. compare and impact reject unapproved static producers even if both versions match. Check the original package versions before retrying. See the [compatibility guide](../releasing/2.5.0.md).
@@ -24,7 +28,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.5.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.6.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 

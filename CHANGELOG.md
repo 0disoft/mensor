@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.6.0] - Local release candidate
+
+[Opt-in input diagnostics](docs/releasing/2.6.0.md) identify common setup failures and the next corrective action. Default CLI errors and status codes are retained.
+
 ## [2.5.0] - Local release candidate
 
 [Producer compatibility](docs/releasing/2.5.0.md) pins historical releases, checks candidate self-read and requires explicit approval for static comparisons. Compiler metadata and CLI help follow their package versions.
