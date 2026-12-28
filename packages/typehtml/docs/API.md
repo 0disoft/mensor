@@ -1,5 +1,7 @@
 # Public API
 
+The package remains @0disoft/typehtml. Both CLI names and all versioned subpaths are unchanged. The optional Mensor connector runs outside this package. Its static verdict cannot authorize a submission or validate an edit checkpoint.
+
 The package root and /v4 now use [the v4 contract](MIGRATING_V4.md). For older contracts use /v3, /v2 or /v1. The schema handler reference below covers the legacy APIs.
 
 Opt-in streaming file forms use `uploads`, `multipart`, and an optional request-owned `uploadStore`. See [Uploads](UPLOADS.md) for lifecycle, payload/count limits, strict UTF-8, and durable storage responsibilities. Existing URL-encoded forms are unchanged.

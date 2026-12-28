@@ -12,6 +12,10 @@ action input contracts, optional source-bound route facts, source-file roles,
 import boundaries, and feature ownership, then reports violations in stable
 JSON that a person, CI job, or coding agent can act on.
 
+## TypeHTML integration preview
+
+[TypeHTML](packages/typehtml/README.md) remains a separately installed Bun project with its original package name and CLI. Mensor uses pnpm and does not install TypeHTML. The [optional connector](packages/typehtml-integration/README.md) uses reviewed IDs and static artifacts. Its [local acceptance and rollback log](docs/releasing/typehtml-integration.md) distinguishes installed tarballs from registry releases.
+
 ## Status
 
 Version `2.14.0` is the current release candidate. The last published preview

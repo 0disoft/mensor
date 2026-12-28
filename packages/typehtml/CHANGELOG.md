@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Prepare independent releases from packages/typehtml in Mensor. Doctor shares DOM indexing while retaining its datalist and protocol rules. No import, transport, store or CLI migration is required.
+
 ## 4.9.0
 
 - Added [optional edit recovery verification](docs/MIGRATING_V4.md#verifying-edit-recovery-49) across baseline, forward, rollback and candidate builds. Collect reproducible evidence with the SDK or CLI and opt into a required gate after observation.

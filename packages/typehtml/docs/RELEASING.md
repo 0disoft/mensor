@@ -1,3 +1,7 @@
+# Monorepo release preparation
+
+Run the steps below from packages/typehtml. Use the independent typehtml-vX.Y.Z namespace only after approval. See [the migration gates](../../../docs/releasing/typehtml-integration.md). Never include this package in the four-package Mensor publisher. Original tags remain in the original repository.
+
 # Releasing TypeHTML
 
 The public package is `@0disoft/typehtml`. Stable releases use the `latest` dist-tag and prereleases use `alpha`. npm core publication, Git push/tags, GitHub release assets and Marketplace publication are separate actions. This guide does not configure automatic publishing or CI jobs.

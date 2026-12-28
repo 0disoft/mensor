@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['typehtml-v*']
   workflow_dispatch:
 
 defaults:
@@ -43,6 +44,12 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: typehtml-${{ runner.os }}-${{ hashFiles('packages/typehtml/bun.lock') }}
+      - name: Check independent release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "typehtml-v$version"
       - run: bun install --frozen-lockfile
       - run: node ../html-analysis/sync.mjs
       - run: bun run typecheck

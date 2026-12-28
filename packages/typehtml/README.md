@@ -368,9 +368,9 @@ bun run package:smoke
 bun run generate:check
 ```
 
-The [source repository](https://github.com/0disoft/typehtml) retains the immutable v0.5 design snapshot under `docs/design/v0.5/` and the implementation audit and P0 decision under `docs/acceptance/`. These research records are not included in the npm tarball. Reference tests are not evidence of product fit or of an unimplemented adapter.
+The [source repository](https://github.com/0disoft/mensor/tree/main/packages/typehtml) retains the immutable v0.5 design snapshot under `docs/design/v0.5/` and the implementation audit and P0 decision under `docs/acceptance/`. These research records are not included in the npm tarball. Reference tests are not evidence of product fit or of an unimplemented adapter.
 
-Maintainers: see [release instructions](https://github.com/0disoft/typehtml/blob/main/docs/RELEASING.md) for local packaging, npm channels and registry verification. The VS Code extension is not published to the Marketplace or bundled in the npm core package.
+Maintainers: see [release instructions](https://github.com/0disoft/mensor/blob/main/packages/typehtml/docs/RELEASING.md) for local packaging, npm channels and registry verification. The VS Code extension is not published to the Marketplace or bundled in the npm core package.
 
 ## License
 
