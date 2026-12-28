@@ -8,13 +8,22 @@ export function attribute(element: Element, name: string): string | null {
   return element.attrs.find(entry => entry.name === name)?.value ?? null;
 }
 
-export function indexHtml(nodes: readonly Tree.ChildNode[]) {
+export function indexHtml(nodes: readonly Tree.ChildNode[]): {
+  elements: Element[];
+  forms: Element[];
+  controls: Control[];
+  firstElementById: Map<string, Element>;
+  duplicateIds: Set<string>;
+  nearestForm: Map<Control, Element>;
+  disabledByAncestor: Map<Element, boolean>;
+  inDatalist: Set<Element>;
+} {
   const elements: Element[] = [];
   const forms: Element[] = [];
   const controls: Control[] = [];
   const firstElementById = new Map<string, Element>();
   const repeated = new Set<string>();
-  const nearestForm = new Map<Element, Element>();
+  const nearestForm = new Map<Control, Element>();
   const disabledByAncestor = new Map<Element, boolean>();
   const inDatalist = new Set<Element>();
   type Frame = { node: Tree.ChildNode; form?: Element | undefined; disabled: boolean; list: boolean };
@@ -60,7 +69,7 @@ function isControl(node: Element): node is Control {
 export function ownerOf<T extends Element>(node: T, index: {
   firstElementById: ReadonlyMap<string, Element>;
   nearestForm: ReadonlyMap<T, Element>;
-}) {
+}): Element | undefined {
   const explicit = attribute(node, "form");
   if (explicit === null) return index.nearestForm.get(node);
   const first = index.firstElementById.get(explicit);

@@ -18,15 +18,10 @@ import {
   type IndexedFormFact,
   type UnsupportedReason,
 } from "./form-index.js";
+import { indexHtml, ownerOf, attribute, type Control as FormControlElement } from "./html-facts.js";
 import { compareText } from "./paths.js";
 
 const staticHtmlSourceKind = "mensor/static-html";
-const formControlTagNames = ["button", "input", "select", "textarea"] as const;
-type FormControlTagName = (typeof formControlTagNames)[number];
-type FormControlElement = DefaultTreeAdapterTypes.Element & {
-  readonly tagName: FormControlTagName;
-};
-
 interface ControlGroup {
   count: number;
   radioOnly: boolean;
@@ -353,67 +348,8 @@ function asciiLowercase(value: string): string {
 export function collectElementIndex(
   nodes: readonly DefaultTreeAdapterTypes.ChildNode[],
 ): HtmlElementIndex {
-  const controls: FormControlElement[] = [];
-  const disabledByAncestor = new Map<DefaultTreeAdapterTypes.Element, boolean>();
-  const firstElementById = new Map<string, DefaultTreeAdapterTypes.Element>();
-  const forms: DefaultTreeAdapterTypes.Element[] = [];
-  const nearestForm = new Map<FormControlElement, DefaultTreeAdapterTypes.Element>();
-  const stack = [...nodes].reverse().map((node) => ({
-    ancestorDisabled: false,
-    nearestForm: undefined as DefaultTreeAdapterTypes.Element | undefined,
-    node,
-  }));
-  while (stack.length > 0) {
-    const frame = stack.pop();
-    if (frame === undefined) {
-      continue;
-    }
-    const { node } = frame;
-    if (!("tagName" in node)) {
-      continue;
-    }
-    disabledByAncestor.set(node, frame.ancestorDisabled);
-    const id = attribute(node, "id");
-    if (id !== null && id.length > 0 && !firstElementById.has(id)) {
-      firstElementById.set(id, node);
-    }
-    const currentForm = node.tagName === "form" ? node : frame.nearestForm;
-    if (node.tagName === "form") {
-      forms.push(node);
-    }
-    if (isFormControl(node)) {
-      controls.push(node);
-      if (frame.nearestForm !== undefined) {
-        nearestForm.set(node, frame.nearestForm);
-      }
-    }
-    const disabledFieldset = node.tagName === "fieldset" &&
-      attribute(node, "disabled") !== null;
-    const firstLegend = disabledFieldset
-      ? node.childNodes.find(
-          (child): child is DefaultTreeAdapterTypes.Element =>
-            "tagName" in child && child.tagName === "legend",
-        )
-      : undefined;
-    for (let index = node.childNodes.length - 1; index >= 0; index -= 1) {
-      const child = node.childNodes[index];
-      if (child !== undefined) {
-        stack.push({
-          ancestorDisabled: frame.ancestorDisabled ||
-            (disabledFieldset && child !== firstLegend),
-          nearestForm: currentForm,
-          node: child,
-        });
-      }
-    }
-  }
+  const { controls, disabledByAncestor, firstElementById, forms, nearestForm } = indexHtml(nodes);
   return { controls, disabledByAncestor, firstElementById, forms, nearestForm };
-}
-
-function isFormControl(
-  element: DefaultTreeAdapterTypes.Element,
-): element is FormControlElement {
-  return formControlTagNames.some((tagName) => tagName === element.tagName);
 }
 
 function isSuccessfulFieldCandidate(
@@ -434,12 +370,7 @@ export function associatedForm(
   control: FormControlElement,
   index: HtmlElementIndex,
 ): DefaultTreeAdapterTypes.Element | undefined {
-  const explicitForm = attribute(control, "form");
-  if (explicitForm !== null) {
-    const owner = index.firstElementById.get(explicitForm);
-    return owner?.tagName === "form" ? owner : undefined;
-  }
-  return index.nearestForm.get(control);
+  return ownerOf(control, index);
 }
 
 function appendMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -451,12 +382,7 @@ function appendMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   }
 }
 
-export function attribute(
-  element: DefaultTreeAdapterTypes.Element,
-  name: string,
-): string | null {
-  return element.attrs.find((entry) => entry.name === name)?.value ?? null;
-}
+export { attribute };
 
 function elementStartTagRange(
   element: DefaultTreeAdapterTypes.Element,

@@ -17,3 +17,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 3 compare shared HTML facts against both parsers
 
 02b 3651f27. Independent Mensor package-smoke retry and TypeHTML package:smoke and v4:smoke all passed. Private source module, no registry dependency. Strict tsc6 with parse5 declaration path passed after setting the temporary project root. bun fixtures/typehtml/facts.mjs compared ownership, legend exceptions, ordering and duplicate IDs under parse5 8.0.1 and 8.1.1. compare.mjs unchanged. Next embed checked source copies, one consumer at a time. Original logic remains recoverable at this commit.
+
+## 4a use shared HTML facts for Mensor
+
+03 76a71bc. First compile exposed control map key variance and inferred nonportable declaration paths. Explicit parse5 types corrected both. pnpm run build and typecheck, compare.mjs, facts.mjs and 309 compiler tests passed. Keep TypeHTML policy independent. Old code recoverable at 76a71bc. No external engine install.
