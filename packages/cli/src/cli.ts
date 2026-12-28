@@ -45,7 +45,7 @@ import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
 import { retentionFlags, retentionOptions } from "./retention.js";
-import { formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
+import { explanationFailure, formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
 import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
 import type {
@@ -198,7 +198,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   } catch (error) {
     return writeUsageFailure(
       options,
-      errorMessage(error),
+      options.argv.includes("--explain-json") ? "Invalid arguments for --explain-json. Check --help." : errorMessage(error),
       options.argv.includes("--json") || options.argv.includes("--explain-json"),
       3,
     );
@@ -473,7 +473,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       const result = mode.order ? await verifyRolloutOrderFiles({ ...files, order: mode.order }, notes)
         : await planRolloutFiles(files, notes);
       if (!result.ok) {
-        writeFailure(options, result.failure, json, reportVersion);
+        writeFailure(options, explainJson ? explanationFailure(result.failure) : result.failure, json, reportVersion);
         return result.failure.kind === "configuration" ? 2 : 3;
       }
       const { report } = result;
@@ -525,7 +525,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     if (command === "compatibility") {
       const result = await compareDeploymentFiles(inputs, notes);
       if (!result.ok) {
-        writeFailure(options, result.failure, json, reportVersion);
+        writeFailure(options, explainJson ? explanationFailure(result.failure) : result.failure, json, reportVersion);
         return result.failure.kind === "configuration" ? 2 : 3;
       }
       const { report } = result;

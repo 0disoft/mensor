@@ -37,7 +37,7 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
 ```
 
 - [retention-check](../releasing/1.18.0.md) checks 1–5 previous manifests against both servers. It returns 0 for compatible, 1 for incompatible, 2 for unknown or invalid input, and 3 for I/O or internal failure. Missing POST routes are uncertain unless the relevant inventory is declared complete.
-- [--explain-json](../releasing/1.16.0.md) emits deployment-explanation v1 with command, report and notes. Use it alone as the output mode for compatibility, rollout or --verify-order. Existing exit codes and v3 error envelopes apply.
+- [--explain-json](../releasing/1.16.0.md) emits deployment-explanation v1 with command, report and notes. Use it alone as the output mode for compatibility, rollout or --verify-order. Existing exit codes and v3 error envelopes apply. For --explain-json and retention-check, duplicate keys and schema instance paths are omitted from diagnostics. Use the issue code and available offsets or schema keywords.
 - [--explain](../releasing/1.12.0.md) adds human advice to compatibility,
   retention-check and rollout. It cannot be combined with --json. Misuse returns exit 2.
   With valid input, verdicts and exit codes are unchanged.

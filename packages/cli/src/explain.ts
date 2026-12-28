@@ -1,4 +1,4 @@
-import type { RetentionReport, RetentionComparison, CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
+import type { CompilerFailure, RetentionReport, RetentionComparison, CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
 
 type Reason = Extract<DeploymentExplanation, { kind: "submission" }>["code"];
 
@@ -111,4 +111,17 @@ export function formatExplanationJson(
   return JSON.stringify({
     schemaVersion: 1, kind: "deployment-explanation", command, report, notes: notes.map(projectNote),
   }, null, 2) + "\n";
+}
+
+export function explanationFailure(failure: CompilerFailure): CompilerFailure {
+  if (!failure.issues?.length) return failure;
+  const issues = failure.issues.map(issue => {
+    if (issue.code === "jsonc.duplicate_key") return { ...issue, message: "Duplicate JSON key." };
+    if (issue.instancePath !== undefined) {
+      const { instancePath, ...details } = issue;
+      return { ...details, message: "Check the input against the artifact schema (" + issue.keyword + ")." };
+    }
+    return issue;
+  });
+  return { ...failure, issues, message: issues[0]?.message ?? failure.message };
 }

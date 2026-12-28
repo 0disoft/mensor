@@ -621,3 +621,50 @@ test("retention enforces the 32 MiB aggregate boundary in UTF-8 bytes",async t=>
   assert.equal(above.code,2);
   assert.match(JSON.parse(above.stdout).failure.message,/32 MiB/);
 });
+
+test("CI input failures keep locations without reproducing malformed artifact keys", async t => {
+  const {root,invoke,flags} = await retentionWorkspace(t,release(),release(),release());
+  await writeFile(path.join(root,"bad"),'{"<input value=private>":0,"<input value=private>":1}');
+  for (const args of [
+    ["compatibility","--baseline","bad","--current","current","--explain-json"],
+    ["retention-check","--baseline","bad","--current","current","--retained","old0","--json"],
+    ["retention-check","--baseline","baseline","--current","bad","--retained","old0","--json"],
+    [...flags,"--retained","old0","--retained","bad","--json"],
+    [...flags,"--retained","old0","--retained-renames","1:current:bad","--json"],
+  ]) {
+    const result = await invoke(...args);
+    assert.equal(result.code,2);
+    assert.equal(result.stderr,"");
+    assert.doesNotMatch(result.stdout,/private|<input/);
+    const {failure} = JSON.parse(result.stdout);
+    assert.equal(failure.code,"comparison.incomparable");
+    assert.equal(failure.issues[0].code,"jsonc.duplicate_key");
+    assert.ok(failure.issues[0].offset > 0);
+    assert.match(failure.message,/duplicate/i);
+  }
+  const malformed = release();
+  malformed.actions[0].input.schema.properties["<input value=private>"] = {kind:"bad"};
+  await writeFile(path.join(root,"bad"),JSON.stringify(malformed));
+  const result = await invoke("compatibility","--baseline","bad","--current","current","--explain-json");
+  assert.equal(result.code,2);
+  assert.doesNotMatch(result.stdout,/private|<input/);
+  assert.ok(JSON.parse(result.stdout).failure.issues.some(i => i.keyword));
+});
+
+test("retention errors identify the server, retained input number and rename direction", async t => {
+  const {root,cli,invoke,flags} = await retentionWorkspace(t,release(),release(),release());
+  await writeFile(path.join(root,"bad"),"{");
+  for (const [args,label,code] of [
+    [["retention-check","--baseline","baseline","--current","bad","--retained","old0"],/Current server manifest/,2],
+    [[...flags,"--retained","old0","--retained","bad"],/Retained manifest 2/,2],
+    [[...flags,"--retained","old0","--retained","missing"],/Retained manifest 2/,3],
+    [[...flags,"--retained","old0","--retained-renames","1:current:missing"],/Retained manifest 1 to current/,3],
+  ]) {
+    const result = await invoke(...args,"--json");
+    assert.equal(result.code,code);
+    assert.match(JSON.parse(result.stdout).failure.message,label);
+  }
+  const duplicate = await cli("--retained","old0");
+  assert.match(duplicate.stderr,/manifest 2 duplicates retained manifest 1/i);
+  assert.equal(duplicate.stdout,"");
+});

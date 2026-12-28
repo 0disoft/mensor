@@ -1,4 +1,4 @@
-import { parseRuntimeManifestV2, type ContractResult } from "@0disoft/mensor-contract";
+import { parseRuntimeManifestV2, type ContractIssue, type ContractResult } from "@0disoft/mensor-contract";
 import {
   comparePair, prepareRevision, prepareServer, reviewedMoves, verdict,
   type CompatibilityPair, type DeploymentExplanation,
@@ -51,9 +51,25 @@ function invalid(message: string): ContractResult<never> {
   return { ok: false, issues: [{ code: "schema.violation", message }] };
 }
 
-function server(text: string): ContractResult<ReturnType<typeof prepareServer>> {
+function invalidArtifact(label: string, issues: readonly ContractIssue[]): ContractResult<never> {
+  return { ok: false, issues: issues.map(issue => {
+    // Parser keys and schema instance paths may be supplied by the artifact.
+    const { code, offset, length, keyword, schemaPath } = issue;
+    const reason = code === "jsonc.duplicate_key" ? "Duplicate JSON key."
+      : keyword ? "Schema check failed (" + keyword + ")." : issue.message;
+    return {
+      code, message: label + ". " + reason,
+      ...(offset === undefined ? {} : { offset }),
+      ...(length === undefined ? {} : { length }),
+      ...(keyword === undefined ? {} : { keyword }),
+      ...(schemaPath === undefined ? {} : { schemaPath }),
+    };
+  }) };
+}
+
+function server(text: string, label: string): ContractResult<ReturnType<typeof prepareServer>> {
   const parsed = parseRuntimeManifestV2(text);
-  if (!parsed.ok) return parsed;
+  if (!parsed.ok) return invalidArtifact(label, parsed.issues);
   return { ok: true, value: prepareServer(parsed.value, createContentDigest(text)) };
 }
 
@@ -90,19 +106,26 @@ export async function compareRetained(
   options: RetentionInputs, baseline: string, current: string,
   read: (file: string, limit: number) => Promise<string>,
 ): Promise<ContractResult<RetentionReport>> {
-  const before = server(baseline);
+  const before = server(baseline, "Baseline server manifest");
   if (!before.ok) return before;
-  const after = server(current);
+  const after = server(current, "Current server manifest");
   if (!after.ok) return after;
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const retained: RetentionReport["retained"][number][] = [];
   let remaining = 32 * MiB;
-  const readMoves = (file?: string) => file === undefined ? undefined : read(file, MiB);
+  async function readLabeled(label: string, file: string, limit: number) {
+    try {
+      return await read(file, limit);
+    } catch (error) {
+      if (!(error instanceof InputFailure)) throw error;
+      throw new InputFailure(error.kind, error.code, label + ". " + error.message, error.file);
+    }
+  }
   for (const [i, source] of options.retained.entries()) {
     const label = "Retained manifest " + (i + 1);
     let text: string;
     try {
-      text = await read(source.manifest, Math.min(16 * MiB, remaining));
+      text = await readLabeled(label, source.manifest, Math.min(16 * MiB, remaining));
     } catch (error) {
       if (remaining < 16 * MiB && error instanceof InputFailure && error.code === "file.size_limit_exceeded") {
         return invalid(label + " would exceed the 32 MiB total limit for retained manifests.");
@@ -111,17 +134,22 @@ export async function compareRetained(
     }
     remaining -= Buffer.byteLength(text);
     const digest = createContentDigest(text);
-    if (seen.has(digest)) return invalid(label + " duplicates a previously supplied retained manifest.");
-    seen.add(digest);
+    const previous = seen.get(digest);
+    if (previous !== undefined) return invalid(label + " duplicates retained manifest " + previous + ".");
+    seen.set(digest, i + 1);
     const parsed = parseRuntimeManifestV2(text);
-    if (!parsed.ok) return invalid(label + " is invalid. " + parsed.issues[0]?.message);
+    if (!parsed.ok) return invalidArtifact(label, parsed.issues);
     const pages = prepareRevision(parsed.value, digest, undefined, true);
-    const left = assess(pages, before.value, options.fullServers?.includes("baseline") === true,
-      await readMoves(source.baselineRenames));
-    if (!left.ok) return invalid(label + " to baseline. " + left.issues[0]?.message);
-    const right = assess(pages, after.value, options.fullServers?.includes("current") === true,
-      await readMoves(source.currentRenames));
-    if (!right.ok) return invalid(label + " to current. " + right.issues[0]?.message);
+    const check = async (name: Target, target: ReturnType<typeof prepareServer>, file?: string) => {
+      const pair = label + " to " + name;
+      const moves = file === undefined ? undefined : await readLabeled(pair + " renames", file, MiB);
+      const result = assess(pages, target, options.fullServers?.includes(name) === true, moves);
+      return result.ok ? result : invalidArtifact(pair, result.issues);
+    };
+    const left = await check("baseline", before.value, source.baselineRenames);
+    if (!left.ok) return left;
+    const right = await check("current", after.value, source.currentRenames);
+    if (!right.ok) return right;
     retained.push({ digest, baseline: left.value, current: right.value });
   }
   return { ok: true, value: {
