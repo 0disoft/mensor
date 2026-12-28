@@ -1,5 +1,7 @@
 # Documentation
 
+[Read structured deployment explanations in CI](releasing/1.16.0.md) with --explain-json.
+
 [Compare deployment bundles](releasing/1.15.0.md) using two project-relative directories.
 
 [Generate an editable rollout order](releasing/1.14.0.md) from the baseline and candidate bundles.

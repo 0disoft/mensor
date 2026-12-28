@@ -1,5 +1,7 @@
 # System Boundary
 
+The CLI projects compiler notes into a [versioned CI document](../releasing/1.16.0.md) with an explicit field list. The compiler remains responsible for the report, ordering and verdicts.
+
 [Bundle comparison](../releasing/1.15.0.md) shares filenames with the writer and partial selection logic with compilation. The compiler reads bounded files under the project root and validates supplied inclusion against each revision separately.
 
 [Order templates](../releasing/1.14.0.md) reuse the compiler order parser field list and the rollout planner. The CLI sends the result to stdout. The caller owns persistence.

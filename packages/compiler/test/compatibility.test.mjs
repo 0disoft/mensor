@@ -323,6 +323,12 @@ test("submission explanations keep all four pair verdicts and never copy submitt
     assert.ok(stdout.includes("[" + code + "]"), stdout);
     assert.match(stdout, /baseline page -> current server/);
     assert.doesNotMatch(stdout, /private|<input|<form|undefined/);
+    parse.mock.resetCalls();
+    const ci = await explanationCli(root,"compatibility","--baseline","release.json","--current","release.json");
+    assert.equal(parse.mock.callCount(),1);
+    assert.equal(ci.code,exit);
+    assert.deepEqual(ci.doc,{schemaVersion:1,kind:"deployment-explanation",command:"compatibility",report:expected.value,notes});
+    assert.doesNotMatch(JSON.stringify(ci.doc),/private|<input|<form|undefined/);
   }
 });
 
@@ -384,4 +390,70 @@ test("a failed HTML parse explains the page once for each server without leaking
     assert.equal(note.code, "invalid-page");
   }
   assert.doesNotMatch(JSON.stringify(notes), /private/);
+});
+
+async function explanationCli(root, ...args) {
+  let stdout = "";
+  const code = await runCli({cwd:root,argv:[...args,"--explain-json"],
+    stdout:value=>{stdout+=value;},stderr:assert.fail});
+  const doc = JSON.parse(stdout);
+  assert.equal(stdout,JSON.stringify(doc,null,2)+"\n");
+  return {code,doc};
+}
+
+test("CI compatibility output is stable for passing and failing pairs and excludes hidden values", async t => {
+  const root = await mkdtemp(path.join(tmpdir(),"mensor-ci-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const old = release();
+  await writeFile(path.join(root,"old"),encode(old));
+  const args = ["compatibility","--baseline","old","--current","next"];
+  for (const [next,code] of [[old,0],[release({name:"renamed"}),1]]) {
+    await writeFile(path.join(root,"next"),encode(next));
+    const expected = compare(old,next);
+    const output = await explanationCli(root,...args);
+    assert.equal(output.code,code);
+    assert.deepEqual(output.doc.report,expected);
+    assert.equal(output.doc.command,"compatibility");
+    assert.equal(output.doc.notes.length === 0,code === 0);
+    assert.doesNotMatch(JSON.stringify(output),/private|<form|<input/);
+    assert.deepEqual(await explanationCli(root,...args),output);
+  }
+});
+
+test("CI explanations reject ambiguous modes and keep input failures separate from reports", async t => {
+  const root = await mkdtemp(path.join(tmpdir(),"mensor-ci-errors-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  for (const args of [["check"],["bundle"],["compatibility","--json"],["rollout","--explain"],
+    ["rollout","--order-template"],["rollout","--sarif"],["compatibility","--invalid"]]) {
+    const {code,doc} = await explanationCli(root,...args);
+    assert.equal(code,2);
+    assert.equal(doc.failure.code,"cli.usage_invalid");
+    assert.equal(doc.status,"error");
+    assert.equal(doc.schemaVersion,3);
+    assert.ok(!("notes" in doc) && !("report" in doc));
+  }
+  const args = ["compatibility","--baseline","old","--current","old"];
+  const missing = await explanationCli(root,...args);
+  assert.equal(missing.code,3);
+  assert.equal(missing.doc.failure.code,"path.missing");
+  await writeFile(path.join(root,"old"),"{");
+  const malformed = await explanationCli(root,...args);
+  assert.equal(malformed.code,2);
+  assert.equal(malformed.doc.failure.code,"comparison.incomparable");
+  assert.ok(!("notes" in malformed.doc));
+});
+
+test("CI projection omits extra analyzer properties and keeps forward constraints distinct", async () => {
+  const {formatExplanationJson} = await import("../../cli/dist/src/explain.js");
+  const submission = {kind:"submission",pageRevision:"baseline",serverRevision:"current",
+    page:"/tasks",formId:"pick",path:"/tasks",field:"choice",code:"enum"};
+  const order = {kind:"order",first:"GET /tasks",then:"POST /tasks",formId:"pick",resolved:true};
+  const injected = {html:"private",value:"private",error:new Error("private"),advice:"private"};
+  const report = compare(release(),release());
+  const output = formatExplanationJson(report,[
+    {...submission,...injected},{...order,...injected},{kind:"impact",key:["tasks","create","private"],...injected},
+  ]);
+  assert.doesNotMatch(output,/private|html|value|error|advice/);
+  assert.deepEqual(JSON.parse(output).notes,[submission,{...order,direction:"forward"},
+    {kind:"impact",code:"unknown-impact",key:["tasks","create"]}]);
 });

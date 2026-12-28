@@ -1,4 +1,4 @@
-import type { DeploymentExplanation } from "@0disoft/mensor-compiler";
+import type { CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
 
 type Reason = Extract<DeploymentExplanation, { kind: "submission" }>["code"];
 
@@ -58,4 +58,32 @@ export function formatExplanations(notes: readonly DeploymentExplanation[]): str
     }
   }
   return lines.join("\n") + "\n";
+}
+
+// Keep the wire fields independent of future compiler-only note properties.
+function projectNote(note: DeploymentExplanation) {
+  switch (note.kind) {
+    case "submission":
+      return {
+        kind: note.kind, pageRevision: note.pageRevision, serverRevision: note.serverRevision,
+        page: note.page, formId: note.formId, path: note.path, field: note.field, code: note.code,
+      };
+    case "order":
+      return {
+        kind: note.kind, direction: "forward" as const, first: note.first, then: note.then,
+        formId: note.formId, resolved: note.resolved,
+      };
+    case "impact":
+      return { kind: note.kind, code: "unknown-impact" as const, key: [note.key[0], note.key[1]] };
+  }
+}
+
+export function formatExplanationJson(
+  report: CompatibilityReport | RolloutPlan | RolloutVerification,
+  notes: readonly DeploymentExplanation[],
+): string {
+  const command = "conflict" in report ? "verify-order" : "pairs" in report ? "compatibility" : "rollout";
+  return JSON.stringify({
+    schemaVersion: 1, kind: "deployment-explanation", command, report, notes: notes.map(projectNote),
+  }, null, 2) + "\n";
 }

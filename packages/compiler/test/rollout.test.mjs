@@ -291,12 +291,18 @@ test("rollout explains fields and dependencies without changing planned, manual 
     assert.ok(detail.stdout.includes("[" + reason + "]"), detail.stdout);
     assert.match(detail.stdout, /GET "\/tasks".*form "create-task".*field "title"/);
     assert.doesNotMatch(detail.stdout + JSON.stringify(notes), /private|<select|<input/);
+    const ci = await cli("--explain-json");
+    assert.equal(ci.code,exit);
+    assert.deepEqual(await cli("--explain-json"),ci);
+    assert.deepEqual(JSON.parse(ci.stdout),{schemaVersion:1,kind:"deployment-explanation",command:"rollout",
+      report:expected.value,notes:notes.map(n=>n.kind==="order"?{...n,direction:"forward"}:n)});
+    assert.doesNotMatch(ci.stdout,/private|<select|<input/);
     if (status === "planned") assert.match(detail.stdout, /Constraint.*GET \/tasks.*before.*POST \/tasks/);
   }
 });
 
 test("rollout records a missing order endpoint and uncertain impact from structured evidence", async t => {
-  const {release} = await setup(t);
+  const {release,root} = await setup(t);
   const old = await release(["red"]);
   const next = await release(["blue"], "title", { offered: ["red"] });
   const pair = inputs(old, next);
@@ -309,6 +315,13 @@ test("rollout records a missing order endpoint and uncertain impact from structu
   const result = planRollout(candidate, notes);
   assert.deepEqual(result, planRollout(candidate));
   assert.equal(result.value.status, "blocked");
+  const cli = await templateCli(root,candidate);
+  const ci = await cli("--explain-json");
+  assert.equal(ci.code,1);
+  const doc = JSON.parse(ci.stdout);
+  assert.deepEqual(doc.report,result.value);
+  assert.deepEqual(doc.notes.find(n=>n.kind==="impact"),{kind:"impact",code:"unknown-impact",key:["tasks","tasks.create"]});
+  assert.ok(doc.notes.some(n=>n.kind==="order" && n.direction==="forward" && !n.resolved));
   assert.ok(notes.some(note => note.kind === "impact" && note.key[1] === "tasks.create"));
   assert.ok(notes.some(note => note.kind === "order" && !note.resolved &&
     note.first === "GET /tasks" && note.then === "POST /tasks" && note.formId === "create-task"));
@@ -399,6 +412,15 @@ test("CLI reports the first unsafe step in either direction and keeps order file
     assert.equal(data.kind,"rollout-order-verification");
     assert.equal(data.status,"conflict");
     assert.deepEqual(data.conflict,{direction,step:1,first,then,formId:"create-task",reasons:["enum"]});
+    const ci = await cli("--explain-json");
+    assert.equal(ci.code,1);
+    assert.deepEqual(await cli("--explain-json"),ci);
+    const doc = JSON.parse(ci.stdout);
+    assert.equal(doc.command,"verify-order");
+    assert.deepEqual(doc.report,data);
+    assert.deepEqual(doc.notes.filter(n=>n.kind==="order"),[{kind:"order",direction:"forward",
+      first:"GET /tasks",then:"POST /tasks",formId:"create-task",resolved:true}]);
+    assert.ok(doc.notes.some(n=>n.kind==="submission" && n.code==="enum" && n.field==="title"));
     const detail = await cli("--explain");
     assert.equal(detail.code,1);
     assert.match(detail.stdout,new RegExp(direction+' step 1 .*create-task.*enum'));

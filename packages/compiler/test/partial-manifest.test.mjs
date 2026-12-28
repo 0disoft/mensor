@@ -212,7 +212,8 @@ test("full and shared-page bundles match explicit plans, templates and verificat
     assert.equal(template.code,0,template.stderr);
     assert.deepEqual(JSON.parse(template.stdout).forward,[["GET /shared"]]);
     await writeFile(path.join(root,"order.json"),template.stdout);
-    for (const flags of [[],["--json"],["--explain"],["--order-template"],
+    for (const flags of [[],["--json"],["--explain"],["--order-template"],["--explain-json"],
+      ["--verify-order","order.json","--explain-json"],
       ["--verify-order","order.json","--json"],["--verify-order","order.json","--explain"]]) {
       const expected = await cli("rollout",...files,...flags);
       assert.equal(expected.code,0,expected.stderr);

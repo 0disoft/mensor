@@ -1,5 +1,7 @@
 # Validation
 
+The [1.16 explanation checks](docs/releasing/1.16.0.md) in the compiler compatibility, rollout and partial-manifest suites cover stable report and exit parity, field projection, input errors, mixed revisions, bundle equivalence and rollback direction.
+
 The [1.15 bundle checks](docs/releasing/1.15.0.md) in packages/compiler/test/partial-manifest.test.mjs and packages/cli/test/manifest-output.test.mjs compare both input modes and cover shared pages, mismatched inclusion and indexes, interrupted writes, mixed options and path restrictions.
 
 The [1.14 template checks](docs/releasing/1.14.0.md) in packages/compiler/test/rollout.test.mjs cover full, partial, atomic and empty order round trips, stale inputs, blocked and manual outputs, and incompatible flags.

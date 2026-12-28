@@ -43,7 +43,7 @@ import {
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
-import { formatExplanations } from "./explain.js";
+import { formatExplanationJson, formatExplanations } from "./explain.js";
 import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
 import type {
@@ -111,6 +111,7 @@ Options:
   --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
   --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
   --config <path>    Root-relative project contract path.
+  --explain-json     Emit the deployment report and structured reasons for CI.
   --explain          Explain compatibility or rollout in human output only.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
@@ -172,6 +173,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         help: { type: "boolean", short: "h" },
         json: { type: "boolean" },
         explain: { type: "boolean" },
+        "explain-json": { type: "boolean" },
         feature: { type: "string", multiple: true },
         out: { type: "string" },
         receiver: { type: "string", multiple: true },
@@ -188,12 +190,13 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return writeUsageFailure(
       options,
       errorMessage(error),
-      options.argv.includes("--json"),
+      options.argv.includes("--json") || options.argv.includes("--explain-json"),
       3,
     );
   }
 
-  const json = parsed.values["json"] === true;
+  const explainJson = parsed.values["explain-json"] === true;
+  const json = parsed.values["json"] === true || explainJson;
   const sarif = parsed.values["sarif"] === true;
   const rawReportVersion = parsed.values["report-version"];
   const reportVersionValue = typeof rawReportVersion === "string"
@@ -224,6 +227,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
+  if (explainJson && (sarif || parsed.values["json"] || parsed.values["explain"] || parsed.values["order-template"])) {
+    return writeUsageFailure(options, "Use --explain-json without --json, --explain, --sarif or --order-template.", true, reportVersion);
+  }
   if (sarif && json) {
     return writeUsageFailure(
       options,
@@ -245,6 +251,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
+  if (explainJson && command !== "compatibility" && command !== "rollout") {
+    return writeUsageFailure(options, "Use --explain-json with compatibility or rollout.", true, reportVersion);
+  }
   const mode = rolloutOptions(command, parsed.values);
   if (mode.error) return writeUsageFailure(options, mode.error, json, reportVersion);
   const explain = parsed.values["explain"] === true;
@@ -433,7 +442,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file>" + indexes + " [--renames <file>].", json, reportVersion);
     }
     const common = { root, ...(renames?.[0] ? { renames: renames[0] } : {}) };
-    const notes: DeploymentExplanation[] | undefined = explain ? [] : undefined;
+    const notes: DeploymentExplanation[] | undefined = explain || explainJson ? [] : undefined;
     if (source.rollout) {
       const files = { ...common, ...source.rollout };
       const result = mode.order ? await verifyRolloutOrderFiles({ ...files, order: mode.order }, notes)
@@ -456,7 +465,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         }
         return report.status === "blocked" ? 1 : 2;
       }
-      if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      if (explainJson && notes) options.stdout(formatExplanationJson(report, notes));
+      else if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
       else {
         if ("conflict" in report) {
           options.stdout("Rollout order " + report.status + "\n");
@@ -494,7 +504,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         return result.failure.kind === "configuration" ? 2 : 3;
       }
       const { report } = result;
-      if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      if (explainJson && notes) options.stdout(formatExplanationJson(report, notes));
+      else if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
       else if (notes) options.stdout("Compatibility " + report.status + "\n" + formatExplanations(notes));
       else for (const pair of report.pairs) {
         options.stdout(pair.pageRevision + " pages -> " + pair.serverRevision + " server " + pair.status + "\n");

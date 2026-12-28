@@ -1,5 +1,7 @@
 # Product Specification
 
+PR automation can consume [structured deployment explanations](../releasing/1.16.0.md) and distinguish forward constraints from the direction of a verification conflict.
+
 Teams can [plan and verify from two bundles](../releasing/1.15.0.md). Missing inclusion evidence leaves selection scope unknown. Invalid inclusion evidence prevents planning.
 
 Teams can [generate a rollout order](../releasing/1.14.0.md) directly from four checked inputs. Only planned revisions issue a template.

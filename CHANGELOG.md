@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.0] - Release candidate
+
+Emit [structured explanations](docs/releasing/1.16.0.md) alongside unchanged compatibility, rollout and order verification reports using --explain-json.
+
 ## [1.15.0] - Release candidate
 
 Accept [two deployment bundles](docs/releasing/1.15.0.md) for rollout and verify partial inclusion records when present.
