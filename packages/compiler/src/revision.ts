@@ -288,10 +288,10 @@ export async function publishRevision(root: string, directory: string, revision:
   if (!/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/u.test(directory) ||
       directory.split("/").some(s => s === "." || s === "..")) throw new Error("Use a fresh project-relative release directory.");
   await assertParentPathHasNoSymlink(root, directory);
-  await mkdir(output);
+  await mkdir(output, { mode: 0o700 });
   for (const [file, content] of Object.entries(revision.files)) {
     if (Buffer.byteLength(content) > 32 * 1024 * 1024) throw new Error("Release component exceeds 32 MiB.");
-    await writeFile(path.join(output, file), content, { flag: "wx" });
+    await writeFile(path.join(output, file), content, { flag: "wx", mode: 0o600 });
   }
   for (const [file, content] of Object.entries(revision.files)) {
     if (await readProjectFile(root, directory + "/" + file, 32 * 1024 * 1024) !== content) {
@@ -299,7 +299,7 @@ export async function publishRevision(root: string, directory: string, revision:
     }
   }
   const pending = path.join(output, randomUUID() + ".tmp");
-  await writeFile(pending, encode(revision.marker), { flag: "wx" });
+  await writeFile(pending, encode(revision.marker), { flag: "wx", mode: 0o600 });
   await rename(pending, path.join(output, "release.json"));
   return { id: revision.id, ...revision.marker };
 }

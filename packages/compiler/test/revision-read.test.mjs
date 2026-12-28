@@ -138,3 +138,32 @@ test("composition validates each location independently before deduplicating ide
   await assert.rejects(composeRevisions(root, "parts.json", "out"), /component mismatch: submissions.json/u);
   await assert.rejects(readFile(path.join(root, "out/release.json")), { code: "ENOENT" });
 });
+
+test("release directories and all components are private from creation", async t => {
+  const {root} = await fixture(t);
+  const directory = path.join(root,"private");
+  const mkdir = t.mock.method(fs,"mkdir");
+  const write = t.mock.method(fs,"writeFile");
+  syncBuiltinESMExports();
+  try {
+    const {files} = await buildRevision({root,output:"private",parent:null,features:["feature000"]});
+    const creation = mkdir.mock.calls.find(call => call.arguments[0] === directory);
+    assert.equal(creation.arguments[1].mode,0o700);
+    const writes = write.mock.calls.filter(call => path.dirname(call.arguments[0]) === directory);
+    assert.equal(writes.length,Object.keys(files).length + 1);
+    for (const call of writes) {
+      assert.equal(call.arguments[2].flag,"wx");
+      assert.equal(call.arguments[2].mode,0o600);
+    }
+    if (process.platform !== "win32") {
+      assert.equal((await fs.stat(directory)).mode & 0o077,0);
+      for (const name of [...Object.keys(files),"release.json"]) {
+        assert.equal((await fs.stat(path.join(directory,name))).mode & 0o077,0);
+      }
+    }
+  } finally {
+    mkdir.mock.restore();
+    write.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
