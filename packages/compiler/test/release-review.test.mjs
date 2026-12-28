@@ -4,7 +4,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { reviewReleaseFiles } from "@0disoft/mensor-compiler";
+import { reviewReleaseFiles } from "@0disoft/mensor-compiler/migration-v1";
 import { runCli } from "../../cli/dist/src/index.js";
 import { ReviewFiles } from "../dist/src/release-review.js";
 

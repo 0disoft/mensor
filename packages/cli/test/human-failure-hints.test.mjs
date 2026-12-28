@@ -3,8 +3,8 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkProject } from "@0disoft/mensor-compiler";
-import { cliVersion, runCli } from "@0disoft/mensor-cli";
+import { checkProject } from "@0disoft/mensor-compiler/migration-v1";
+import { cliVersion, runCli } from "@0disoft/mensor-cli/migration-v1";
 import { humanFailureHints } from "../dist/src/human-failure-hints.js";
 
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));

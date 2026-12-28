@@ -6,7 +6,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, prepareRolloutVerification, serializeRolloutOrder, verifyRolloutOrder, verifyRolloutOrdersFiles, traceImpact } from "@0disoft/mensor-compiler";
+import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, prepareRolloutVerification, serializeRolloutOrder, verifyRolloutOrder, verifyRolloutOrdersFiles, traceImpact } from "@0disoft/mensor-compiler/migration-v1";
 import { compareEvidence, parseCheckOutputV3, parseEvidenceSnapshot, parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { orderedComponents } from "../dist/src/rollout-graph.js";
 import { runCli } from "../../cli/dist/src/index.js";

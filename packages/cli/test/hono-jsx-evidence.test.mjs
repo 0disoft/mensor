@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runCli } from "@0disoft/mensor-cli";
-import { checkProject } from "@0disoft/mensor-compiler";
+import { runCli } from "@0disoft/mensor-cli/migration-v1";
+import { checkProject } from "@0disoft/mensor-compiler/migration-v1";
 import { parseProjectContractV2, serializeFormIndex } from "@0disoft/mensor-contract";
 
 async function fixture(context) {

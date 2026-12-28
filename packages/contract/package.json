@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/mensor-contract",
-  "version": "1.23.0",
+  "version": "2.0.0",
   "description": "Serializable contracts, schemas, and deterministic diagnostics for Mensor.",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -54,7 +54,15 @@
     "./schemas/action-renames-v1.schema.json": "./dist/spec/action-renames-v1.schema.json",
     "./schemas/evidence-comparison-v1.schema.json": "./dist/spec/evidence-comparison-v1.schema.json",
     "./schemas/impact-index-v1.schema.json": "./dist/spec/impact-index-v1.schema.json",
-    "./schemas/impact-report-v1.schema.json": "./dist/spec/impact-report-v1.schema.json"
+    "./schemas/impact-report-v1.schema.json": "./dist/spec/impact-report-v1.schema.json",
+    "./schemas/feature-contract-v2.schema.json": "./dist/spec/feature-contract-v2.schema.json",
+    "./schemas/check-output-v4.schema.json": "./dist/spec/check-output-v4.schema.json",
+    "./schemas/runtime-manifest-v3.schema.json": "./dist/spec/runtime-manifest-v3.schema.json",
+    "./schemas/impact-index-v2.schema.json": "./dist/spec/impact-index-v2.schema.json",
+    "./schemas/evidence-snapshot-v2.schema.json": "./dist/spec/evidence-snapshot-v2.schema.json",
+    "./schemas/release-v1.schema.json": "./dist/spec/release-v1.schema.json",
+    "./schemas/review-context-v1.schema.json": "./dist/spec/review-context-v1.schema.json",
+    "./schemas/rollout-order-v2.schema.json": "./dist/spec/rollout-order-v2.schema.json"
   },
   "dependencies": {
     "ajv": "8.20.0",

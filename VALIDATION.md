@@ -1,5 +1,11 @@
 # Validation
 
+## 2.0 release candidate
+
+Run pnpm run typecheck and pnpm run check. packages/compiler/test/persistent.test.mjs covers the v2 public workflow, real Request/Response handling, tamper rejection and all 48 two-feature orders. Retain the 4,096-graph oracle and previous regression suite. Hosted CI, real installations, operator rollback and independent onboarding remain release gates. See the [migration guide](docs/releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 The [1.23 final review](docs/releasing/1.23.0-review.md) records local verification. Regression tests include wide JSON containers, batch continuation, command-specific usage exits and redacted input roles.
 
 The [1.23 release review](docs/releasing/1.23.0.md) suite in packages/compiler/test/release-review.test.mjs covers old tabs, both conflict directions, deterministic reports, scope uncertainty, manual and blocked plans, isolated mappings, malformed inputs and per-call file reuse. Run both examples against the three revisions in the guide.

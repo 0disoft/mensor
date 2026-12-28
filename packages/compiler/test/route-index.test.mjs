@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { extractRouteFacts } from "@0disoft/mensor-compiler";
+import { extractRouteFacts } from "@0disoft/mensor-compiler/migration-v1";
 import test from "node:test";
 
 import {

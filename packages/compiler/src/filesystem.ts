@@ -290,10 +290,10 @@ function sameIdentity(left: ProjectFileIdentity, right: ProjectFileIdentity): bo
   return left.dev === right.dev && left.ino === right.ino;
 }
 
-async function assertParentPathHasNoSymlink(
+export async function assertParentPathHasNoSymlink(
   root: string,
   relativePath: string,
-  operations: ProjectFileOperations,
+  operations: ProjectFileOperations = nodeProjectFileOperations,
 ): Promise<void> {
   const segments = relativePath.split("/");
   for (let index = 0; index < segments.length - 1; index += 1) {

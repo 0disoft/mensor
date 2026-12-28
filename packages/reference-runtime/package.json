@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/mensor-reference-runtime",
-  "version": "1.23.0",
+  "version": "2.0.0",
   "description": "Bounded reference consumer for Mensor runtime manifests.",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -26,6 +26,10 @@
   "files": ["LICENSE", "README.md", "dist/src"],
   "exports": {
     ".": {
+      "types": "./dist/src/public.d.ts",
+      "import": "./dist/src/public.js"
+    },
+    "./migration-v1": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
     }

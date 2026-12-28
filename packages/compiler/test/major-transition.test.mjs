@@ -3,7 +3,7 @@ import test from "node:test";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkProject, compileProject, planMigration } from "@0disoft/mensor-compiler";
+import { checkProject, compileProject, planMigration } from "@0disoft/mensor-compiler/migration-v1";
 import {
   actionRegistryKey, parseCheckOutputV3, parseRuntimeManifestV2, serializeRouteIndexV2,
 } from "@0disoft/mensor-contract";

@@ -1,5 +1,11 @@
 # Public API
 
+## 2.0 release candidate
+
+The compiler root provides checkProject, snapshotProject, indexProjectImpact, buildRevision and prepareReview. The reference runtime requires ID-keyed handlers and guards. For a 1.x comparison only, use the migration-v1 export of those packages. See the [migration guide](../releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 The compiler exports [reviewReleaseFiles](../releasing/1.23.0.md), ReleaseReviewInputs and ReleaseReview. Extend the RetentionBundles inputs with order and optional rollout renames. An optional second DeploymentExplanation[] receives the order notes on success. The promise returns { ok: true, report: ReleaseReview } or CheckProjectFailure. Check report.status even when ok is true.
 
 The compiler also accepts [RetentionBundles](../releasing/1.22.0.md) in checkRetentionFiles. Provide root, baselineBundle, currentBundle, retained and optional fullServers. An inclusion record prevents a fullServers declaration for that side. Use either two directories or two manifest paths. The returned RetentionReport v1 and failure union are unchanged.

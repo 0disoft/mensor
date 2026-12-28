@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { Parser } from "parse5";
-import { checkRetentionFiles, compareDeployments, compilePartialProject } from "@0disoft/mensor-compiler";
+import { checkRetentionFiles, compareDeployments, compilePartialProject } from "@0disoft/mensor-compiler/migration-v1";
 import { parseRuntimeManifestV2, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { runCli } from "../../cli/dist/src/index.js";

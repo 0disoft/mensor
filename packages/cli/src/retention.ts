@@ -1,4 +1,4 @@
-import type { ReleaseReviewInputs, RetainedManifest, RetentionBundles, RetentionInputs } from "@0disoft/mensor-compiler";
+import type { ReleaseReviewInputs, RetainedManifest, RetentionBundles, RetentionInputs } from "@0disoft/mensor-compiler/migration-v1";
 
 export const retentionFlags = ["retained", "retained-renames", "full-server"] as const;
 

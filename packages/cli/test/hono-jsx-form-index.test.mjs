@@ -6,7 +6,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "@typescript/typescript6";
 import { jsx } from "hono/jsx";
-import { runCli } from "@0disoft/mensor-cli";
+import { runCli } from "@0disoft/mensor-cli/migration-v1";
 import { parseFormIndex } from "@0disoft/mensor-contract";
 import { verifyExternalFormIndex } from "../../compiler/dist/src/form-index.js";
 import { extractHonoJsxFormDocument } from "@0disoft/mensor-compiler/hono-jsx";

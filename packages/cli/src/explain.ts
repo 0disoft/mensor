@@ -1,4 +1,4 @@
-import type { ReleaseReview, CompilerFailure, RetentionReport, RetentionComparison, CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
+import type { ReleaseReview, CompilerFailure, RetentionReport, RetentionComparison, CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler/migration-v1";
 
 type Reason = Extract<DeploymentExplanation, { kind: "submission" }>["code"];
 

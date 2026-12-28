@@ -1,4 +1,4 @@
-import { deploymentBundleFiles } from "@0disoft/mensor-compiler";
+import { deploymentBundleFiles } from "@0disoft/mensor-compiler/migration-v1";
 import {
   lstat,
   mkdir,

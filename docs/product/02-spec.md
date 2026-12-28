@@ -1,5 +1,11 @@
 # Product Specification
 
+## 2.0 release candidate
+
+A release must identify each action independently of its label and prove coverage against its source inventory. Only a context-bound order and known retained history can authorize a static pass. Reusing a retired identity is an input error. See the [migration guide](../releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 A [release review](../releasing/1.23.0.md) checks one proposed order and one to five earlier page sets against the same two server bundles. Confirmed failures take precedence over uncertainty. Static success does not authorize deployment.
 
 [Retention checks from bundles](../releasing/1.22.0.md) verify the supplied server artifacts and any selection evidence. Operators still name earlier manifests explicitly. Partial selections cannot establish full server inventories.

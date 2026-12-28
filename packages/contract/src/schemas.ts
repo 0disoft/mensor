@@ -1,3 +1,11 @@
+import RolloutOrderV2Schema from "../spec/rollout-order-v2.schema.json" with { type: "json" };
+import ReviewContextV1Schema from "../spec/review-context-v1.schema.json" with { type: "json" };
+import ReleaseV1Schema from "../spec/release-v1.schema.json" with { type: "json" };
+import ImpactIndexV2Schema from "../spec/impact-index-v2.schema.json" with { type: "json" };
+import EvidenceSnapshotV2Schema from "../spec/evidence-snapshot-v2.schema.json" with { type: "json" };
+import CheckOutputV4Schema from "../spec/check-output-v4.schema.json" with { type: "json" };
+import RuntimeManifestV3Schema from "../spec/runtime-manifest-v3.schema.json" with { type: "json" };
+import FeatureContractV2Schema from "../spec/feature-contract-v2.schema.json" with { type: "json" };
 import {
   Ajv2020,
   type ErrorObject,
@@ -108,3 +116,16 @@ export const validateActionRenames = ajv.compile<import("./evidence.js").ActionR
 export const validateEvidenceComparison = ajv.compile<import("./evidence.js").EvidenceComparison>(comparisonSchema);
 export const validateImpactIndex = ajv.compile<import("./impact.js").ImpactIndex>(impactIndexSchema);
 export const validateImpactReport = ajv.compile<import("./impact.js").ImpactReport>(impactReportSchema);
+
+export const validateFeatureContractV2 = ajv.compile<import("./persistent.js").FeatureContractV2>(FeatureContractV2Schema);
+
+export const validateRuntimeManifestV3 = ajv.compile<import("./persistent.js").RuntimeManifestV3>(RuntimeManifestV3Schema);
+
+export const validateCheckOutputV4 = ajv.compile<import("./persistent.js").CheckOutputV4>(CheckOutputV4Schema);
+
+export const validateEvidenceSnapshotV2 = ajv.compile<import("./persistent.js").EvidenceSnapshotV2>(EvidenceSnapshotV2Schema);
+
+export const validateImpactIndexV2 = ajv.compile<import("./persistent.js").ImpactIndexV2>(ImpactIndexV2Schema);
+export const validateReleaseV1 = ajv.compile(ReleaseV1Schema);
+export const validateReviewContextV1 = ajv.compile(ReviewContextV1Schema);
+export const validateRolloutOrderV2 = ajv.compile(RolloutOrderV2Schema);

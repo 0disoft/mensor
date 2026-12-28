@@ -1,4 +1,4 @@
-import type { RolloutBatch } from "@0disoft/mensor-compiler";
+import type { RolloutBatch } from "@0disoft/mensor-compiler/migration-v1";
 
 export function batchExitCode(report: RolloutBatch): number {
   let code = 0;

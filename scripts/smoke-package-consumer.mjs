@@ -90,10 +90,10 @@ try {
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCheckOutputV2, parseFormIndex, parseRouteIndex, parseRuntimeManifest, serializeFormIndex, serializeRouteIndex, serializeRuntimeManifest } from "@0disoft/mensor-contract";
-import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { checkProject, checkProjectSplit, compileProject, compilePartialProject } from "@0disoft/mensor-compiler";
+import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli/migration-v1";
+import { checkProject, checkProjectSplit, compileProject, compilePartialProject } from "@0disoft/mensor-compiler/migration-v1";
 import { extractHonoJsxFormDocument } from "@0disoft/mensor-compiler/hono-jsx";
-import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
+import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime/migration-v1";
 
 const jsx = extractHonoJsxFormDocument("view.tsx", 'const view = <><h1>Smoke</h1><form id="smoke" /></>;');
 assert.equal(jsx.inspection.state, "complete");
@@ -351,6 +351,29 @@ if (compiled.ok) {
     }
   }
   await run(process.execPath, ["contract-smoke.mjs"], consumerRoot);
+  await cp(path.join(repositoryRoot, "fixtures/valid/tiny-tasks"), path.join(consumerRoot, "persistent"), { recursive: true });
+  const featurePath = path.join(consumerRoot, "persistent/src/features/tasks/feature.mensor.jsonc");
+  const persistent = JSON.parse(await readFile(featurePath, "utf8"));
+  persistent.version = 2;
+  persistent.actions[0].persistentId = "act_consumer1";
+  await writeFile(featurePath, JSON.stringify(persistent));
+  const official = path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js");
+  const published = await capture(process.execPath, [official, "bundle", "persistent", "--genesis", "--out", "first", "--json"], consumerRoot);
+  assert.equal(published.code, 0, published.stdout || published.stderr);
+  assert.equal(JSON.parse(published.stdout).scope, "full");
+  await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { checkProject } from "@0disoft/mensor-compiler";
+import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
+import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
+assert.equal((await checkProject({root:"persistent"})).schemaVersion, 4);
+const manifest = parseRuntimeManifestV3(await readFile("persistent/first/manifest.json","utf8")).value;
+const runtime = createReferenceRuntime({manifest, handlers:{act_consumer1: () => ({kind:"html",body:"ok"})},
+  guards:{act_consumer1: () => ({allowed:true})}});
+assert.equal(runtime.manifest.actions[0].id,"act_consumer1");
+`);
+  await run(process.execPath, ["persistent-smoke.mjs"], consumerRoot);
   await assertInstalledEnumHints(consumerRoot);
   await assertInstalledMissingConfigHints(consumerRoot);
 
@@ -370,19 +393,19 @@ if (compiled.ok) {
   assert.equal(validV3Report.inspection.routes.state, "not-configured");
 
   const evidence = await capture(process.execPath, [
-    path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js"), "snapshot", "valid", "--json",
+    path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/migration-bin.js"), "snapshot", "valid", "--json",
   ], consumerRoot);
   assert.equal(evidence.code, 0, evidence.stdout || evidence.stderr);
   assert.deepEqual(JSON.parse(evidence.stdout).report, validV3Report);
   await writeFile(path.join(consumerRoot, "baseline.json"), evidence.stdout);
   const comparison = await capture(process.execPath, [
-    path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js"),
+    path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/migration-bin.js"),
     "compare", "--baseline", "baseline.json", "--current", "baseline.json", "--json",
   ], consumerRoot);
   assert.equal(comparison.code, 0, comparison.stdout || comparison.stderr);
   assert.deepEqual(JSON.parse(comparison.stdout).changes, []);
   await writeFile(path.join(consumerRoot, "comparison.json"), comparison.stdout);
-  const cli = path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js");
+  const cli = path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/migration-bin.js");
   for (let attempt = 0; attempt < 2; attempt++) {
     const cached = await capture(process.execPath, [
       cli, "check", "valid", "--cache-dir", path.join(temporaryRoot, "incremental"), "--verify-cache", "--json",
@@ -611,7 +634,7 @@ async function assertInstalledEnumHints(cwd) {
   };
   await writeFile(file, `${JSON.stringify(contract)}\n`, "utf8");
   const human = await capture(pnpmExecutable ? pnpmEntrypoint : process.execPath,
-    [...(pnpmExecutable ? [] : [pnpmEntrypoint]), "exec", "mensor", "check", "invalid-enum"], cwd);
+    [...(pnpmExecutable ? [] : [pnpmEntrypoint]), "exec", "mensor", "migration-v1", "check", "invalid-enum"], cwd);
   assert.equal(human.code, 2, human.stdout || human.stderr);
   assert.equal(human.stdout, "");
   const expectedHint = '  hint: /actions/0/input/formCodec/bindings/0/decode: ' +
@@ -667,7 +690,7 @@ async function assertInstalledMissingConfigHints(cwd) {
     }
     for (const command of ["check", "compile"]) {
       const human = await capture(pnpmExecutable ? pnpmEntrypoint : process.execPath,
-        [...(pnpmExecutable ? [] : [pnpmEntrypoint]), "exec", "mensor", command, fixture, ...flags], cwd);
+        [...(pnpmExecutable ? [] : [pnpmEntrypoint]), "exec", "mensor", "migration-v1", command, fixture, ...flags], cwd);
       assert.equal(human.code, 3, human.stdout || human.stderr);
       assert.equal(human.stdout, "");
       assert.ok(human.stderr.startsWith(`mensor: path.missing: ${originalFailure.message}\n`));
@@ -686,7 +709,7 @@ async function runMensor(cwd, fixture, extraArgs = []) {
     [
       ...(pnpmExecutable ? [] : [pnpmEntrypoint]),
       "exec",
-      "mensor",
+      "mensor", "migration-v1",
       "check",
       fixture,
       "--json",
@@ -702,7 +725,7 @@ async function runMensorSarif(cwd, fixture) {
     [
       ...(pnpmExecutable ? [] : [pnpmEntrypoint]),
       "exec",
-      "mensor",
+      "mensor", "migration-v1",
       "check",
       fixture,
       "--sarif",
@@ -717,7 +740,7 @@ async function runMensorCompile(cwd, fixture, output = ".mensor/manifest.json") 
     [
       ...(pnpmExecutable ? [] : [pnpmEntrypoint]),
       "exec",
-      "mensor",
+      "mensor", "migration-v1",
       "compile",
       fixture,
       "--out",
@@ -734,7 +757,7 @@ async function runMensorHonoIndex(cwd, extraArgs = []) {
     [
       ...(pnpmExecutable ? [] : [pnpmEntrypoint]),
       "exec",
-      "mensor",
+      "mensor", "migration-v1",
       "index-hono-routes",
       "valid-hono",
       "--source",
@@ -754,7 +777,7 @@ async function runMensorTypeScriptFormIndex(cwd, extraArgs = []) {
     [
       ...(pnpmExecutable ? [] : [pnpmEntrypoint]),
       "exec",
-      "mensor",
+      "mensor", "migration-v1",
       "index-ts-forms",
       "valid-ts",
       "--source",
@@ -787,7 +810,7 @@ async function prepareTypeScriptFormFixture(root) {
 
 async function runMensorJsxIndex(cwd, fixture, source = "app/routes/index.tsx") {
   return capture(pnpmExecutable ? pnpmEntrypoint : process.execPath, [
-    ...(pnpmExecutable ? [] : [pnpmEntrypoint]), "exec", "mensor", "index-hono-jsx-forms", fixture,
+    ...(pnpmExecutable ? [] : [pnpmEntrypoint]), "exec", "mensor", "migration-v1", "index-hono-jsx-forms", fixture,
     "--source", source, "--renderer", "app/routes/_renderer.tsx", "--jsx-config", "tsconfig.json",
     "--build-config", "vite.config.ts", "--json",
   ], cwd);

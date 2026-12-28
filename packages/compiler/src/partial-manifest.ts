@@ -83,7 +83,7 @@ export function submissions(document: DefaultTreeAdapterTypes.Document, page: st
   return forms;
 }
 
-function selectActions(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot, features: readonly string[]):
+export function selectActions(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot, features: readonly string[]):
   CompileProjectFailure | { ok: true; included: Set<string>; emitted: Set<string>; reasons: PartialInclusion["actions"] } {
   const selected = new Set(features);
   const available = new Set(manifest.actions.map(action => action.key[0]));

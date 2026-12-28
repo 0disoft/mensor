@@ -4,7 +4,7 @@ import test from "node:test";
 import { cp, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkProject, createIncrementalChecker } from "@0disoft/mensor-compiler";
+import { checkProject, createIncrementalChecker } from "@0disoft/mensor-compiler/migration-v1";
 import { runCli } from "../../cli/dist/src/index.js";
 import { createPerformanceProject, scenarios } from "../../../scripts/lib/performance-projects.mjs";
 

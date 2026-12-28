@@ -1,0 +1,101 @@
+import { parseArgs } from "node:util";
+import path from "node:path";
+import { checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
+  readArtifact, compareEvidence, traceImpact } from "@0disoft/mensor-compiler";
+import { cliVersion, runCli as migration } from "./cli.js";
+import type { RunCliOptions } from "./types.js";
+export { cliVersion, type RunCliOptions };
+
+const help = `Mensor 2.0
+  check|snapshot|impact-index [root] [--config file] [--json]
+  compile|bundle [root] --out directory (--genesis | --parent dir --parent-id digest) [--feature id ...]
+  compare|impact [root] --baseline file --current file
+  rollout [root] --context review.json [--template | --verify-order file ...]
+  retention-check [root] --context review.json
+  release-review [root] --context review.json --verify-order file
+  inspect-form | index-hono-routes | index-node-routes | index-ts-forms | index-hono-jsx-forms
+  migration-v1 <command>   Isolated 1.x replay only. Never a 2.x release decision.
+`;
+
+export async function runCli(io: RunCliOptions): Promise<number> {
+  const [command, ...args] = io.argv;
+  if (command === "migration-v1") return migration({ ...io, argv: args });
+  if (command && ["inspect-form","index-hono-routes","index-node-routes","index-ts-forms","index-hono-jsx-forms"].includes(command)) {
+    return migration(io);
+  }
+  if (!command || command === "--help" || command === "-h") { io.stdout(help); return 0; }
+  if (command === "--version") { io.stdout(cliVersion + "\n"); return 0; }
+  function output(value: unknown, code = 0) { io.stdout(JSON.stringify(value, null, 2) + "\n"); return code; }
+  try {
+    const { values, positionals, tokens } = parseArgs({ args, tokens: true, allowPositionals: true, options: {
+      json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
+      genesis: { type: "boolean" }, parent: { type: "string" }, "parent-id": { type: "string" },
+      feature: { type: "string", multiple: true }, context: { type: "string" }, template: { type: "boolean" },
+      "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
+    } });
+    const seen = new Set<string>();
+    for (const token of tokens) {
+      if (token.kind !== "option" || ["verify-order","feature"].includes(token.name)) continue;
+      if (seen.has(token.name)) throw new Error("Supply each single-value option once.");
+      seen.add(token.name);
+    }
+    const root = path.resolve(io.cwd, positionals[0] ?? ".");
+    const options = { root, ...(values.config ? { configFile: values.config } : {}) };
+    function only(...allowed: string[]) {
+      if (positionals.length > 1 || Object.keys(values).some(k => k !== "json" && !allowed.includes(k))) {
+        throw new Error("Invalid command options. Run mensor --help.");
+      }
+    }
+    if (command === "check" || command === "snapshot" || command === "impact-index") {
+      only("config");
+      if (command === "impact-index") return output(await indexProjectImpact(options));
+      const result = await (command === "check" ? checkProject(options) : snapshotProject(options));
+      const status = "report" in result ? result.report.status : result.status;
+      return output(result, status === "passed" ? 0 : status === "failed" ? 1 : 2);
+    }
+    if (command === "compare" || command === "impact") {
+      only("baseline","current");
+      if (!values.baseline || !values.current) throw new Error("Supply both input files.");
+      const before = await readArtifact(root, values.baseline), after = await readArtifact(root, values.current);
+      if (command === "impact") return output(traceImpact(before, after));
+      const result = compareEvidence(before, after);
+      return output(result, result.status === "passed" ? 0 : result.status === "regressed" ? 1 : 2);
+    }
+    if (command === "compile" || command === "bundle") {
+      only("out","config","genesis","parent","parent-id","feature");
+      const id = values["parent-id"], directory = values.parent;
+      if (!values.out || (values.genesis ? directory !== undefined || id !== undefined : !directory || !id)) {
+        throw new Error("Supply --out and either --genesis or both --parent and --parent-id.");
+      }
+      return output(await buildRevision({ ...options, output: values.out, parent: directory && id ? { directory, id } : null,
+        ...(values.feature ? { features: values.feature } : {}) }));
+    }
+    if (!["rollout","retention-check","release-review"].includes(command) || !values.context) {
+      throw new Error("Use mensor --help. Release decisions require --context review.json.");
+    }
+    only("context", ...(command === "rollout" ? ["template","verify-order"] : command === "release-review" ? ["verify-order"] : []));
+    const files = values["verify-order"] ?? [];
+    if ((values.template && files.length) || (command === "release-review" && files.length !== 1)) {
+      throw new Error("Choose a template or order verification. Release review requires exactly one order.");
+    }
+    const prepared = await prepareReview(root, values.context);
+    if (command === "retention-check") {
+      const result = prepared.retention;
+      return output(result, result.status === "passed" ? 0 : result.status === "failed" ? 1 : 2);
+    }
+    if (!files.length) {
+      const plan = prepared.summary;
+      return output(values.template ? plan.template : plan, plan.status === "planned" ? 0 : plan.status === "blocked" ? 1 : 2);
+    }
+    const results = await prepared.verifyFiles(files);
+    return output(results.length === 1 ? results[0] : results,
+      results.some(r => r.status === "io-error") ? 3 : results.some(r => r.status === "failed") ? 1 :
+        results.some(r => r.status !== "passed") ? 2 : 0);
+  } catch (error) {
+    const message = error instanceof Error && !("code" in error) ? error.message : "Invalid options or unreadable artifact. Check paths and use --help.";
+    if (args.includes("--json")) return output({ schemaVersion: 4, status: "error",
+      producer: { name: "mensor", version: cliVersion }, failure: { kind: "configuration", code: "input.invalid", message } }, 2);
+    io.stderr(message + "\n");
+    return 2;
+  }
+}

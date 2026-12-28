@@ -1,4 +1,4 @@
-import type { CompilerFailure } from "@0disoft/mensor-compiler";
+import type { CompilerFailure } from "@0disoft/mensor-compiler/migration-v1";
 
 const enumSchema = "#/$defs/enumDecoder/";
 const decoderPath = /^\/actions\/[0-9]+\/input\/formCodec\/bindings\/[0-9]+\/decode$/u;

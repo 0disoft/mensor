@@ -1,4 +1,4 @@
-import type { FormInspection } from "@0disoft/mensor-compiler";
+import type { FormInspection } from "@0disoft/mensor-compiler/migration-v1";
 
 export function formatFormInspection(report: FormInspection): string {
   const lines = ["Static HTML forms in " + JSON.stringify(report.source)];

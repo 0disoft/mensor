@@ -5,7 +5,7 @@ import type { FileHandle } from "node:fs/promises";
 import * as path from "node:path";
 
 import { serializeRouteIndexV2, type LinkedRoute, type RouteIndexV2 } from "@0disoft/mensor-contract";
-import { extractRouteFacts, HonoRouteIndexError } from "@0disoft/mensor-compiler";
+import { extractRouteFacts, HonoRouteIndexError } from "@0disoft/mensor-compiler/migration-v1";
 export { HonoRouteIndexError };
 
 const maxSourceBytes = 1_048_576;

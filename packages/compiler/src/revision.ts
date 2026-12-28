@@ -1,0 +1,207 @@
+import { mkdir, writeFile, rename } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import {
+  validateReleaseV1, serializeRuntimeManifestV2, actionRegistryKey, parseJsonc, parseRuntimeManifestV3, serializeRuntimeManifestV3,
+  parseImpactIndexV2, type ImpactIndexV2, type RuntimeManifestV3, type RuntimeManifestV2,
+  type ActionKey, type ImpactIndex, type ContractResult,
+} from "@0disoft/mensor-contract";
+import { persistentAnalysis } from "./check-project.js";
+import { assertParentPathHasNoSymlink, assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { createContentDigest as digest } from "./form-index.js";
+import { selectActions, type PageCause } from "./partial-manifest.js";
+import { pageSubmissions } from "./submission-domain.js";
+import { validateRevisions } from "./deployment-revisions.js";
+import type { CompileProjectOptions } from "./types.js";
+
+export const encode = (data: unknown) => JSON.stringify(data, null, 2) + "\n";
+export const fingerprint = (data: unknown) => digest(encode(data));
+export const rules = "mensor-static-2.0.0";
+
+export function requireValue<T>(result: ContractResult<T>, label: string): T {
+  if (!result.ok) throw new Error(label + " failed validation.");
+  return result.value;
+}
+
+export function strict(text: string): unknown {
+  if (!parseJsonc(text).ok) throw new Error("Expected JSON with unique keys.");
+  try { return JSON.parse(text); } catch { throw new Error("Expected strict JSON."); }
+}
+
+export function object(value: unknown, fields: string[]): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).length !== fields.length || !fields.every(k => Object.hasOwn(value, k))) {
+    throw new Error("Expected exactly " + fields.join(", ") + ".");
+  }
+  return Object.fromEntries(Object.entries(value));
+}
+
+export function name(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error("Expected a nonempty string.");
+  return value;
+}
+
+export function list(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw new Error("Expected an array.");
+  return value;
+}
+
+type Identity = { id: string; key: ActionKey };
+export interface LedgerEntry {
+  parent: string | null;
+  active: Identity[];
+  retired: string[];
+}
+
+function ledgerFor(full: RuntimeManifestV3, previous: readonly LedgerEntry[], parent: string | null) {
+  const retired = new Set<string>();
+  let prior = new Set<string>();
+  function step(active: Identity[]) {
+    const ids = new Set(active.map(a => a.id));
+    for (const id of prior) if (!ids.has(id)) retired.add(id);
+    if (ids.size !== active.length || active.some(a => retired.has(a.id)) ||
+        new Set(active.map(a => actionRegistryKey(a.key))).size !== active.length) {
+      throw new Error("Duplicate or retired identity.");
+    }
+    prior = ids;
+    return [...retired].sort();
+  }
+  for (const entry of previous) {
+    if (encode(step(entry.active)) !== encode(entry.retired)) throw new Error("Invalid identity history.");
+  }
+  const active = full.actions.map(({ id, key }) => ({ id, key }));
+  return [...previous, { parent, active, retired: step(active) }];
+}
+
+// Only the private graph algorithm uses pairs. Its second coordinate is the
+// persistent ID, so a label move never becomes a delete/add or a rename hint.
+export function projectGraph(manifest: RuntimeManifestV3, index: ImpactIndexV2, labels = false) {
+  const pair = (id: string, key: ActionKey): ActionKey => labels ? key : ["identity", id];
+  const runtime: RuntimeManifestV2 = { ...manifest, manifestVersion: 2, actions: manifest.actions.map(a => {
+    const key = pair(a.id, a.key);
+    const id = actionRegistryKey(key);
+    return { ...a, key, id, handlerId: id };
+  }) };
+  return { runtime, graph: projectIndex(index, pair) };
+}
+
+export function projectIndex(index: ImpactIndexV2, pair: (id: string, key: ActionKey) => ActionKey = id => ["identity", id]) {
+  const { inventoryDigest, ...snapshot } = index.snapshot;
+  const graph: ImpactIndex = { ...index, schemaVersion: 1, snapshot: {
+    ...snapshot, schemaVersion: 1,
+    report: { ...snapshot.report, schemaVersion: 3, actions: snapshot.report.actions.map(
+      ({ persistentId, ...a }) => ({ ...a, key: pair(persistentId, a.key) })) },
+    targets: snapshot.targets.map(({ persistentId, ...a }) => ({ ...a, key: pair(persistentId, a.key) })),
+  } };
+  return graph;
+}
+
+function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: string[] | null,
+  previous: readonly LedgerEntry[], parent: string | null) {
+  const { runtime, graph } = projectGraph(full, index, true);
+  const baseline = serializeRuntimeManifestV2(runtime), baselineIndex = encode(graph);
+  if (!validateRevisions({ baseline, baselineIndex, current: baseline, currentIndex: baselineIndex }).ok) {
+    throw new Error("Invalid full deployment.");
+  }
+  const { report } = index.snapshot;
+  if (index.snapshot.inventoryDigest !== digest(serializeRuntimeManifestV3(full)) ||
+      full.actions.length !== report.actions.length || full.producer.version !== "2.0.0" ||
+      full.analysisId !== report.analysisId || report.producer.version !== full.producer.version) {
+    throw new Error("Incomplete or mixed release inventory.");
+  }
+  const ids = new Map(report.actions.map(a => [actionRegistryKey(a.key), a.persistentId]));
+  if (full.actions.some(a => ids.get(actionRegistryKey(a.key)) !== a.id)) throw new Error("Identity mismatch.");
+  const selection = features === null ? null : selectActions(runtime, graph.snapshot, features);
+  if (selection && !selection.ok) throw new Error(selection.failure.message);
+  const manifest = selection ? { ...full,
+    actions: full.actions.filter(a => selection.included.has(actionRegistryKey(a.key))),
+    pages: full.pages.filter(p => selection.emitted.has(p.path)),
+  } : full;
+  const submissions = full.pages.map(page => {
+    const causes: PageCause[] = [];
+    const forms = pageSubmissions(page, causes);
+    return { path: page.path, html: digest(page.html), rules, causes,
+      forms: forms?.map(({ fields, ...form }) => ({ ...form, fields: [...fields] })) ?? null };
+  });
+  const ledger = ledgerFor(full, previous, parent);
+  const files = {
+    "inventory.json": serializeRuntimeManifestV3(full), "manifest.json": serializeRuntimeManifestV3(manifest),
+    "impact.json": encode(index), "submissions.json": encode(submissions), "ledger.json": encode(ledger),
+  };
+  const inventoryId = fingerprint([files["inventory.json"], files["impact.json"], rules]);
+  const marker = { schemaVersion: 1, rules, parent, inventoryId, analysisId: full.analysisId,
+    scope: selection ? "partial" : "full", features, inclusion: selection?.reasons ?? null,
+    files: Object.fromEntries(Object.entries(files).map(([file, text]) => [file, digest(text)])) };
+  if (!validateReleaseV1(marker)) throw new Error("Invalid release marker.");
+  return { marker, files, ledger, manifest, index, id: fingerprint(marker) };
+}
+
+export type Revision = ReturnType<typeof assemble>;
+
+function readHistory(text: string) {
+  return list(strict(text)).map(item => {
+    const row = object(item, ["parent", "active", "retired"]);
+    const active = list(row["active"]).map(item => {
+      const a = object(item, ["id", "key"]);
+      const key = list(a["key"]);
+      if (key.length !== 2 || !/^act_[a-z0-9]{8,64}$/u.test(name(a["id"]))) throw new Error("Invalid identity.");
+      return { id: name(a["id"]), key: [name(key[0]), name(key[1])] as const };
+    });
+    return { parent: row["parent"] === null ? null : name(row["parent"]), active, retired: list(row["retired"]).map(name) };
+  });
+}
+
+export async function readRevision(root: string, directory: string, expected: string) {
+  const read = (file: string) => readProjectFile(root, directory + "/" + file, 32 * 1024 * 1024);
+  const text = await read("release.json");
+  if (digest(text) !== expected) throw new Error("Release digest mismatch.");
+  const marker = object(strict(text), ["schemaVersion","rules","parent","inventoryId","analysisId","scope","features","inclusion","files"]);
+  const full = requireValue(parseRuntimeManifestV3(await read("inventory.json")), "Inventory");
+  const index = requireValue(parseImpactIndexV2(await read("impact.json")), "Impact index");
+  const history = readHistory(await read("ledger.json"));
+  const parent = marker["parent"] === null ? null : name(marker["parent"]);
+  if ((parent === null) !== (history.length === 1) || history[0]?.parent !== null ||
+      history.slice(1).some(row => !row["parent"] || !/^sha256:[a-f0-9]{64}$/u.test(row["parent"]))) throw new Error("Invalid ledger parent.");
+  const revision = assemble(full, index, marker["features"] === null ? null : list(marker["features"]).map(name),
+    history.slice(0, -1), parent);
+  if (encode(revision.marker) !== text) throw new Error("Release inventory, rules or selection mismatch.");
+  for (const [file, content] of Object.entries(revision.files)) {
+    if (await read(file) !== content) throw new Error("Release component mismatch: " + file);
+  }
+  return revision;
+}
+
+export interface BuildRevisionOptions extends Omit<CompileProjectOptions, "producerVersion"> {
+  output: string;
+  features?: readonly string[];
+  parent: { directory: string; id: string } | null;
+}
+
+export async function buildRevision(options: BuildRevisionOptions) {
+  const root = await assertProjectRoot(options.root);
+  const previous = options.parent === null ? null : await readRevision(root, options.parent.directory, options.parent.id);
+  const analysis = await persistentAnalysis(options);
+  const artifacts = await analysis.artifacts();
+  const full = requireValue(parseRuntimeManifestV3(serializeRuntimeManifestV3(artifacts.manifest)), "Inventory");
+  const index = requireValue(parseImpactIndexV2(encode(artifacts.index)), "Impact index");
+  const revision = assemble(full, index, options.features ? [...options.features].sort() : null,
+    previous?.ledger ?? [], previous?.id ?? null);
+  const output = path.resolve(root, options.output);
+  if (!/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/u.test(options.output) ||
+      options.output.split("/").some(s => s === "." || s === "..")) throw new Error("Use a fresh project-relative release directory.");
+  await assertParentPathHasNoSymlink(root, options.output);
+  await mkdir(output);
+  for (const [file, content] of Object.entries(revision.files)) {
+    if (Buffer.byteLength(content) > 32 * 1024 * 1024) throw new Error("Release component exceeds 32 MiB.");
+    await writeFile(path.join(output, file), content, { flag: "wx" });
+  }
+  for (const [file, content] of Object.entries(revision.files)) {
+    if (await readProjectFile(root, options.output + "/" + file, 32 * 1024 * 1024) !== content) {
+      throw new Error("Revision changed during publication.");
+    }
+  }
+  const pending = path.join(output, randomUUID() + ".tmp");
+  await writeFile(pending, encode(revision.marker), { flag: "wx" });
+  await rename(pending, path.join(output, "release.json"));
+  return { id: revision.id, ...revision.marker };
+}

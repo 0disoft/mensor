@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   ReferenceRuntimeConfigurationError,
   createReferenceRuntime,
-} from "@0disoft/mensor-reference-runtime";
+} from "@0disoft/mensor-reference-runtime/migration-v1";
 
 function manifest() {
   return {

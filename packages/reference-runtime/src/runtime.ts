@@ -1,4 +1,5 @@
 import {
+  parseRuntimeManifestV3, serializeRuntimeManifestV3, type RuntimeManifestV3,
   parseRuntimeManifestV2,
   serializeRuntimeManifestV2,
   type RuntimeManifestV2,
@@ -34,6 +35,25 @@ export function createReferenceRuntime(
   options: ReferenceRuntimeOptions,
 ): ReferenceRuntime {
   const manifest = canonicalManifest(options.manifest);
+  return serve(manifest, options);
+}
+
+export type PersistentRuntimeOptions = Omit<ReferenceRuntimeOptions, "manifest" | "actionGuard"> & {
+  readonly manifest: RuntimeManifestV3;
+  readonly guards: Readonly<Record<string, import("./types.js").ActionGuard>>;
+};
+
+export function createPersistentRuntime(options: PersistentRuntimeOptions) {
+  const result = parseRuntimeManifestV3(serializeRuntimeManifestV3(options.manifest));
+  if (!result.ok) throw new ReferenceRuntimeConfigurationError("Invalid v3 manifest.");
+  const manifest = result.value;
+  const guards = { ...options.guards };
+  validateRegistry(manifest, guards);
+  return serve(manifest, { ...options, handlers: { ...options.handlers },
+    actionGuard: context => guards[context.actionId]!(context) });
+}
+
+function serve<M extends RuntimeManifestV2 | RuntimeManifestV3>(manifest: M, options: Omit<ReferenceRuntimeOptions, "manifest">) {
   const limits = normalizeLimits(options.limits);
   const actions = new Map(manifest.actions.map((action) => [action.path, action]));
   const pages = new Map(manifest.pages.map((page) => [page.path, page]));
@@ -80,7 +100,7 @@ async function handleAction(options: {
   readonly request: Request;
   readonly url: URL;
   readonly action: RuntimeManifestV2["actions"][number];
-  readonly options: ReferenceRuntimeOptions;
+  readonly options: Omit<ReferenceRuntimeOptions, "manifest">;
   readonly limits: ReferenceRuntimeLimits;
 }): Promise<Response> {
   try {
@@ -181,8 +201,8 @@ function canonicalManifest(manifest: RuntimeManifestV2): RuntimeManifestV2 {
 }
 
 function validateRegistry(
-  manifest: RuntimeManifestV2,
-  handlers: ReferenceRuntimeOptions["handlers"],
+  manifest: RuntimeManifestV2 | RuntimeManifestV3,
+  handlers: Readonly<Record<string, unknown>>,
 ): void {
   const expected = [...manifest.actions.map((action) => action.handlerId)].sort();
   const actual = Object.keys(handlers).sort();

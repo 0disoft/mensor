@@ -123,7 +123,7 @@ export function checkOutputValue(report: unknown): ContractResult<CheckOutputV3>
   return { ok: true, value: report };
 }
 
-function canonical<T>(text: string, result: ContractResult<T>, serialize: (value: T) => string): ContractResult<T> {
+export function canonical<T>(text: string, result: ContractResult<T>, serialize: (value: T) => string): ContractResult<T> {
   if (!result.ok) return result;
   try {
     if (serialize(result.value) === text) return result;

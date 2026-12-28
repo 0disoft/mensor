@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 
-import { checkProject } from "@0disoft/mensor-compiler";
+import { checkProject } from "@0disoft/mensor-compiler/migration-v1";
 import { parseDiagnosticReport, type DiagnosticReport } from "@0disoft/mensor-contract";
 import { withWorkspaceLease } from "./workspace-lease.js";
 

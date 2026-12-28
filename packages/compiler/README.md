@@ -1,5 +1,11 @@
 # @0disoft/mensor-compiler
 
+## 2.0 release candidate
+
+checkProject({root}) returns a v4 report. Use buildRevision({root, output:"old", parent:null}) and prepareReview(root,"review.json") for release work. See the [migration guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 Deterministic source contract checker for Mensor projects.
 
 ## Install

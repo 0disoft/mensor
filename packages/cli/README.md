@@ -1,5 +1,11 @@
 # @0disoft/mensor-cli
 
+## 2.0 release candidate
+
+Run `pnpm exec mensor check . --json` for v4, then `pnpm exec mensor bundle . --genesis --out old`. Use --context for all release decisions. See the [migration guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 Command-line interface for checking and compiling Mensor project contracts.
 
 ## Install

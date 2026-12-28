@@ -7,12 +7,12 @@ import {
   type ContentDigest,
   type EvidenceSnapshot,
   type ImpactIndex,
-  parseFeatureContract,
+  parseFeatureContract, parseFeatureContractV2,
   parseFormIndex,
   parseProjectContractV2,
   parseProjectContract,
   parseRouteIndexV2,
-  parseRuntimeManifestV2,
+  serializeRuntimeManifestV3, parseRuntimeManifestV2,
   serializeRuntimeManifestV2,
   type ContractIssue,
   type DiagnosticV3 as Diagnostic,
@@ -72,7 +72,7 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.23.0";
+const defaultProducerVersion = "2.0.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
@@ -219,6 +219,7 @@ async function checkProjectInternal(
   readConcurrency = 8,
   pass?: IncrementalPass,
   split?: { count: 2 | 4; merged: boolean },
+  identities?: Map<string, string>,
 ): Promise<ProjectAnalysisResult> {
   try {
     const reportVersion = options.reportVersion ?? 3;
@@ -374,12 +375,20 @@ async function checkProjectInternal(
         );
       }
       const featureText = await readSource(safeFeatureContractPath);
-      const featureResult = parseFeatureContract(featureText);
+      const featureResult = identities ? parseFeatureContractV2(featureText) : parseFeatureContract(featureText);
       if (!featureResult.ok) {
         return contractFailure(safeFeatureContractPath, featureResult.issues);
       }
+      const feature = featureResult.value;
+      if (feature.version === 2) {
+        for (const action of feature.actions) {
+          const key = actionRegistryKey([feature.feature.id, action.id]);
+          if (identities?.has(key)) throw new InputFailure("configuration", "identity.duplicate", "Duplicate action key.", safeFeatureContractPath);
+          identities?.set(key, action.persistentId);
+        }
+      }
       parsedFeatures.push({
-        feature: featureResult.value,
+        feature: { ...feature, version: 1 },
         path: safeFeatureContractPath,
         text: featureText,
       });
@@ -982,4 +991,34 @@ function contractFailure(
 
 function failure(failureValue: CompilerFailure): CheckProjectFailure {
   return { ok: false, failure: failureValue };
+}
+
+export async function persistentAnalysis(options: CompileProjectOptions) {
+  const ids = new Map<string, string>();
+  const analysis = await checkProjectInternal({ ...options, producerVersion: defaultProducerVersion }, undefined, 8, undefined, undefined, ids);
+  if (!analysis.ok) throw new Error(analysis.failure.code + ": " + analysis.failure.message);
+  if (new Set(ids.values()).size !== ids.size) throw new Error("Duplicate persistent ID across features.");
+  function identify<T extends { key: readonly [string, string] }>(row: T) {
+    const persistentId = ids.get(actionRegistryKey(row.key));
+    if (!persistentId) throw new Error("Missing action identity.");
+    return { ...row, persistentId };
+  }
+  const snapshot = analysis.snapshot();
+  const report = { ...analysis.report, schemaVersion: 4 as const, actions: analysis.report.actions.map(identify) };
+  const manifest = analysis.manifest && { ...analysis.manifest, manifestVersion: 3 as const,
+    actions: analysis.manifest.actions.map(a => {
+      const id = identify(a).persistentId;
+      return { ...a, id, handlerId: id };
+    }) };
+  const inventoryDigest = manifest ? createContentDigest(serializeRuntimeManifestV3(manifest)) : null;
+  const evidence = { ...snapshot, schemaVersion: 2 as const, report, targets: snapshot.targets.map(identify), inventoryDigest };
+  const index = async () => {
+    const impact = await impactFromAnalysis(analysis, snapshot);
+    if (!impact.ok) throw new Error(impact.failure.message);
+    return { ...impact.index, schemaVersion: 2 as const, snapshot: evidence };
+  };
+  return { report, evidence, index, async artifacts() {
+    if (!manifest) throw new Error("Release requires a passing manifest deployment.");
+    return { manifest, index: await index() };
+  } };
 }

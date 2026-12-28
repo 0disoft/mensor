@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkRetentionFiles, compileDeploymentArtifacts, compilePartialProject, compileProject, indexProjectImpact, planRollout, planRolloutFiles, verifyRolloutOrderFiles } from "@0disoft/mensor-compiler";
+import { checkRetentionFiles, compileDeploymentArtifacts, compilePartialProject, compileProject, indexProjectImpact, planRollout, planRolloutFiles, verifyRolloutOrderFiles } from "@0disoft/mensor-compiler/migration-v1";
 import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -380,4 +380,33 @@ test("retention bundles bind each server to its own index, completion marker and
   const incomplete = await run("--json");
   assert.equal(incomplete.code,3);
   assert.equal(JSON.parse(incomplete.stdout).failure.code,"bundle.incomplete");
+});
+
+test("v2 selection binds both shared POSTs, full inventory and the exact selected page", async t => {
+  const { buildRevision, prepareReview, rules } = await import("@0disoft/mensor-compiler");
+  const { root, html } = await workspace(t);
+  for (const i of [0,1,2]) {
+    const file = path.join(root,"src/features/feature00" + i,"feature.mensor.jsonc");
+    const feature = JSON.parse(await readFile(file,"utf8"));
+    feature.version = 2;
+    feature.actions[0].persistentId = "act_0000000" + i;
+    await writeFile(file, JSON.stringify(feature));
+  }
+  const initial = await buildRevision({root,output:"base",parent:null});
+  const baseline = {directory:"base",id:initial.id};
+  const part = await buildRevision({root,output:"selected",parent:baseline,features:selected});
+  assert.deepEqual(part.inclusion.map(row => row.reason), ["selected","shared-page"]);
+  const read = async file => JSON.parse(await readFile(path.join(root,"selected",file),"utf8"));
+  const manifest = await read("manifest.json");
+  assert.equal((await read("inventory.json")).actions.length,3);
+  assert.equal(manifest.pages[0].html,html);
+  assert.deepEqual(manifest.actions.map(a => a.id),["act_00000000","act_00000001"]);
+  await writeFile(path.join(root,"review.json"),JSON.stringify({schemaVersion:1,baseline,
+    current:{directory:"selected",id:part.id},policy:rules,scope:"shared",atomic:[],
+    history:{known:true,reason:"checked",active:[]}}));
+  const p = await prepareReview(root,"review.json");
+  assert.notEqual(p.verify(JSON.stringify(p.summary.template)).status,"passed");
+  manifest.actions.pop();
+  await writeFile(path.join(root,"selected/manifest.json"),JSON.stringify(manifest,null,2)+"\n");
+  await assert.rejects(prepareReview(root,"review.json"),/component mismatch/);
 });

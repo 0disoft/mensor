@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { extractRouteFacts, checkProject, compileProject } from "@0disoft/mensor-compiler";
+import { extractRouteFacts, checkProject, compileProject } from "@0disoft/mensor-compiler/migration-v1";
 import {
   parseCheckOutputV3,
   serializeFormIndex,

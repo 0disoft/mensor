@@ -1,5 +1,11 @@
 # System Boundary
 
+## 2.0 release candidate
+
+The compiler validates immutable release components and joins evidence by persistent ID before graph analysis. The private pair-based graph engine receives a fixed namespace and a persistent ID. Runtime dispatch uses the ID directly. The review file and release roots must be trusted. The compiler does not discover live providers. See the [migration guide](../releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 The [release review](../releasing/1.23.0.md) reads a bounded set of artifacts once per normalized path within a single call. The order planner and retained-page checks consume the same validated revisions. The compiler combines verdicts and evidence. The CLI projects explanations. No input cache survives the review.
 
 [Retention bundle inputs](../releasing/1.22.0.md) share bounded bundle reads and deployment-revisions.ts validation with rollout. Retention reuses the parsed server manifests directly, skips impact tracing and rollout graph construction, and checks scope declarations before reading historical manifests.

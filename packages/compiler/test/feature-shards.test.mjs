@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkProject, checkProjectSplit } from "@0disoft/mensor-compiler";
+import { checkProject, checkProjectSplit } from "@0disoft/mensor-compiler/migration-v1";
 import { executeJob, mergeFeatures, planFeatures } from "../dist/src/feature-shards.js";
 import { createPerformanceProject } from "../../../scripts/lib/performance-projects.mjs";
 

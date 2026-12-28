@@ -107,7 +107,7 @@ test("competing bundle writers cannot mix impact and manifest files", async t =>
 });
 
 test("bundle reader distinguishes an interrupted write from a manifest without an impact index", async t => {
-  const {planRolloutFiles} = await import("@0disoft/mensor-compiler");
+  const {planRolloutFiles} = await import("@0disoft/mensor-compiler/migration-v1");
   const root = await workspace(t);
   const dir = path.join(root,"release");
   await fs.mkdir(dir);

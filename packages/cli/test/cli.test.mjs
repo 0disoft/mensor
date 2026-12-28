@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import {
   cliVersion,
   formatDiagnosticReportSarif,
-} from "@0disoft/mensor-cli";
+} from "@0disoft/mensor-cli/migration-v1";
 import {
   parseCheckOutputV3,
   parseFormIndex,
@@ -28,7 +28,7 @@ import {
 
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const fixtureRoot = path.join(repositoryRoot, "fixtures");
-const executable = fileURLToPath(new URL("../dist/src/bin.js", import.meta.url));
+const executable = fileURLToPath(new URL("../dist/src/migration-bin.js", import.meta.url));
 
 test("keeps the runtime version aligned with package metadata", async () => {
   const metadata = JSON.parse(

@@ -3,8 +3,8 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runCli } from "@0disoft/mensor-cli";
-import { checkProject, snapshotProject } from "@0disoft/mensor-compiler";
+import { runCli } from "@0disoft/mensor-cli/migration-v1";
+import { checkProject, snapshotProject } from "@0disoft/mensor-compiler/migration-v1";
 import { compareEvidence, parseEvidenceComparison, parseActionRenames, parseEvidenceSnapshot } from "@0disoft/mensor-contract";
 
 const config = "mensor.project.jsonc";

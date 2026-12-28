@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.0.0] - Local release candidate
+
+[Persistent identities, release inventories and bound orders](docs/releasing/2.0.0.md) replace tuple registration and loose deployment inputs. External cutover remains on hold.
+
 ## [1.23.0] - Release candidate
 
 [Review one order and retained submissions](docs/releasing/1.23.0.md) against the same validated server bundles with per-input digests and separate findings.

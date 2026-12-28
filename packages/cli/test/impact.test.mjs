@@ -3,8 +3,8 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runCli } from "@0disoft/mensor-cli";
-import { indexProjectImpact, snapshotProject, traceImpact } from "@0disoft/mensor-compiler";
+import { runCli } from "@0disoft/mensor-cli/migration-v1";
+import { indexProjectImpact, snapshotProject, traceImpact } from "@0disoft/mensor-compiler/migration-v1";
 import { parseImpactIndex, parseImpactReport } from "@0disoft/mensor-contract";
 
 const feature = "src/features/tasks/feature.mensor.jsonc";
@@ -183,7 +183,7 @@ test("reject incompatible evidence and preserve unverified outcomes",async t => 
   assert.equal(parseImpactIndex(encode({...base,symbols:[]})).ok,false);
   assert.equal(parseImpactIndex(encode({...base,symbols:[...base.symbols,...base.symbols]})).ok,false);
   assert.equal(parseImpactReport(encode({...report,summary:{affected:0,unknown:0}})).ok,false);
-  after.snapshot.report.producer.version = "2.0.0";
+  after.snapshot.report.producer.version = base.snapshot.report.producer.version + "-different";
   assert.equal(traceImpact(encode(base),encode(after)).ok,false);
 });
 

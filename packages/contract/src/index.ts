@@ -115,3 +115,6 @@ export {
   type ActionRenames, type EvidenceChange, type EvidenceComparison, type EvidenceSnapshot, type EvidenceTarget,
 } from "./evidence.js";
 export * from "./impact.js";
+
+export * from "./persistent.js";
+export { validateReleaseV1, validateReviewContextV1, validateRolloutOrderV2 } from "./schemas.js";

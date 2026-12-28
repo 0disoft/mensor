@@ -27,7 +27,7 @@ import {
   compareDeploymentFiles,
   type CompilerFailure,
   type DeploymentExplanation,
-} from "@0disoft/mensor-compiler";
+} from "@0disoft/mensor-compiler/migration-v1";
 
 import {
   HonoRouteIndexError,

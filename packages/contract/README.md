@@ -1,5 +1,11 @@
 # @0disoft/mensor-contract
 
+## 2.0 release candidate
+
+Use parseFeatureContractV2, parseRuntimeManifestV3, parseCheckOutputV4, parseEvidenceSnapshotV2 and parseImpactIndexV2. Action persistentId survives label changes. See the [migration guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 Serializable contracts, schemas, and deterministic diagnostics for Mensor.
 
 ## Install

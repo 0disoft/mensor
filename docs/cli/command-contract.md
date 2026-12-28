@@ -1,5 +1,11 @@
 # Command Contract
 
+## 2.0 release candidate
+
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Deployment commands require `--context review.json`. The v4 error envelope identifies the producer with `"version": "2.0.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
 - Status: Active
 - Owner: Maintainer
 

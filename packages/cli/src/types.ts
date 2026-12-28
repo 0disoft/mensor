@@ -1,4 +1,4 @@
-import type { CompilerFailure } from "@0disoft/mensor-compiler";
+import type { CompilerFailure } from "@0disoft/mensor-compiler/migration-v1";
 
 export interface CliIo {
   readonly stdout: (text: string) => void;

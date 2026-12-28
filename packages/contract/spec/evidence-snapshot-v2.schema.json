@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evidence-snapshot-v2.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "report",
+    "targets",
+    "scope",
+    "inventoryDigest"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "report": {
+      "$ref": "check-output-v4.schema.json#/$defs/diagnosticReport"
+    },
+    "targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "handlerExport",
+          "formId",
+          "documentPath",
+          "page",
+          "persistentId"
+        ],
+        "properties": {
+          "key": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "handlerExport": {
+            "type": "string",
+            "minLength": 1
+          },
+          "formId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "documentPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "page": {
+            "type": "boolean"
+          },
+          "persistentId": {
+            "type": "string",
+            "pattern": "^act_[a-z0-9]{8,64}$"
+          }
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "routeSources",
+        "formIndexEvidence",
+        "boundaries",
+        "ownershipRules",
+        "fileRoles"
+      ],
+      "properties": {
+        "routeSources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file",
+              "receiver",
+              "kind"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "receiver": {
+                "type": "string",
+                "pattern": "^[a-zA-Z_$][a-zA-Z0-9_$]*$"
+              },
+              "kind": {
+                "enum": [
+                  "hono",
+                  "node"
+                ]
+              }
+            }
+          }
+        },
+        "formIndexEvidence": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "boundaries": {
+          "type": "array",
+          "items": {
+            "$ref": "project-contract-v2.schema.json#/$defs/boundary"
+          }
+        },
+        "ownershipRules": {
+          "type": "array",
+          "items": {
+            "$ref": "project-contract-v2.schema.json#/$defs/ownershipRule"
+          }
+        },
+        "fileRoles": {
+          "type": "array",
+          "items": {
+            "$ref": "project-contract-v2.schema.json#/$defs/fileRole"
+          }
+        }
+      }
+    },
+    "inventoryDigest": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        }
+      ]
+    }
+  }
+}

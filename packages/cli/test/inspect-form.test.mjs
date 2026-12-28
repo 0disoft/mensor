@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { runCli } from "@0disoft/mensor-cli";
-import { checkProject, extractStaticHtmlFormDocument, inspectForm } from "@0disoft/mensor-compiler";
+import { runCli } from "@0disoft/mensor-cli/migration-v1";
+import { checkProject, extractStaticHtmlFormDocument, inspectForm } from "@0disoft/mensor-compiler/migration-v1";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/valid/tiny-tasks/", import.meta.url));
 const source = "src/features/tasks/views/index.html";
