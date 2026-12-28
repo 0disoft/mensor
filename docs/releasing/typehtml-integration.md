@@ -21,3 +21,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 4a use shared HTML facts for Mensor
 
 03 76a71bc. First compile exposed control map key variance and inferred nonportable declaration paths. Explicit parse5 types corrected both. pnpm run build and typecheck, compare.mjs, facts.mjs and 309 compiler tests passed. Keep TypeHTML policy independent. Old code recoverable at 76a71bc. No external engine install.
+
+## 4b adapt Doctor to shared HTML facts and check generated sources
+
+04a 9805bfd. node packages/html-analysis/sync.mjs, bun fixtures/typehtml/compare.mjs and facts.mjs passed. TypeHTML frozen install, typecheck, generate:check, 1191 tests, build and pack passed. Mensor release:pack and 671 tests passed. Independent installed reruns pending. Legacy code is retained in 76a71bc, not in either live parse path. Compare pinned hashes before any subsequent engine update. Next add optional link artifacts.

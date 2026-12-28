@@ -44,6 +44,7 @@ jobs:
           path: ~/.bun/install/cache
           key: typehtml-${{ runner.os }}-${{ hashFiles('packages/typehtml/bun.lock') }}
       - run: bun install --frozen-lockfile
+      - run: node ../html-analysis/sync.mjs
       - run: bun run typecheck
       - run: bun run generate:check
       - run: bun test --timeout 60000

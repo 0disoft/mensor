@@ -5,10 +5,8 @@ type Node = DefaultTreeAdapterTypes.Node;
 type Element = DefaultTreeAdapterTypes.Element;
 type Parent = DefaultTreeAdapterTypes.ParentNode;
 
-export function attribute(element: Element, name: string): string | null {
-  const found = element.attrs.find((attr) => attr.name === name);
-  return found ? found.value : null;
-}
+import { attribute } from '../html-facts.ts';
+export { attribute };
 
 export function hasAttribute(element: Element, name: string): boolean {
   return element.attrs.some((attr) => attr.name === name);
