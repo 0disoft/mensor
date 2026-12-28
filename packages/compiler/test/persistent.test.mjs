@@ -735,3 +735,32 @@ test("revision publication binds the root, destination and nested inputs at invo
   assert.equal(result.scope,"partial");
   assert.equal(JSON.parse(await a.read("child/release.json")).parent,first.id);
 });
+
+test("pending order checks keep their original reference, file count and single-file error behavior", async t => {
+  const { packReview, preparePackedReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review, write } = await setup(t);
+  const a = await create("a",null);
+  const loose = await review(a,await create("b",a));
+  await write("ok.json",loose.summary.template);
+  await packReview(root,"review.json","review.pack");
+  for (const prepared of [loose,await preparePackedReview(root,"review.pack")]) {
+    const files = ["ok.json","ok.json"];
+    const expected = await prepared.compareFiles(files,2);
+    const comparison = prepared.compareFiles(files,2);
+    files.pop();
+    assert.deepEqual(await comparison,expected);
+
+    const full = Array(50).fill("ok.json");
+    const verification = prepared.verifyFiles(full);
+    full[1] = "missing.json";
+    full.push("missing.json");
+    const rows = await verification;
+    assert.equal(rows.length,50);
+    assert.ok(rows.every(row => row.status === "passed"));
+
+    const missing = ["missing.json"];
+    const single = prepared.verifyFiles(missing);
+    missing.push("ok.json");
+    await assert.rejects(single,{code:"path.missing"});
+  }
+});

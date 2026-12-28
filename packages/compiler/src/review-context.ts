@@ -211,14 +211,15 @@ export async function reviewInputs(root: string, input: ReturnType<typeof parseC
   }
   async function* readOrders(files: readonly string[]) {
     if (!files.length || files.length > 50) throw new Error("Select 1–50 orders.");
+    const selected = files.slice();
     let budget = 32 * 1024 * 1024;
-    for (const path of files) {
+    for (const path of selected) {
       let text;
       try {
         text = await readProjectFile(root, path, Math.min(budget, 16 * 1024 * 1024), undefined, n => { budget -= n; });
         yield { value: evaluate(text) };
       } catch (error) {
-        if (files.length === 1) throw error;
+        if (selected.length === 1) throw error;
         const io = error instanceof InputFailure && error.kind === "filesystem" && error.code !== "file.encoding_invalid";
         yield { error: { orderId: text === undefined ? null : digest(text),
           status: io ? "io-error" : error instanceof ContextMismatch ? "context-mismatch" : "invalid" } as const };
