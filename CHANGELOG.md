@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.22.0] - Release candidate
+
+[Check retained pages against two bundles](docs/releasing/1.22.0.md) with shared evidence validation and per-server scope checks. The [1.21 trial](docs/performance/retention.md) was held.
+
 ## [1.20.0] - Release candidate
 
 [Verify several rollout orders](docs/releasing/1.20.0.md) in one CLI or compiler invocation with a shared plan and independent candidate results.

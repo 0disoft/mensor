@@ -1,5 +1,7 @@
 # Public API
 
+The compiler also accepts [RetentionBundles](../releasing/1.22.0.md) in checkRetentionFiles. Provide root, baselineBundle, currentBundle, retained and optional fullServers. An inclusion record prevents a fullServers declaration for that side. Use either two directories or two manifest paths. The returned RetentionReport v1 and failure union are unchanged.
+
 The compiler exports [verifyRolloutOrdersFiles](../releasing/1.20.0.md), RolloutBatch and RolloutCandidate. Supply the same inputs as planRolloutFiles plus orders, a readonly array of 1 to 50 project-relative paths. The promise resolves to { ok: true, report: RolloutBatch } or CheckProjectFailure. Inspect every candidate status even when ok is true.
 
 The [1.19 CLI update](../releasing/1.19.0.md) leaves compiler exports and public result types unchanged. Usage errors remain in the CLI.

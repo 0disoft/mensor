@@ -1,5 +1,7 @@
 # Documentation
 
+[Check retained pages against deployment bundles](releasing/1.22.0.md) with explicit per-server scope.
+
 [Retained form performance trial](performance/retention.md) records why the 1.21 optimization was held.
 
 [Compare rollout candidates](releasing/1.20.0.md) using a single invocation and one row per proposal.

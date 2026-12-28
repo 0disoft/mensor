@@ -1,5 +1,5 @@
 import { verifyCandidates, type RolloutBatch } from "./verify-orders.js";
-import { compareRetained, type RetentionInputs, type RetentionReport } from "./retention.js";
+import { compareRetained, compareRetainedBundles, type RetentionBundles, type RetentionInputs, type RetentionReport } from "./retention.js";
 import { verifyRolloutOrder } from "./verify-order.js";
 import { planRollout, type RolloutInputs } from "./rollout.js";
 import { compareDeployments, type CompatibilityReport, type DeploymentExplanation } from "./compatibility.js";
@@ -113,22 +113,31 @@ async function readRollout<T>(options: RolloutSource,
   return result;
 }
 
-export async function checkRetentionFiles(options: RetentionInputs): Promise<
+export async function checkRetentionFiles(options: RetentionInputs | RetentionBundles): Promise<
   { readonly ok: true; readonly report: RetentionReport } | CheckProjectFailure
 > {
-  const { root, baseline, current, retained, fullServers = [] } = options;
+  const { root, retained, fullServers = [] } = options;
+  const bundles = "baselineBundle" in options || "currentBundle" in options;
   const missing = (path: string) => typeof path !== "string" || !path;
-  if (missing(baseline) || missing(current) || !Array.isArray(retained) || retained.length < 1 || retained.length > 5 ||
-      Array.from(retained).some(item => !item || missing(item.manifest) || "renames" in item ||
+  if ((!bundles && (missing(options.baseline) || missing(options.current))) || !Array.isArray(retained) || retained.length < 1 || retained.length > 5 ||
+      Array.from(retained).some(item => !item || typeof item !== "object" || missing(item.manifest) || "renames" in item ||
         (item.baselineRenames !== undefined && missing(item.baselineRenames)) ||
         (item.currentRenames !== undefined && missing(item.currentRenames))) ||
       !Array.isArray(fullServers) || new Set(fullServers).size !== fullServers.length ||
-      fullServers.some(name => name !== "baseline" && name !== "current") || "renames" in options) {
+      Array.from(fullServers).some(name => name !== "baseline" && name !== "current") || "renames" in options) {
     return { ok: false, failure: { kind: "configuration", code: "retention.inputs_invalid",
       message: "Supply 1 to 5 retained manifests, pair-specific renames and distinct full server names." } };
   }
-  const inputs = { root, baseline, current, retained: retained.map(item => ({ ...item })), fullServers: [...fullServers] };
-  const result = await readPair(inputs, (a, b, _, read) => compareRetained(inputs, a, b, read));
+  const inputs = { root, retained: retained.map(item => ({ ...item })), fullServers: [...fullServers] };
+  if (bundles) {
+    if (!("baselineBundle" in options && "currentBundle" in options)) {
+      return { ok: false, failure: { kind: "configuration", code: "bundle.inputs_invalid",
+        message: "Provide both baselineBundle and currentBundle." } };
+    }
+    return readRollout(options, (pair, read) => compareRetainedBundles(inputs, pair, read));
+  }
+  const pair = { root, baseline: options.baseline, current: options.current };
+  const result = await readPair(pair, (a, b, _, read) => compareRetained(inputs, a, b, read));
   return result.ok ? { ok: true, report: result.value } : result;
 }
 

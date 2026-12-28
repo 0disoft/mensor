@@ -1,23 +1,11 @@
-import {
-  actionRegistryKey, parseImpactIndex, parseRuntimeManifestV2,
-  type ActionKey, type ContractResult, type EvidenceSnapshot, type RuntimeManifestV2,
-} from "@0disoft/mensor-contract";
+import { actionRegistryKey, type ActionKey, type ContractResult } from "@0disoft/mensor-contract";
 import { compareParsedDeployments, type DeploymentExplanation } from "./compatibility.js";
-import { createContentDigest } from "./form-index.js";
+import { validateRevisions, type RolloutInputs } from "./deployment-revisions.js";
 import { traceParsedImpact } from "./impact.js";
 import { compareText } from "./paths.js";
-import { inclusionIssue } from "./partial-manifest.js";
 import { orderedComponents } from "./rollout-graph.js";
 
-export interface RolloutInputs {
-  readonly baseline: string;
-  readonly current: string;
-  readonly baselineIndex: string;
-  readonly currentIndex: string;
-  readonly renames?: string;
-  readonly baselineInclusion?: string;
-  readonly currentInclusion?: string;
-}
+export type { RolloutInputs } from "./deployment-revisions.js";
 
 export interface RolloutUnit {
   readonly route: string;
@@ -49,66 +37,23 @@ export interface RolloutPlan {
   readonly manualChecks: readonly string[];
 }
 
-function invalid(message: string): ContractResult<never> {
-  return { ok: false, issues: [{ code: "schema.violation", message }] };
-}
-
-function deployment(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
-  const { report } = snapshot;
-  if (report.status !== "passed" || report.deployment !== "manifest" ||
-      manifest.analysisId !== report.analysisId || manifest.producer.version !== report.producer.version) return;
-  const actions = new Map(report.actions.map(a => [actionRegistryKey(a.key), a]));
-  const targets = new Map(snapshot.targets.map(t => [actionRegistryKey(t.key), t]));
-  const pages = new Map(manifest.pages.map(p => [p.path, createContentDigest(p.html)]));
-  const routes = new Map<string, { digest: string; keys: ActionKey[] }>();
-  for (const [path, digest] of pages) routes.set("GET " + path, { digest, keys: [] });
-  for (const action of manifest.actions) {
-    const evidence = actions.get(action.id);
-    const target = targets.get(action.id);
-    if (!evidence || evidence.state !== "verified" || evidence.path !== action.path || !target) return;
-    routes.set("POST " + action.path, { digest: createContentDigest(JSON.stringify(action)), keys: [action.key] });
-    if (target.page && target.documentPath) {
-      if (pages.get(target.documentPath) !== evidence.form.contentDigest) return;
-      routes.get("GET " + target.documentPath)!.keys.push(action.key);
-    }
-  }
-  if ([...routes.values()].some(r => !r.keys.length)) return;
-  return routes;
-}
-
 export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<RolloutPlan> {
-  const left = parseRuntimeManifestV2(inputs.baseline);
-  if (!left.ok) return left;
-  const right = parseRuntimeManifestV2(inputs.current);
-  if (!right.ok) return right;
-  const oldIndex = parseImpactIndex(inputs.baselineIndex);
-  if (!oldIndex.ok) return oldIndex;
-  const newIndex = parseImpactIndex(inputs.currentIndex);
-  if (!newIndex.ok) return newIndex;
-  const before = deployment(left.value, oldIndex.value.snapshot);
-  const after = deployment(right.value, newIndex.value.snapshot);
-  if (!before || !after) return invalid("Each manifest must match its passing impact index, routes and page evidence.");
-  for (const [side, record, text, manifest, snapshot] of [
-    ["Baseline", inputs.baselineInclusion, inputs.baseline, left.value, oldIndex.value.snapshot],
-    ["Current", inputs.currentInclusion, inputs.current, right.value, newIndex.value.snapshot],
-  ] as const) {
-    if (record === undefined) continue;
-    const issue = inclusionIssue(record, text, manifest, snapshot);
-    if (issue) return invalid(side + " inclusion.json is invalid. " + issue);
-  }
-  const impact = traceParsedImpact(oldIndex.value, newIndex.value,
+  const revisions = validateRevisions(inputs);
+  if (!revisions.ok) return revisions;
+  const { baseline, current, baselineIndex, currentIndex, before, after } = revisions.value;
+  const impact = traceParsedImpact(baselineIndex, currentIndex,
     inputs.renames === undefined ? {} : { renames: inputs.renames });
   if (!impact.ok) return impact;
   const matrix = compareParsedDeployments(
-    { manifest: left.value, text: inputs.baseline },
-    { manifest: right.value, text: inputs.current },
+    { manifest: baseline, text: inputs.baseline },
+    { manifest: current, text: inputs.current },
     inputs.renames, notes,
   );
   if (!matrix.ok) return matrix;
 
   const findings = new Set<string>();
   const changed = new Set<string>();
-  const deployed = new Set([...left.value.actions, ...right.value.actions].map(a => a.id));
+  const deployed = new Set([...baseline.actions, ...current.actions].map(a => a.id));
   for (const item of impact.value.affected) {
     for (const side of [item.before, item.after]) {
       if (!side || !deployed.has(actionRegistryKey(side.key))) continue;
@@ -163,8 +108,8 @@ export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation
     }
   }
   // Moving a key must not leave two live registrations for the same id.
-  const priorPaths = new Map(left.value.actions.map(a => [a.id, a.path]));
-  for (const action of right.value.actions) {
+  const priorPaths = new Map(baseline.actions.map(a => [a.id, a.path]));
+  for (const action of current.actions) {
     const prior = priorPaths.get(action.id);
     if (prior && prior !== action.path) requireOrder("POST " + prior, "POST " + action.path, null, ["key-move"]);
   }

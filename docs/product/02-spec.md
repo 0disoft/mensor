@@ -1,5 +1,7 @@
 # Product Specification
 
+[Retention checks from bundles](../releasing/1.22.0.md) verify the supplied server artifacts and any selection evidence. Operators still name earlier manifests explicitly. Partial selections cannot establish full server inventories.
+
 [Rollout batches](../releasing/1.20.0.md) compare up to 50 proposals for a fixed release pair. Each proposal has an independent verdict. Common evidence failures stop verification before reviewing proposals.
 
 [Deployment argument recovery](../releasing/1.19.0.md) identifies the first invalid retention option with a correction example in human output. Automation can continue using error codes.

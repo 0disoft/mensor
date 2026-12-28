@@ -26,7 +26,7 @@ export function deploymentOptions(command: string | undefined, values: Values, o
     return { error: "Use --explain-json with compatibility or rollout." };
   }
   if (command === "retention-check") {
-    return { retention: true, conflict: json && explain ? retentionUsage : undefined };
+    return { retention: true, conflict: json && explain ? retentionUsage(values) : undefined };
   }
   if (retentionFlags.some(key => values[key] !== undefined)) {
     return { error: "Use --retained, --retained-renames and --full-server only with retention-check." };

@@ -1,6 +1,6 @@
 {
   "name": "@mensor/fixture-kit",
-  "version": "1.20.0",
+  "version": "1.22.0",
   "private": true,
   "type": "module",
   "sideEffects": false,

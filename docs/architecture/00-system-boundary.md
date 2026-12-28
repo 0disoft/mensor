@@ -1,5 +1,7 @@
 # System Boundary
 
+[Retention bundle inputs](../releasing/1.22.0.md) share bounded bundle reads and deployment-revisions.ts validation with rollout. Retention reuses the parsed server manifests directly, skips impact tracing and rollout graph construction, and checks scope declarations before reading historical manifests.
+
 [Batch verification](../releasing/1.20.0.md) shares one rollout analysis per call. The bounded project reader reserves candidate bytes before reading. The compiler keeps ordered results and common evidence. The CLI chooses output format and exit priority.
 
 The [deployment CLI](../releasing/1.19.0.md) separates output conflicts and command routing in deployment-options.ts from retention input checks in retention.ts. Only strict parsing can dispatch a command. After an unknown option, the CLI may read positionals again solely to choose a safe error message.

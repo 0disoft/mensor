@@ -736,3 +736,47 @@ test("retention human errors name the first option and show one safe correction"
     assert.doesNotMatch(result.stderr,/private/);
   }
 });
+
+test("retention bundle checks apply reviewed key moves only to the selected target", async t => {
+  const root = await mkdtemp(path.join(tmpdir(),"mensor-bundle-retention-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await cp(new URL("../../../fixtures/valid/tiny-tasks/",import.meta.url),root,{recursive:true});
+  const file = path.join(root,"src/features/tasks/feature.mensor.jsonc");
+  const project = JSON.parse(await readFile(file,"utf8"));
+  const original = project.actions[0].id;
+  await writeFile(path.join(root,"src/features/tasks/views/index.html"),
+    '<form id="create-task" method="post" action="/tasks"><input name="title" type="hidden" value="task"></form>');
+  async function cli(...argv) {
+    let stdout="",stderr="";
+    const code = await runCli({cwd:root,argv,stdout:s=>{stdout+=s;},stderr:s=>{stderr+=s;}});
+    return {code,stdout,stderr};
+  }
+  for (const [dir,id] of [["older",original],["old","tasks.before"],["next","tasks.after"]]) {
+    project.actions[0].id=id;
+    await writeFile(file,JSON.stringify(project));
+    const bundle = await cli("bundle","--out",dir);
+    assert.equal(bundle.code,0,bundle.stderr);
+    if (dir === "older") continue;
+    await writeFile(path.join(root,dir+".json"),JSON.stringify({schemaVersion:1,
+      renames:[{from:["tasks",original],to:["tasks",id]}]}));
+  }
+  const dirs = ["--baseline-bundle","old","--current-bundle","next"];
+  const files = ["--baseline","old/manifest.json","--current","next/manifest.json"];
+  const left = ["--retained-renames","1:baseline:old.json"];
+  const right = ["--retained-renames","1:current:next.json"];
+  const run = (source,flags) => cli("retention-check",...source,"--retained","older/manifest.json",...flags,"--json");
+  for (const [flags,baseline,current] of [[left,"compatible","incompatible"],[right,"incompatible","compatible"],
+    [[...left,...right],"compatible","compatible"]]) {
+    const actual = await run(dirs,flags);
+    assert.deepEqual(actual,await run(files,flags));
+    assert.equal(actual.code,flags.length===4 ? 0 : 1,actual.stdout);
+    const [row] = JSON.parse(actual.stdout).retained;
+    assert.equal(row.baseline.status,baseline);
+    assert.equal(row.current.status,current);
+  }
+  await writeFile(path.join(root,"old/manifest.json"),'{"private":0,"private":1}');
+  const bad = await run(dirs,[]);
+  assert.equal(bad.code,2);
+  assert.doesNotMatch(bad.stdout,/private/);
+  assert.equal(JSON.parse(bad.stdout).failure.issues[0].code,"jsonc.duplicate_key");
+});

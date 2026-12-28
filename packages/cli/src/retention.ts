@@ -1,31 +1,51 @@
-import type { RetainedManifest, RetentionInputs } from "@0disoft/mensor-compiler";
+import type { RetainedManifest, RetentionBundles, RetentionInputs } from "@0disoft/mensor-compiler";
 
 export const retentionFlags = ["retained", "retained-renames", "full-server"] as const;
 
-export const retentionUsage = "Use retention-check --baseline <file> --current <file> --retained <file> (1 to 5) [--json | --explain]. Use --retained-renames for one pair.";
+function usesBundles(values: Readonly<Record<string, unknown>>) {
+  return values["baseline-bundle"] !== undefined || values["current-bundle"] !== undefined;
+}
+
+export function retentionUsage(values: Readonly<Record<string, unknown>>) {
+  return usesBundles(values)
+    ? "Use retention-check --baseline-bundle <dir> --current-bundle <dir> --retained <file> (1 to 5) [--json | --explain]."
+    : "Use retention-check --baseline <file> --current <file> --retained <file> (1 to 5) [--json | --explain]. Use --retained-renames for one pair.";
+}
 
 export function retentionOptions(
   root: string, values: Readonly<Record<string, unknown>>,
-): RetentionInputs | string {
-  const allowed = new Set<string>([...retentionFlags, "baseline", "current", "json", "explain"]);
+): RetentionInputs | RetentionBundles | string {
+  const allowed = new Set<string>([...retentionFlags, "baseline-bundle", "current-bundle", "baseline", "current", "json", "explain"]);
   const paths = (key: string): string[] => {
     const paths = values[key];
     return Array.isArray(paths) && paths.every(v => typeof v === "string") ? paths : [];
   };
   const baseline = paths("baseline"), current = paths("current"), manifests = paths("retained");
-  const issue = (human: string, message = retentionUsage) => values["json"] ? message : human;
+  const bundles = usesBundles(values);
+  const usage = retentionUsage(values);
+  const issue = (human: string, message = usage) => values["json"] ? message : human;
   const unsupported = Object.keys(values).find(key => !allowed.has(key));
   if (unsupported) {
     // Only option names accepted by the strict CLI parser reach this branch.
     const example = unsupported === "renames" ? "--retained-renames 1:current:moves.json"
+      : bundles ? "retention-check --baseline-bundle old --current-bundle next --retained older.json"
       : "retention-check --baseline old.json --current new.json --retained older.json";
     return issue("--" + unsupported + " is not supported by retention-check. Example: " + example);
   }
-  if (baseline.length !== 1 || !baseline[0]) {
+  let servers;
+  if (bundles) {
+    const left = paths("baseline-bundle"), right = paths("current-bundle");
+    if (baseline.length || current.length || left.length !== 1 || right.length !== 1 || !left[0] || !right[0]) {
+      return "Supply --baseline-bundle and --current-bundle once each without --baseline or --current. " +
+        "Example: retention-check --baseline-bundle old --current-bundle next --retained older.json";
+    }
+    servers = { baselineBundle: left[0], currentBundle: right[0] };
+  } else if (baseline.length !== 1 || !baseline[0]) {
     return issue("--baseline requires a non-empty path exactly once. Example: --baseline old.json");
-  }
-  if (current.length !== 1 || !current[0]) {
+  } else if (current.length !== 1 || !current[0]) {
     return issue("--current requires a non-empty path exactly once. Example: --current new.json");
+  } else {
+    servers = { baseline: baseline[0], current: current[0] };
   }
   if (manifests.length < 1 || manifests.length > 5 || manifests.some(file => !file)) {
     return issue("--retained requires 1 to 5 non-empty paths, one per flag. Example: --retained older.json");
@@ -57,5 +77,5 @@ export function retentionOptions(
     }
     retained[index] = { ...source, [key]: match[3] };
   }
-  return { root, baseline: baseline[0], current: current[0], retained, fullServers };
+  return { root, ...servers, retained, fullServers };
 }

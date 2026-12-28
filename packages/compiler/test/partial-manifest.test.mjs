@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { compileDeploymentArtifacts, compilePartialProject, compileProject, indexProjectImpact, planRollout, planRolloutFiles, verifyRolloutOrderFiles } from "@0disoft/mensor-compiler";
+import { checkRetentionFiles, compileDeploymentArtifacts, compilePartialProject, compileProject, indexProjectImpact, planRollout, planRolloutFiles, verifyRolloutOrderFiles } from "@0disoft/mensor-compiler";
 import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -208,6 +208,10 @@ test("full and shared-page bundles match explicit plans, templates and verificat
     assert.equal((await cli("bundle","--out","old",...extra)).code,0);
     await publish(fixed(html) + "<!-- changed -->");
     assert.equal((await cli("bundle","--out","next",...extra)).code,0);
+    const retained = ["--retained","old/manifest.json","--json"];
+    const previous = await cli("retention-check",...files.slice(0,4),...retained);
+    assert.equal(previous.code,0,previous.stdout);
+    assert.deepEqual(await cli("retention-check",...dirs,...retained),previous);
     const template = await cli("rollout",...dirs,"--order-template");
     assert.equal(template.code,0,template.stderr);
     assert.deepEqual(JSON.parse(template.stdout).forward,[["GET /shared"]]);
@@ -303,4 +307,77 @@ test("retention checks never treat a partial bundle as a complete POST registry"
   assert.deepEqual(row.current.unconfirmedPaths,["/feature002/create0"]);
   assert.equal(row.current.comparison.status,"incompatible");
   assert.equal(row.current.status,"unknown");
+});
+
+test("retention bundles bind each server to its own index, completion marker and inclusion", async t => {
+  const {root,cli,html,publish} = await workspace(t);
+  assert.equal((await cli("bundle","--out","old")).code,0);
+  await publish(html+"<!-- revised -->");
+  assert.equal((await cli("bundle","--out","next","--feature","feature000")).code,0);
+  const run = (...extra) => cli("retention-check",...dirs,"--retained","old/manifest.json",...extra);
+  const explicit = (...extra) => cli("retention-check",...files.slice(0,4),"--retained","old/manifest.json",...extra);
+  const options = {root,baselineBundle:"old",currentBundle:"next",retained:[{manifest:"old/manifest.json"}]};
+  for (const mode of [[],["--explain"],["--json"]]) {
+    assert.deepEqual(await run(...mode),await explicit(...mode));
+    assert.deepEqual(await run("--full-server","baseline",...mode),await explicit("--full-server","baseline",...mode));
+  }
+  const report = JSON.parse((await run("--full-server","baseline","--json")).stdout);
+  assert.deepEqual(await checkRetentionFiles({...options,fullServers:["baseline"]}),{ok:true,report});
+  const row = report.retained[0];
+  assert.equal(row.baseline.scope,"declared-full");
+  assert.equal(row.current.scope,"unconfirmed");
+  assert.equal(row.current.comparison.status,"incompatible");
+  assert.equal(row.current.status,"unknown");
+  assert.deepEqual(row.current.unconfirmedPaths,["/feature002/create0"]);
+  assert.equal(row.current.comparison.forms.filter(f=>f.page==="/shared").length,2);
+  for (const [left,right,side] of [["old","next","current"],["next","old","baseline"]]) {
+    const conflict = await cli("retention-check","--baseline-bundle",left,"--current-bundle",right,
+      "--retained","unread","--full-server",side,"--json");
+    assert.equal(conflict.code,2);
+    assert.match(JSON.parse(conflict.stdout).failure.message,new RegExp("Omit --full-server "+side));
+  }
+  for (const flags of [dirs.slice(0,2),dirs.slice(2),[...dirs,...dirs],[...dirs,"--renames","moves"],
+    ...files.filter((_,i)=>i%2===0).map(key=>[...dirs,key,"private"])]) {
+    const result = await cli("retention-check",...flags,"--retained","old/manifest.json","--json");
+    assert.equal(result.code,2);
+    assert.equal(JSON.parse(result.stdout).failure.code,"cli.usage_invalid");
+    assert.doesNotMatch(result.stdout,/private/);
+  }
+  for (const extra of [{baseline:"old/manifest.json"},{currentIndex:"bad"},{currentBundle:undefined},
+    {baselineBundle:"../old"},{renames:"moves"}]) {
+    const result = await checkRetentionFiles({...options,...extra});
+    assert.equal(result.ok,false);
+    assert.equal(result.failure.kind,"configuration");
+  }
+  const modes = await run("--explain","--json");
+  assert.equal(modes.code,2);
+  assert.match(JSON.parse(modes.stdout).failure.message,/--baseline-bundle/);
+  const file = name => path.join(root,"next",name);
+  const index = await readFile(file("impact.json"),"utf8");
+  const inclusion = await readFile(file("inclusion.json"),"utf8");
+  await writeFile(file("impact.json"),await readFile(path.join(root,"old/impact.json")));
+  await writeFile(file("inclusion.json"),"{}");
+  const stale = await run("--json");
+  assert.equal(stale.code,2);
+  assert.match(JSON.parse(stale.stdout).failure.message,/passing impact index/);
+  await writeFile(file("impact.json"),index);
+  const modified = JSON.parse(inclusion);
+  modified.actions[1].formId = "wrong";
+  await writeFile(file("inclusion.json"),JSON.stringify(modified));
+  const tampered = await run("--full-server","current","--json");
+  assert.equal(tampered.code,2);
+  assert.match(JSON.parse(tampered.stdout).failure.message,/Current inclusion.json is invalid/);
+  await rm(file("inclusion.json"));
+  assert.deepEqual(await run("--json"),await explicit("--json"));
+  const confirmed = await run("--full-server","current","--json");
+  assert.equal(confirmed.code,1);
+  assert.deepEqual(confirmed,await explicit("--full-server","current","--json"));
+  await rm(file("impact.json"));
+  const missing = await run("--json");
+  assert.equal(missing.code,3);
+  assert.equal(JSON.parse(missing.stdout).failure.code,"bundle.impact_missing");
+  await rm(file("manifest.json"));
+  const incomplete = await run("--json");
+  assert.equal(incomplete.code,3);
+  assert.equal(JSON.parse(incomplete.stdout).failure.code,"bundle.incomplete");
 });

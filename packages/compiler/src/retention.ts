@@ -1,3 +1,4 @@
+import { validateRevisions, type RolloutInputs } from "./deployment-revisions.js";
 import { parseRuntimeManifestV2, type ContractIssue, type ContractResult } from "@0disoft/mensor-contract";
 import {
   comparePair, prepareRevision, prepareServer, reviewedMoves, verdict,
@@ -16,12 +17,22 @@ export interface RetainedManifest {
   readonly currentRenames?: string;
 }
 
-export interface RetentionInputs {
+interface RetentionOptions {
   readonly root: string;
-  readonly baseline: string;
-  readonly current: string;
   readonly retained: readonly RetainedManifest[];
   readonly fullServers?: readonly Target[];
+}
+
+export interface RetentionInputs extends RetentionOptions {
+  readonly baseline: string;
+  readonly current: string;
+}
+
+export interface RetentionBundles extends RetentionOptions {
+  readonly baselineBundle: string;
+  readonly currentBundle: string;
+  readonly baseline?: never;
+  readonly current?: never;
 }
 
 export interface RetentionComparison {
@@ -103,13 +114,37 @@ function assess(
 }
 
 export async function compareRetained(
-  options: RetentionInputs, baseline: string, current: string,
+  options: RetentionOptions, baseline: string, current: string,
   read: (file: string, limit: number) => Promise<string>,
 ): Promise<ContractResult<RetentionReport>> {
   const before = server(baseline, "Baseline server manifest");
   if (!before.ok) return before;
   const after = server(current, "Current server manifest");
   if (!after.ok) return after;
+  return compareServers(options, before.value, after.value, read);
+}
+
+export async function compareRetainedBundles(
+  options: RetentionOptions, inputs: RolloutInputs, read: (file: string, limit: number) => Promise<string>,
+): Promise<ContractResult<RetentionReport>> {
+  const revisions = validateRevisions(inputs);
+  if (!revisions.ok) return invalidArtifact("Server bundles", revisions.issues);
+  const { baseline, current } = revisions.value;
+  for (const side of options.fullServers ?? []) {
+    const record = side === "baseline" ? inputs.baselineInclusion : inputs.currentInclusion;
+    if (record !== undefined) {
+      return invalid("Cannot declare " + side + " complete. Its inclusion.json records a partial selection. " +
+        "Omit --full-server " + side + " or supply a complete bundle.");
+    }
+  }
+  return compareServers(options, prepareServer(baseline, createContentDigest(inputs.baseline)),
+    prepareServer(current, createContentDigest(inputs.current)), read);
+}
+
+async function compareServers(
+  options: RetentionOptions, before: ReturnType<typeof prepareServer>, after: ReturnType<typeof prepareServer>,
+  read: (file: string, limit: number) => Promise<string>,
+): Promise<ContractResult<RetentionReport>> {
   const seen = new Map<string, number>();
   const retained: RetentionReport["retained"][number][] = [];
   let remaining = 32 * MiB;
@@ -146,14 +181,14 @@ export async function compareRetained(
       const result = assess(pages, target, options.fullServers?.includes(name) === true, moves);
       return result.ok ? result : invalidArtifact(pair, result.issues);
     };
-    const left = await check("baseline", before.value, source.baselineRenames);
+    const left = await check("baseline", before, source.baselineRenames);
     if (!left.ok) return left;
-    const right = await check("current", after.value, source.currentRenames);
+    const right = await check("current", after, source.currentRenames);
     if (!right.ok) return right;
     retained.push({ digest, baseline: left.value, current: right.value });
   }
   return { ok: true, value: {
-    schemaVersion: 1, kind: "retention-check", baseline: before.value.digest, current: after.value.digest,
+    schemaVersion: 1, kind: "retention-check", baseline: before.digest, current: after.digest,
     status: verdict(retained.flatMap(entry => [entry.baseline, entry.current])), retained,
   } };
 }

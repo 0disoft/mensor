@@ -108,13 +108,13 @@ Options:
   --order-template         Print an editable JSON order for a planned rollout.
   --verify-orders <path>   Check 1 to 50 orders. Repeat per file, optionally with --json.
   --verify-order <path>    Verify a proposed rollout and rollback order.
-  --baseline-bundle <dir>  Baseline deployment bundle for rollout.
-  --current-bundle <dir>   Current deployment bundle instead of four file paths.
+  --baseline-bundle <dir>  Baseline bundle for rollout or retention-check.
+  --current-bundle <dir>   Current bundle for rollout or retention-check.
   --baseline-index <path>  Baseline impact index for rollout.
   --current-index <path>   Current impact index for rollout.
   --retained <path>  Earlier page manifest for retention-check. Repeat 1 to 5 times.
   --retained-renames <n>:<baseline|current>:<path>  Reviewed moves for one retained pair.
-  --full-server <baseline|current>  Declare a complete POST inventory for retention-check.
+  --full-server <baseline|current>  Declare complete POST coverage. Partial bundles are ineligible.
   --baseline <path>  Baseline for compare, compatibility, retention-check, rollout or impact.
   --current <path>   Current artifact (root-relative).
   --renames <path>   Reviewed action moves for compare, impact, compatibility or rollout.
