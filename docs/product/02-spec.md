@@ -1,5 +1,7 @@
 # Product Specification
 
+A user may edit a proposed rollout without changing the constraints used to judge it. Each review result preserves its own retained evidence. Legacy fixtures require explicit replay.
+
 ## 2.4 mixed deployment recovery
 
 Recovery checks a proposed route sequence from observed mixed providers to an explicit target. Previously open and newly exposed pages remain active. Unknown ownership prevents approval. The checker never executes deployment or validates database or session recovery. See the [recovery guide](../releasing/2.4.0.md).

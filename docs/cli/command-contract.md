@@ -1,5 +1,7 @@
 # Command Contract
 
+A valid 1.x feature on the default check exits 2 with a FeatureContract v2 migration hint. Use `mensor migration-v1 check` only for replay. Unknown commands exit 2 with a help hint.
+
 ## 2.4 mixed deployment recovery
 
 Use `mensor recovery-check . --recovery recovery.json --json` for a read-only mixed-state check. It accepts one explicit proposal. Exit codes are 0 for static success, 1 for a conflict, 2 for manual review or invalid input. Inspect kind, status, conflict and unchecked. See the [recovery guide](../releasing/2.4.0.md).

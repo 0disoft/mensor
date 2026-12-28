@@ -377,7 +377,10 @@ async function checkProjectInternal(
       const featureText = await readSource(safeFeatureContractPath);
       const featureResult = identities ? parseFeatureContractV2(featureText) : parseFeatureContract(featureText);
       if (!featureResult.ok) {
-        return contractFailure(safeFeatureContractPath, featureResult.issues);
+        const hint = identities && parseFeatureContract(featureText).ok
+          ? " Mensor 2.x requires FeatureContract v2. Assign reviewed persistentId values via migrateFeature or use migration-v1 for replay."
+          : "";
+        return contractFailure(safeFeatureContractPath, featureResult.issues, hint);
       }
       const feature = featureResult.value;
       if (feature.version === 2) {
@@ -979,11 +982,12 @@ function compareDiagnostics(left: Diagnostic, right: Diagnostic): number {
 function contractFailure(
   file: string,
   issues: readonly ContractIssue[],
+  hint = "",
 ): CheckProjectFailure {
   return failure({
     kind: "configuration",
     code: "contract.invalid",
-    message: `Contract file ${JSON.stringify(file)} is invalid.`,
+    message: `Contract file ${JSON.stringify(file)} is invalid.` + hint,
     file,
     issues,
   });

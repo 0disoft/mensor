@@ -98,7 +98,10 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       return output(await buildRevision({ ...options, output: values.out, parent: directory && id ? { directory, id } : null,
         ...(values.feature ? { features: values.feature } : {}) }));
     }
-    if (!["rollout","retention-check","release-review"].includes(command) || (values.pack !== undefined) === (values.context !== undefined) ||
+    if (!["rollout","retention-check","release-review"].includes(command)) {
+      throw new Error("Unknown command. Run mensor --help for supported commands.");
+    }
+    if ((values.pack !== undefined) === (values.context !== undefined) ||
         !(values.pack ?? values.context)) {
       throw new Error("Use mensor --help. Supply exactly one --context or --pack.");
     }

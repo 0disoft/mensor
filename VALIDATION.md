@@ -1,5 +1,7 @@
 # Validation
 
+The [2.4 release review](docs/releasing/2.4.0-review.md) records local scope and pending external gates. The package and registry smoke scripts share scripts/lib/persistent-consumer.mjs. Both check default 2.x workflows separately from migration-only commands.
+
 ## 2.4 mixed deployment recovery
 
 The compiler rollout and release-review suites check a three-provider recovery with a fourth target, all interruption masks and remaining permutations, active tabs, partial ownership and atomic swaps. Run scripts/smoke-recovery.mjs with installed 2.0, 2.3 and 2.4 sets on Node 22 and 24. See the [recovery guide](docs/releasing/2.4.0.md).

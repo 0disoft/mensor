@@ -62,7 +62,7 @@ async function fixture(size) {
 async function compareCli(inputs, orders) {
   const root = await mkdtemp(path.join(tmpdir(), "mensor-cli-orders-"));
   try {
-    const bin = fileURLToPath(new URL("../packages/cli/dist/src/bin.js", import.meta.url));
+    const bin = fileURLToPath(new URL("../packages/cli/dist/src/migration-bin.js", import.meta.url));
     const flags = [bin, "rollout", root, "--baseline", "baseline", "--current", "current",
       "--baseline-index", "baselineIndex", "--current-index", "currentIndex", "--json"];
     for (const [name, text] of Object.entries(inputs)) await writeFile(path.join(root, name), text);

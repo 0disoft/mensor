@@ -43,12 +43,24 @@ export type PersistentRuntimeOptions = Omit<ReferenceRuntimeOptions, "manifest" 
   readonly guards: Readonly<Record<string, import("./types.js").ActionGuard>>;
 };
 
+function freezeManifestTree(value: unknown): void {
+  if (value === null || typeof value !== "object") return;
+  for (const child of Object.values(value)) freezeManifestTree(child);
+  Object.freeze(value);
+}
+
 export function createPersistentRuntime(options: PersistentRuntimeOptions) {
-  const result = parseRuntimeManifestV3(serializeRuntimeManifestV3(options.manifest));
+  let result;
+  try {
+    result = parseRuntimeManifestV3(serializeRuntimeManifestV3(options.manifest));
+  } catch {
+    throw new ReferenceRuntimeConfigurationError("Invalid v3 manifest.");
+  }
   if (!result.ok) throw new ReferenceRuntimeConfigurationError("Invalid v3 manifest.");
   const manifest = result.value;
   const guards = { ...options.guards };
-  validateRegistry(manifest, guards);
+  freezeManifestTree(manifest);
+  validateRegistry(manifest, guards, "Guard");
   return serve(manifest, { ...options, handlers: { ...options.handlers },
     actionGuard: context => guards[context.actionId]!(context) });
 }
@@ -203,17 +215,18 @@ function canonicalManifest(manifest: RuntimeManifestV2): RuntimeManifestV2 {
 function validateRegistry(
   manifest: RuntimeManifestV2 | RuntimeManifestV3,
   handlers: Readonly<Record<string, unknown>>,
+  registry: "Handler" | "Guard" = "Handler",
 ): void {
   const expected = [...manifest.actions.map((action) => action.handlerId)].sort();
   const actual = Object.keys(handlers).sort();
   if (JSON.stringify(expected) !== JSON.stringify(actual)) {
     throw new ReferenceRuntimeConfigurationError(
-      "Handler registry ids must exactly match the runtime manifest.",
+      registry + " registry ids must exactly match the runtime manifest.",
     );
   }
   for (const handler of Object.values(handlers)) {
     if (typeof handler !== "function") {
-      throw new ReferenceRuntimeConfigurationError("Every registered handler must be a function.");
+      throw new ReferenceRuntimeConfigurationError("Every registered " + registry.toLowerCase() + " must be a function.");
     }
   }
 }

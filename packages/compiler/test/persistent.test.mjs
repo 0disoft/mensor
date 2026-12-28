@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { buildRevision, checkProject, prepareReview, rules, traceImpact, compareEvidence,
   migrateFeature, draftIdentityMap } from "@0disoft/mensor-compiler";
-import { createReferenceRuntime } from "../../reference-runtime/dist/src/public.js";
+import { createReferenceRuntime, ReferenceRuntimeConfigurationError } from "../../reference-runtime/dist/src/public.js";
 import { runCli } from "../../cli/dist/src/public.js";
 import { parseCheckOutputV4, parseImpactIndexV2, parseRuntimeManifestV3, parseEvidenceSnapshotV2,
   serializeRuntimeManifestV2, actionRegistryKey } from "@0disoft/mensor-contract";
@@ -74,6 +74,11 @@ test("v2 dogfood binds handlers and guards to identity across label moves", asyn
   assert.throws(() => createReferenceRuntime({ manifest: current, handlers, guards: { old: guards[id] } }));
   assert.throws(() => createReferenceRuntime({ manifest: current, handlers: { old: handlers[id] }, guards }));
   const runtime = createReferenceRuntime({ manifest: current, handlers, guards });
+  assert.throws(() => createReferenceRuntime({ manifest: {}, handlers, guards }), ReferenceRuntimeConfigurationError);
+  assert.throws(() => createReferenceRuntime({ manifest: current, handlers, guards: {} }), /Guard registry/);
+  assert.throws(() => { runtime.manifest.actions[0].handlerId = "act_99999999"; }, TypeError);
+  assert.ok(Object.isFrozen(runtime.manifest.actions[0].input));
+  assert.equal(Object.isFrozen(current.actions[0]), false);
   assert.equal((await runtime.handle(new Request("https://app/"))).status, 200);
   const post = title => new Request("https://app/tasks", { method: "POST", body: new URLSearchParams({ title }) });
   assert.equal(await (await runtime.handle(post("red"))).text(), "red");
@@ -121,6 +126,11 @@ test("context binds scope and history, empty differs from unknown, stale orders 
   assert.throws(() => retained.verify(order));
   const failed = retained.verify(JSON.stringify(retained.summary.template));
   assert.equal(failed.status, "failed");
+  retained.retention.retained.length = 0;
+  const editedResult = retained.verify(JSON.stringify(retained.summary.template));
+  editedResult.retention.retained.length = 0;
+  const repeated = retained.verify(JSON.stringify(retained.summary.template));
+  assert.equal(repeated.retention.retained.length, 1);
   assert.equal(JSON.stringify(failed).includes("private-value"), false);
   assert.equal((await cli(...args)).code, 2);
 });
@@ -195,6 +205,12 @@ test("v2 checks every forward and rollback permutation, including rollback-only 
     }
     assert.equal(passed, 6);
   }
+  const unsafe = JSON.stringify({ ...template, forward: template.rollback });
+  assert.equal(review.verify(unsafe).status, "failed");
+  const edited = await prepareReview(root, "review.json");
+  for (const edge of edited.summary.constraints) edge.first = edge.then;
+  for (const group of edited.summary.template.forward) group.length = 0;
+  assert.equal(edited.verify(unsafe).status, "failed");
   context.atomic = [routes.slice(0,2)];
   await writeFile(path.join(root,"review.json"),JSON.stringify(context));
   const grouped = await prepareReview(root,"review.json");

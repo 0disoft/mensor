@@ -1,5 +1,7 @@
 # Public API
 
+createReferenceRuntime validates and freezes its private v3 manifest copy. Invalid manifests and registry mismatches throw ReferenceRuntimeConfigurationError. Editing a prepared review summary, template or previous result cannot alter subsequent verification. Save an edited order separately and verify its serialized text against the original context.
+
 ## 2.4 mixed deployment recovery
 
 The compiler exports checkRecovery(root, file) and RecoveryReport. The promise resolves to a static verdict or rejects invalid evidence. The contract package adds RecoveryV1, RouteProvider and validateRecoveryV1. No existing order or state shape changes. See the [recovery guide](../releasing/2.4.0.md).

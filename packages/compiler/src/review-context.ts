@@ -169,7 +169,7 @@ export async function reviewInputs(root: string, input: ReturnType<typeof parseC
     const failed = status === "blocked" || status === "conflict" || historyStatus === "failed";
     const passed = status === "verified" && historyStatus === "passed";
     return { ...bindings, kind: "release-review", orderId: digest(text),
-      status: failed ? "failed" : passed ? "passed" : "manual", retention,
+      status: failed ? "failed" : passed ? "passed" : "manual", retention: structuredClone(retention),
       order: { status, conflict, forward: conflict?.direction === "forward" ? "conflict" :
         status === "verified" || conflict ? "verified" : "unchecked",
         rollback: conflict?.direction === "rollback" ? "conflict" : status === "verified" ? "verified" : "unchecked" },
@@ -201,5 +201,5 @@ export async function reviewInputs(root: string, input: ReturnType<typeof parseC
     }
     return results;
   }
-  return { summary, retention, verify, verifyFiles, rebindDraft };
+  return { summary: structuredClone(summary), retention: structuredClone(retention), verify, verifyFiles, rebindDraft };
 }

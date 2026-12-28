@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { cp, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run, capture) {
+  await cp(path.join(repositoryRoot, "fixtures/valid/tiny-tasks"), path.join(consumerRoot, "persistent"), { recursive: true });
+  const featurePath = path.join(consumerRoot, "persistent/src/features/tasks/feature.mensor.jsonc");
+  const persistent = JSON.parse(await readFile(featurePath, "utf8"));
+  persistent.version = 2;
+  persistent.actions[0].persistentId = "act_consumer1";
+  await writeFile(featurePath, JSON.stringify(persistent));
+  const official = path.join(consumerRoot, "node_modules/@0disoft/mensor-cli/dist/src/bin.js");
+  const legacy = await capture(process.execPath, [official, "check", "valid", "--json"], consumerRoot);
+  assert.equal(legacy.code, 2);
+  assert.match(JSON.parse(legacy.stdout).failure.message, /FeatureContract v2.*migration-v1/);
+  const unknown = await capture(process.execPath, [official, "unknown", "--json"], consumerRoot);
+  assert.equal(unknown.code, 2);
+  assert.match(JSON.parse(unknown.stdout).failure.message, /Unknown command/);
+  const published = await capture(process.execPath, [official, "bundle", "persistent", "--genesis", "--out", "first", "--json"], consumerRoot);
+  assert.equal(published.code, 0, published.stdout || published.stderr);
+  assert.equal(JSON.parse(published.stdout).scope, "full");
+  await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
+import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
+import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
+assert.equal((await checkProject({root:"persistent"})).schemaVersion, 4);
+const manifest = parseRuntimeManifestV3(await readFile("persistent/first/manifest.json","utf8")).value;
+const runtime = createReferenceRuntime({manifest, handlers:{act_consumer1: () => ({kind:"html",body:"ok"})},
+  guards:{act_consumer1: () => ({allowed:true})}});
+assert.equal(runtime.manifest.actions[0].id,"act_consumer1");
+const { writeFile } = await import("node:fs/promises");
+const first = {directory:"first",id:"${JSON.parse(published.stdout).id}"};
+const second = await buildRevision({root:"persistent",output:"next",parent:first});
+await writeFile("persistent/lineage.json",JSON.stringify({schemaVersion:1,chain:[first,{directory:"next",id:second.id}],merges:[]}));
+const report = await analyzeHistory("persistent","lineage.json");
+assert.equal(report.kind,"action-history");
+assert.deepEqual(report.findings,[]);
+const part = await buildRevision({root:"persistent",output:"part",parent:first,features:["tasks"]});
+await writeFile("persistent/parts.json",JSON.stringify({schemaVersion:1,inventoryId:part.inventoryId,parts:[{directory:"part",id:part.id}]}));
+const composition = await composeRevisions("persistent","parts.json","composed");
+assert.equal(composition.status,"complete");
+assert.equal(composition.releaseId,second.id);
+await writeFile("persistent/review.json",JSON.stringify({schemaVersion:1,baseline:first,
+  current:{directory:"composed",id:composition.releaseId},policy:part.rules,scope:"tasks",
+  atomic:[],history:{known:true,reason:"test",active:[]}}));
+const original = await prepareReview("persistent","review.json");
+await packReview("persistent","review.json","review.pack");
+const packed = await preparePackedReview("persistent","review.pack");
+const order = JSON.stringify(original.summary.template);
+assert.deepEqual(packed.verify(order),original.verify(order));
+const { start, target } = original.summary;
+await writeFile("persistent/recovery.json",JSON.stringify({schemaVersion:1,scope:"tasks",policy:part.rules,
+  revisions:[first,{directory:"composed",id:second.id}],start:target,target:start,
+  absent:{start:[],target:[]},atomic:[],steps:[start.map(row=>row.route)],history:{known:true,reason:"checked",active:[]}}));
+const recovery = await checkRecovery("persistent","recovery.json");
+assert.equal(recovery.kind,"recovery-check");
+assert.equal(recovery.status,"manual");
+assert.equal(recovery.checked.length,2);
+`);
+  await run(process.execPath, ["persistent-smoke.mjs"], consumerRoot);
+}

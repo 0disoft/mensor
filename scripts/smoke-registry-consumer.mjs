@@ -1,3 +1,4 @@
+import { checkPersistentConsumer } from "./lib/persistent-consumer.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
@@ -84,8 +85,8 @@ try {
     `import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseCheckOutputV2, parseRouteIndex, serializeRouteIndex } from "@0disoft/mensor-contract";
-import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
+import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli/migration-v1";
+import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime/migration-v1";
 import { extractHonoJsxFormDocument } from "@0disoft/mensor-compiler/hono-jsx";
 
 const jsx = extractHonoJsxFormDocument("view.tsx", 'const view = <><h1>Smoke</h1><form id="smoke" /></>;');
@@ -239,6 +240,7 @@ assert.equal(await response.text(), "ok\\n");
   }
 
   await run(process.execPath, ["contract-smoke.mjs"], consumerRoot);
+  await checkPersistentConsumer(repositoryRoot, consumerRoot, run, capture);
   const cliEntrypoint = path.join(
     consumerRoot,
     "node_modules",
@@ -246,7 +248,7 @@ assert.equal(await response.text(), "ok\\n");
     "mensor-cli",
     "dist",
     "src",
-    "bin.js",
+    "migration-bin.js",
   );
   const valid = await capture(
     process.execPath,

@@ -70,8 +70,8 @@ jobs:
           trap 'rm -f "$candidate"' EXIT
           for fixture in tiny-tasks hono-static-tasks node-static-rsvp; do
             echo "Reviewing $fixture"
-            node "$cli" snapshot "fixtures/valid/$fixture" --json > "$candidate" || test "$?" -le 2
-            node "$cli" compare --baseline "scripts/evidence-baselines/$fixture.json" --current "${candidate#./}" --json
+            node "$cli" migration-v1 snapshot "fixtures/valid/$fixture" --json > "$candidate" || test "$?" -le 2
+            node "$cli" migration-v1 compare --baseline "scripts/evidence-baselines/$fixture.json" --current "${candidate#./}" --json
           done
 
   docker-integration:

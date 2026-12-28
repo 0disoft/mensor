@@ -29,6 +29,37 @@ pnpm add --save-dev @0disoft/mensor-cli@2.4.0
 
 See [2.4 recovery checks](docs/releasing/2.4.0.md) for interrupted deployments, [2.3 packed review](docs/releasing/2.3.0.md) for portable review and [2.2 composition](docs/releasing/2.2.0.md) for partial bundles and [2.1 action history](docs/releasing/2.1.0.md) for multi-generation checks. Read the [2.0 migration and rollback guide](docs/releasing/2.0.0.md) before using this local candidate. Release approval is pending.
 
+## First local 2.x check
+
+Run `pnpm run build` at the repository root. Save this as `trial.mjs` there.
+It creates a fresh example beside the pinned 1.x app and stops if that directory exists.
+The fixed ID belongs only to this demo. Use the [reviewed identity map](docs/releasing/2.0.0.md) for existing projects.
+
+```js
+import fs from "node:fs";
+const root = "examples/mensor-trial";
+fs.mkdirSync(root);
+fs.cpSync("examples/dogfood-tasks", root, { recursive: true });
+const file = root + "/src/features/tasks/feature.mensor.jsonc";
+const feature = JSON.parse(fs.readFileSync(file, "utf8"));
+feature.version = 2;
+feature.$schema = feature.$schema.replace("feature-contract-v1", "feature-contract-v2");
+feature.actions[0].persistentId = "act_taskdemo1";
+feature.actions[0].form.documentPath = "/";
+fs.writeFileSync(file, JSON.stringify(feature, null, 2));
+```
+
+```sh
+node trial.mjs
+node packages/cli/dist/src/bin.js check examples/mensor-trial --json
+node packages/cli/dist/src/bin.js bundle examples/mensor-trial --genesis --out first --json
+```
+
+Expect schemaVersion 4 and status passed, then scope full and a release ID.
+Keep that ID with `examples/mensor-trial/first/release.json`. Use it as
+`--parent-id` with `--parent first` and a fresh output for the next revision.
+Remove the trial script and example when finished. See the [release review](docs/releasing/2.4.0-review.md).
+
 ## 1.x replay reference
 
 The examples below document the previous contract. Use the pinned 1.23.0 tools or prefix commands with `mensor migration-v1` in a separate evaluation directory.

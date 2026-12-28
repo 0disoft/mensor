@@ -1,5 +1,7 @@
 # System Boundary
 
+The runtime freezes the parsed v3 manifest before indexing routes. Prepared reviews isolate caller-visible plans and retention rows from the verifier. CI compares pinned 1.x evidence through migration-v1 and exercises default 2.x exports with installed packages.
+
 ## 2.4 mixed deployment recovery
 
 Recovery reads pinned release inventories and the same provider rows as rollout. It validates ancestry and ownership, uses orderedComponents to preserve atomic changes, and rechecks active submissions against each changed POST. It reports the first conflict and unchecked interval without writing deployment state. See the [recovery guide](../releasing/2.4.0.md).
