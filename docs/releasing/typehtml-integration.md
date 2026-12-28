@@ -37,3 +37,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 7 correlate pinned history and impact with TypeHTML changes
 
 06 b0114b5. Strict build and four tests passed. Mensor analyzeHistory, traceImpact and compareEvidence use pinned endpoints. TypeHTML compareForms and reviewEditTransition retain separate evidence. Reused names and missing lineage are manual. An initial test with an empty required hidden field was correctly rejected by historical replay. Positive replay uses fixed non-secret fixture values. No new ID allocation or implicit v3 migration. Next benchmark verified reuse.
+
+## 8 reuse Doctor results per graph and bind analysis evidence
+
+07 553e25e. Strict compile and 5 tests passed. Run node packages/typehtml-integration/benchmark.mjs sequential, full and warm separately. Node 24.24 i5-11400F, one 219-byte document, 100% repeated, 3 warmups + 20 samples each. p50/p95 ms and peak RSS KiB respectively 36.21/45.44/146184, 18.37/23.34/134076, 18.31/22.61/134108. All hashes 10072bb2…1192c. Combined p50 improved 49.3%, warm vs sequential 49.4%, warm vs full only 0.35% (40% incremental target NOT established). Memory within 10% here only. Always recheck Mensor inputs. Per graph/environment bounded process cache, no persisted checkpoints. Next validate release context separately.

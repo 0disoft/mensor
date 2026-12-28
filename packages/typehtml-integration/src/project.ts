@@ -72,7 +72,24 @@ import { createHash } from "node:crypto";
 export type Request = {root:string; graph:Graph; build:string; mapping:readonly Mapping[]; artifact:string};
 export const digest = (data:string) => createHash("sha256").update(data).digest("hex");
 
-export async function inspectProject(request: Request) {
+type Reports = Map<string,Awaited<ReturnType<typeof doctor>>>;
+export function createInspector(environment:string) {
+  if (!/^[a-zA-Z0-9_.-]{1,80}$/.test(environment)) throw new TypeError("Invalid environment.");
+  // Only immutable compiled graphs share results in this module instance.
+  const cache = new WeakMap<Graph,Reports>();
+  return async (request:Request) => {
+    const graph = request.graph;
+    let entries = cache.get(graph);
+    if (!entries) { entries = new Map(); cache.set(graph,entries); }
+    return inspect(request,environment,entries);
+  };
+}
+
+export function inspectProject(request:Request, environment="local") {
+  return createInspector(environment)(request);
+}
+
+async function inspect(request: Request, environment:string, entries:Reports) {
   const {root,graph,build,mapping,artifact} = request;
   const link = verifyLink(artifact,graph,build,mapping);
   const analysis = await analyzeProject({root});
@@ -92,7 +109,14 @@ export async function inspectProject(request: Request) {
     if (!documents.has(file)) {
       const html = await readArtifact(root,file);
       if ("sha256:"+digest(html) !== row.form.contentDigest) throw new Error("Template changed during inspection.");
-      documents.set(file,await doctor(graph,html));
+      const key = JSON.stringify([root,file,build,link.contractDigest,row.form.contentDigest]);
+      let result = entries.get(key);
+      if (!result) {
+        result = await doctor(graph,html);
+        if (entries.size >= 32) entries.clear();
+        entries.set(key,result);
+      }
+      documents.set(file,structuredClone(result));
     }
     if (!documents.get(file)!.actions.includes(item.actionDigest)) flag("missing-form");
   }
@@ -107,5 +131,8 @@ export async function inspectProject(request: Request) {
   const blocked = report.status === "failed" || typehtml.some(d=>d.report.problems.length);
   const status = blocked ? "blocked" : reasons.size || report.status !== "passed" || !typehtml.length ? "manual" : "checked";
   return {format:"mensor-typehtml-check/1",scope:"static-links-only",status,link,
+    evidence:{environment,build,scope:"static-links-only",analysisId:report.analysisId,
+      contract:graph.digest,documents:typehtml.map(d=>({file:d.file,source:d.report.source,format:d.report.format}))},
+    snapshot:analysis.snapshot,impact:analysis.impact,
     reasons:[...reasons],diagnostics,mensor:report,typehtml};
 }
