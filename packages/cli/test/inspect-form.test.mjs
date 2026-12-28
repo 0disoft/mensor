@@ -132,3 +132,18 @@ test("inspection hides external URLs after browser whitespace normalization", as
   assert.doesNotMatch(json.stdout + human.stdout,/example\.org|private/);
   assert.deepEqual(JSON.parse(json.stdout).forms.map(f=>f.action),["[external]","[external]","[external]","/tasks"]);
 });
+
+test("form inspection reads the requested HTML even when the same options are reused", async t => {
+  const root = await workspace(t);
+  for (const id of ["first","second"]) {
+    await writeFile(path.join(root,id+".html"), '<form id="'+id+'"></form>');
+  }
+  const options = {root,source:"first.html"};
+  const first = inspectForm(options);
+  options.source = "second.html";
+  const second = inspectForm(options);
+  options.source = "missing.html";
+  const reports = await Promise.all([first,second]);
+  assert.deepEqual(reports.map(result => [result.report.source,result.report.forms[0].id]),
+    [["first.html","first"],["second.html","second"]]);
+});

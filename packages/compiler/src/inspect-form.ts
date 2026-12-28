@@ -34,8 +34,8 @@ function actionPath(action: string): string {
 
 export async function inspectForm(options: { readonly root: string; readonly source: string }): Promise<FormInspectionResult> {
   try {
-    const root = await assertProjectRoot(options.root);
     const source = options.source;
+    const root = await assertProjectRoot(options.root);
     const html = await readProjectFile(root, source, 1_048_576);
     const document = extractStaticHtmlFormDocument(source, html);
     const counts = new Map<string, number>();
