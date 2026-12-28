@@ -14,7 +14,7 @@ import type {
 
 import type { FormFact } from "./form-facts.js";
 import { formFactsForLinkedForm } from "./form-index-semantics.js";
-import type { FormIndex } from "./form-index.js";
+import type { FormDocumentFact } from "./form-index.js";
 import {
   actionFormPropertyRange,
   actionFormCodecPropertyRange,
@@ -34,7 +34,7 @@ export function checkFeatureForms(options: {
   readonly featureContractPath: string;
   readonly featureText: string;
   readonly feature: FeatureContract;
-  readonly formIndex: FormIndex;
+  readonly documents: ReadonlyMap<string, FormDocumentFact>;
 }): readonly Diagnostic[] {
   const featureRoot = path.posix.dirname(options.featureContractPath);
   const diagnostics: Diagnostic[] = [];
@@ -50,7 +50,7 @@ export function checkFeatureForms(options: {
     );
     const projectTemplate = joinProjectPath(featureRoot, templateFile);
     const matchingForms = formFactsForLinkedForm(
-      options.formIndex,
+      options.documents,
       projectTemplate,
       action.form.id,
     );

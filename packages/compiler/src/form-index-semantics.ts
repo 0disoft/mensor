@@ -16,11 +16,13 @@ import type {
 import { compareText, InputFailure } from "./paths.js";
 
 export function formFactsForLinkedForm(
-  index: FormIndex,
+  index: FormIndex | ReadonlyMap<string, FormDocumentFact>,
   documentPath: string,
   formId: string,
 ): readonly FormFact[] {
-  const document = index.documents.find((entry) => entry.path === documentPath);
+  const document = "documents" in index
+    ? index.documents.find((entry) => entry.path === documentPath)
+    : index.get(documentPath);
   if (document === undefined) {
     throw new InputFailure(
       "configuration",

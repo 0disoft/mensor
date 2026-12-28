@@ -465,9 +465,12 @@ async function checkProjectInternal(
           }
         }
       }
-      const indexedPaths = new Set(formIndex.documents.map((document) => document.path));
+    }
+
+    const documents = new Map(formIndex.documents.map(document => [document.path, document]));
+    if (project.formIndex !== undefined) {
       const missingTemplate = projectTemplatePaths.find((template) =>
-        !indexedPaths.has(template)
+        !documents.has(template)
       );
       if (missingTemplate !== undefined) {
         throw new InputFailure(
@@ -536,11 +539,11 @@ async function checkProjectInternal(
             featureContractPath: parsedFeature.path,
             featureText: parsedFeature.text,
             feature: parsedFeature.feature,
-            formIndex,
+            documents,
           }),
         ),
       );
-      const evidence = await collectEvidence(parsedFeature.feature, parsedFeature.path, formIndex, routeIndex, discovered, sourceFacts, local, reused);
+      const evidence = await collectEvidence(parsedFeature.feature, parsedFeature.path, documents, routeIndex, discovered, sourceFacts, local, reused);
       return { actions: evidence, diagnostics: local };
     };
 
@@ -597,7 +600,7 @@ async function checkProjectInternal(
       summary: { errorCount: diagnostics.length, warningCount: 0 },
     };
     const manifest = project.deployment === "manifest" && report.status === "passed"
-      ? await createRuntimeManifestV2(parsedFeatures, readSource, producerVersion, analysisId, project.emitPages !== false, formIndex)
+      ? await createRuntimeManifestV2(parsedFeatures, readSource, producerVersion, analysisId, project.emitPages !== false, documents)
       : undefined;
     if (pass) await pass.finish(report, [...sourceTextCache.keys()], inputs, formIndex, project.formIndex !== undefined, snapshot, maxFileBytes);
     return {
@@ -655,7 +658,7 @@ async function createRuntimeManifestV2(
   producerVersion: string,
   analysisId: ContentDigest,
   emitPages: boolean,
-  formIndex: FormIndex,
+  documents: ReadonlyMap<string, FormIndex["documents"][number]>,
 ): Promise<RuntimeManifestV2> {
   const pagesByRoute = new Map<string, RuntimePage>();
   const actionRoutes = new Set<string>();
@@ -688,7 +691,7 @@ async function createRuntimeManifestV2(
 
       if (emitPages && action.form.documentPath !== undefined) {
         const template = joinProjectPath(featureRoot, action.form.template);
-        if (!template.endsWith(".html") || formIndex.documents.find(d => d.path === template)?.sourceKind !== "mensor/static-html") {
+        if (!template.endsWith(".html") || documents.get(template)?.sourceKind !== "mensor/static-html") {
           throw new InputFailure("configuration", "runtime_manifest.non_static_page",
             "A runtime page must use a static HTML template.", template);
         }

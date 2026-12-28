@@ -7,7 +7,7 @@ import type { VerifiedRouteIndex } from "./route-index.js";
 import type { SourceFactIndex } from "./source-fact-index.js";
 
 export async function collectEvidence(
-  feature: FeatureContract, contract: string, forms: FormIndex, routes: VerifiedRouteIndex | undefined,
+  feature: FeatureContract, contract: string, documents: ReadonlyMap<string, FormIndex["documents"][number]>, routes: VerifiedRouteIndex | undefined,
   discovered: ReadonlySet<string>, sources: SourceFactIndex, diagnostics: DiagnosticV3[],
   reused?: ReadonlyMap<string, ActionEvidence>,
 ): Promise<ActionEvidence[]> {
@@ -17,7 +17,7 @@ export async function collectEvidence(
     const cached = reused?.get(action.id);
     if (cached) { evidence.push(cached); continue; }
     const template = joinProjectPath(root, action.form.template);
-    const document = forms.documents.find(d => d.path === template)!;
+    const document = documents.get(template)!;
     // checkFeatureForms has already established a unique linked form.
     const form = document.forms.find(f => f.identity.state === "known" && f.identity.value === action.form.id)!;
     const file = joinProjectPath(root, action.handler.file);
