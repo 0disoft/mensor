@@ -236,3 +236,26 @@ test("route and field inspection parse each distinct page just once", t => {
   assert.deepEqual(parse.mock.calls.map(call => call.arguments[0]),
     [before.pages[0].html, after.pages[0].html]);
 });
+
+test("unchanged pages share parsing but still check both server contracts", t => {
+  const parse = t.mock.method(Parser, "parse");
+  const before = release();
+  const after = release({ name: "renamed", html: before.pages[0].html });
+  const report = compare(before, after);
+  assert.equal(parse.mock.callCount(), 1);
+  assert.deepEqual(report.pairs.map(pair => pair.status),
+    ["compatible", "incompatible", "compatible", "incompatible"]);
+  assert.ok(report.pairs[3].forms[0].issues.some(issue => issue.code === "unexpected"));
+});
+
+test("identical current-document forms resolve against each page path", () => {
+  const html = '<form id="pick" method="post"><input type="hidden" name="choice" value="red"></form>';
+  const before = release({ html });
+  const after = release({ html });
+  after.pages[0].path = "/other";
+  after.pages[0].id = '["page","/other"]';
+  const report = compare(before, after);
+  assert.equal(report.pairs[0].status, "compatible");
+  assert.equal(report.pairs[3].forms[0].path, "/other");
+  assert.deepEqual(report.pairs[3].forms[0].issues, [{ code: "missing-post" }]);
+});

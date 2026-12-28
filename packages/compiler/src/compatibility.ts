@@ -66,9 +66,19 @@ export function compareDeployments(
   if (!before.ok) return before;
   const after = parseRuntimeManifestV2(current);
   if (!after.ok) return after;
+  // Only the submission model depends solely on page path and HTML.
+  // Routes, action identities and server checks remain revision-specific.
+  const pages = new Map<string, { html: string; forms: ReturnType<typeof pageSubmissions> }>();
+  const inspect: typeof pageSubmissions = page => {
+    const previous = pages.get(page.path);
+    if (previous?.html === page.html) return previous.forms;
+    const forms = pageSubmissions(page);
+    pages.set(page.path, { html: page.html, forms });
+    return forms;
+  };
   return comparePrepared(
-    prepareRevision(before.value, createContentDigest(baseline)),
-    prepareRevision(after.value, createContentDigest(current)), renames,
+    prepareRevision(before.value, createContentDigest(baseline), inspect),
+    prepareRevision(after.value, createContentDigest(current), inspect), renames,
   );
 }
 
