@@ -18,6 +18,17 @@ test("route parsing preserves the depth boundary, syntax errors and uppercase TS
   assert.equal(extract("app.get('/view', () => <main />);")[0].path, "/view");
 });
 
+test("type-only wrappers cannot hide a second imported call", () => {
+  const scope = { file: "src/routes.ts", receiver: "app", kind: "hono" };
+  for (const callee of ["other!", "(other as typeof other)", "(<typeof other>other)", "(other satisfies typeof other)"]) {
+    const source = 'import { save, other } from "./actions"; app.post("/save", c => { ' +
+      callee + '(c); return save(c); });';
+    const [route] = extractRouteFacts(scope.file, source, contentDigest(source), scope);
+    assert.equal(route.target, null, callee);
+    assert.equal(route.reason, "no-single-direct-import");
+  }
+});
+
 test("shared route imports retain file-wide shadowing and callback-local ambiguity", () => {
   const scope = { file: "src/routes.ts", receiver: "app", kind: "hono" };
   const source = [

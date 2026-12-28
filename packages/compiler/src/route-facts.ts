@@ -245,8 +245,14 @@ function directTarget(file: ts.SourceFile, imports: ImportIndex, callback: ts.Ex
   let importedCalls = 0;
   while (pending.length) {
     const node = pending.pop()!;
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && bindings.has(node.expression.text)) {
-      if (++importedCalls > 1) return null;
+    if (ts.isCallExpression(node)) {
+      let callee: ts.Expression = node.expression;
+      while (ts.isParenthesizedExpression(callee) || ts.isAsExpression(callee) ||
+          ts.isTypeAssertionExpression(callee) || ts.isNonNullExpression(callee) ||
+          ts.isSatisfiesExpression(callee)) {
+        callee = callee.expression;
+      }
+      if (ts.isIdentifier(callee) && bindings.has(callee.text) && ++importedCalls > 1) return null;
     }
     node.forEachChild(child => { pending.push(child); });
   }
