@@ -45,3 +45,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 9 combine independent deployment and recovery checks
 
 08 7777e7b. Strict tsc6 declaration build and six tests passed after binding the deployment result type to the public prepared verifier. Single and batch recovery, malformed order, foreign pin, build mismatch, missing verification, disabled recovery and confirmed failure exercised. Preflight runs TypeHTML verify including assessRecovery. Gate always requires both engines. Exceptions denote invalid or unverifiable inputs, never approval. No production authorization or v3 evidence substitution. Next verify installed candidate and handoff.
+
+## 10a stabilize Firefox native validation and preview handoff
+
+09 1d52984. Original hosted TypeHTML run 52153704887 and local Firefox timed out awaiting Preview after native required-field validation. Reproduced on the exact view. Escape alone was unreliable. Moving focus to Preview before the unchanged click yielded 422 four times. Firefox development and production hydration and accessibility passed. Chrome and WebKit passed independently. Node --check, Bun typecheck and build passed. No assertion or timeout changed. Chromium without JS also exercised the packed v3 purchase starter (390px, 200/422, preserved quantities, keyboard error link, 303/200 and receipt). Next record package boundaries and local release evidence.

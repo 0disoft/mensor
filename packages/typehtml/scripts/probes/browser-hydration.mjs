@@ -110,6 +110,11 @@ async function verifyNativeView(browser, origin) {
     assert.equal(await field.evaluate(element=>element.validity.valueMissing),true);
     assert.equal(page.url(),origin+'/native-view');
     assert.equal(primaryPosts,0);
+    // Firefox's native required-field popup can intercept the next pointer click.
+    if (browser.browserType().name() === 'firefox') {
+      await previewButton.focus();
+      await page.locator('button:focus').waitFor();
+    }
     const rejected=page.waitForResponse(response=>response.url()===origin+preview.path);
     await previewButton.click();
     const invalidEvidence=await observe(await rejected,true);
