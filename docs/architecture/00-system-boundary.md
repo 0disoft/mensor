@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.8 combined analysis
+
+analyzeProject calls persistentAnalysis once. The per-call projection creates the evidence snapshot lazily. Impact indexing uses that same projection and source reader. Each selected object is cloned separately. AnalysisInputs records file identities at discovery and validated explicit reads, plus directory identities before enumeration. The final bounded metadata pass compares device, inode, size and nanosecond change and modification times. This provides change detection without a global cache or a filesystem lock. Use an immutable checkout if transactional snapshots are required.
+
 ## 2.7 SARIF output
 
 The default CLI passes the completed v4 report to packages/cli/src/sarif.ts after a single checkProject call. Only diagnostic content and producer version enter the projection. No additional filesystem read or source analysis occurs. Pre-report errors stay outside SARIF. See [SARIF output](sarif-output-v1.md).

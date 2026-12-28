@@ -35,12 +35,18 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
+import { analyzeProject, checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
 import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
 import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 const checkReport = await checkProject({root:"persistent"});
 assert.equal(checkReport.schemaVersion, 4);
+const combined = await analyzeProject({ root: "persistent" });
+assert.deepEqual(combined.report, checkReport);
+assert.deepEqual(combined.snapshot.report, checkReport);
+assert.deepEqual(combined.impact.snapshot, combined.snapshot);
+assert.notEqual(combined.impact.snapshot, combined.snapshot);
+assert.deepEqual(await analyzeProject({ root: "persistent", outputs: ["report"] }), { report: checkReport });
 assert.equal(JSON.parse(formatDiagnosticReportSarif(checkReport)).version, "2.1.0");
 const manifest = parseRuntimeManifestV3(await readFile("persistent/first/manifest.json","utf8")).value;
 const runtime = createReferenceRuntime({manifest, handlers:{act_consumer1: () => ({kind:"html",body:"ok"})},

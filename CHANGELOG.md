@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.8.0] - Local release candidate
+
+[Combined project analysis](docs/releasing/2.8.0.md) produces selected report, snapshot and impact outputs from one compiler pass. Detected input changes reject the entire request.
+
 ## [2.7.0] - Local release candidate
 
 [Opt-in SARIF](docs/releasing/2.7.0.md) projects completed v4 checks into one SARIF 2.1.0 run, including related locations and project-relative encoded URIs.

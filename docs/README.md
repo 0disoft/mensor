@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.8 combined analysis
+
+See [combined analysis](releasing/2.8.0.md) for selecting several compiler outputs from one pass.
+
 ## 2.7 SARIF output
 
 Use [SARIF for PR review](releasing/2.7.0.md) to project completed 2.x checks for your code-scanning consumer.

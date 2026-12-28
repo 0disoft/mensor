@@ -1,5 +1,9 @@
 # Public API
 
+## 2.8 combined analysis
+
+The compiler exports analyzeProject, ProjectAnalysis and AnalysisOutput. Supply ProjectOptions with an optional outputs array. Omission selects report (v4), snapshot (v2) and impact (v2). A literal selection narrows the returned keys. A dynamic array can return a partial result. Empty, duplicate and unknown selections reject. See [examples and consistency guarantees](../releasing/2.8.0.md).
+
 ## 2.7 SARIF output
 
 The default @0disoft/mensor-cli export formatDiagnosticReportSarif now accepts a completed DiagnosticReportV4. An input failure envelope is not a diagnostic report. v4 artifact URIs encode each path segment, including related files. Retain the original JSON report for analysis identity and inspection coverage.

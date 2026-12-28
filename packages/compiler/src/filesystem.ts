@@ -78,16 +78,46 @@ export async function assertProjectRoot(root: string): Promise<string> {
   return absoluteRoot;
 }
 
+// Scoped to one combined analysis. Recheck identities without opening or parsing inputs again.
+export class AnalysisInputs {
+  readonly #entries = new Map<string, ProjectFileIdentity>();
+
+  record(path: string, identity: ProjectFileIdentity) {
+    const previous = this.#entries.get(path);
+    if (previous && !sameSnapshot(previous, identity)) throw changedInput();
+    this.#entries.set(path, identity);
+  }
+
+  async verify(): Promise<void> {
+    const entries = [...this.#entries];
+    for (let start = 0; start < entries.length; start += 32) {
+      const batch = entries.slice(start, start + 32);
+      const stats = await Promise.allSettled(batch.map(([path]) => lstat(path, { bigint: true })));
+      for (const [index, result] of stats.entries()) {
+        if (result.status === "rejected" || !sameSnapshot(batch[index]![1], result.value)) {
+          throw changedInput();
+        }
+      }
+    }
+  }
+}
+
+function changedInput() {
+  return new InputFailure("filesystem", "analysis.changed",
+    "Project inputs changed during analysis. Retry after edits finish.");
+}
+
 export async function readProjectFile(
   root: string,
   relativePath: string,
   maxFileBytes: number,
   operations: ProjectFileOperations = nodeProjectFileOperations,
   reserveBytes?: (size: number) => void,
+  tracking?: AnalysisInputs,
 ): Promise<string> {
   const safePath = assertRelativePosixPath(relativePath, "File path");
   await assertParentPathHasNoSymlink(root, safePath, operations);
-  return readOpenedProjectFile(root, safePath, maxFileBytes, operations, undefined, reserveBytes);
+  return readOpenedProjectFile(root, safePath, maxFileBytes, operations, undefined, reserveBytes, tracking);
 }
 
 export async function readOptionalProjectFile(root: string, relativePath: string, maxFileBytes: number) {
@@ -122,6 +152,7 @@ async function readOpenedProjectFile(
   operations: ProjectFileOperations,
   expected?: ProjectFileIdentity,
   reserveBytes?: (size: number) => void,
+  tracking?: AnalysisInputs,
 ): Promise<string> {
   let handle: ProjectFileHandle | undefined;
   let primaryError: unknown;
@@ -145,6 +176,7 @@ async function readOpenedProjectFile(
     if (expected === undefined) {
       const pathAfter = await operations.lstat(absolutePath);
       assertStableFile(before, after, pathAfter, safePath);
+      tracking?.record(absolutePath, fileIdentity(pathAfter));
     } else if (!sameSnapshot(before, after)) {
       throw new InputFailure(
         "filesystem",
@@ -336,6 +368,7 @@ export async function discoverProjectSnapshot(
   maxDepth: number,
   explicitEvidence: readonly string[] = [],
   parallelStats = false,
+  tracking?: AnalysisInputs,
 ): Promise<ProjectSnapshot> {
   const safeSourceRoot = assertRelativePosixPath(sourceRoot, "sourceRoot");
   await assertPathHasNoSymlink(root, safeSourceRoot, true);
@@ -354,7 +387,9 @@ export async function discoverProjectSnapshot(
     }
     let entries;
     try {
-      entries = await readdir(fromProjectPath(root, relativeDirectory), {
+      const directory = fromProjectPath(root, relativeDirectory);
+      if (tracking) tracking.record(directory, fileIdentity(await lstat(directory, { bigint: true })));
+      entries = await readdir(directory, {
         withFileTypes: true,
       });
     } catch (error) {
@@ -442,6 +477,9 @@ export async function discoverProjectSnapshot(
     }
     identities.set(safePath, fileIdentity(stats));
     evidenceFiles.push(safePath);
+  }
+  if (tracking) {
+    for (const [file, identity] of identities) tracking.record(fromProjectPath(root, file), identity);
   }
   return {
     files,

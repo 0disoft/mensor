@@ -76,6 +76,8 @@ export function analysisError(failure: CompilerFailure, stage?: ContractStage): 
 function fileGuidance(failure: Pick<CompilerFailure, "code" | "file" | "kind">): string {
   const at = safeLocation(failure.file);
   switch (failure.code) {
+    case "analysis.changed":
+      return "[analysis.changed] Retry after edits finish. No combined outputs were returned.";
     case "path.missing":
       if (!failure.file) return "[root.missing] Check the selected project directory.";
       return "[file.missing]" + at + " — Check the project root and restore the referenced file or correct its path.";

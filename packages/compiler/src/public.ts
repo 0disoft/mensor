@@ -1,12 +1,12 @@
 export { describeInputFailure } from "./input-diagnostic.js";
 import { randomUUID } from "node:crypto";
 import { parseRuntimeManifestV2, parseFeatureContract, parseFeatureContractV2, actionRegistryKey,
-  parseImpactIndexV2, compareEvidence as compareSnapshots, type EvidenceSnapshotV2, parseEvidenceSnapshotV2 } from "@0disoft/mensor-contract";
+  parseImpactIndexV2, compareEvidence as compareSnapshots, type EvidenceSnapshotV2, type ImpactIndexV2, parseEvidenceSnapshotV2 } from "@0disoft/mensor-contract";
 import { persistentAnalysis } from "./check-project.js";
 import type { CompileProjectOptions } from "./types.js";
 import { comparisonIndex, projectIndex, requireValue, encode, object, list, name, strict } from "./revision.js";
 import { traceParsedImpact } from "./impact.js";
-import { assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { AnalysisInputs, assertProjectRoot, readProjectFile } from "./filesystem.js";
 
 export { buildRevision, rules, type BuildRevisionOptions } from "./revision.js";
 export { prepareReview, type RolloutOrderV2 } from "./review-context.js";
@@ -18,6 +18,39 @@ export async function checkProject(options: ProjectOptions) { return (await pers
 export async function snapshotProject(options: ProjectOptions) { return (await persistentAnalysis(options)).evidence; }
 export async function indexProjectImpact(options: ProjectOptions) {
   return (await persistentAnalysis(options)).index();
+}
+
+export interface ProjectAnalysis {
+  readonly report: Awaited<ReturnType<typeof checkProject>>;
+  readonly snapshot: EvidenceSnapshotV2;
+  readonly impact: ImpactIndexV2;
+}
+export type AnalysisOutput = keyof ProjectAnalysis;
+const allOutputs: readonly AnalysisOutput[] = ["report", "snapshot", "impact"];
+
+export function analyzeProject(options: ProjectOptions & { outputs?: undefined }): Promise<ProjectAnalysis>;
+export function analyzeProject<const T extends readonly AnalysisOutput[]>(
+  options: ProjectOptions & { outputs: T },
+): Promise<number extends T["length"] ? Partial<ProjectAnalysis> : Pick<ProjectAnalysis, T[number]>>;
+export async function analyzeProject(
+  { outputs = allOutputs, ...options }: ProjectOptions & { outputs?: readonly AnalysisOutput[] | undefined },
+): Promise<Partial<ProjectAnalysis>> {
+  if (!Array.isArray(outputs) || !outputs.length || new Set(outputs).size !== outputs.length ||
+      !Array.from(outputs).every(name => allOutputs.includes(name))) {
+    throw new Error("Select one or more distinct outputs: report, snapshot, impact.");
+  }
+  const selected = new Set(outputs);
+  const inputs = new AnalysisInputs();
+  const analysis = await persistentAnalysis(options, inputs);
+  const impact = selected.has("impact") ? await analysis.index() : undefined;
+  // Clone separately because impact embeds snapshot, which embeds report.
+  const result = {
+    ...(selected.has("report") && { report: structuredClone(analysis.report) }),
+    ...(selected.has("snapshot") && { snapshot: structuredClone(analysis.evidence) }),
+    ...(impact && { impact: structuredClone(impact) }),
+  };
+  await inputs.verify();
+  return result;
 }
 
 export function draftIdentityMap(text: string, handlerKeys: readonly string[]) {

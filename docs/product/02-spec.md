@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.8 combined analysis
+
+A CI job requesting several artifacts can use analyzeProject to share one analysis. Each selected output is independent of caller edits to the others. A detected input change rejects the call. A failed check remains failed and cannot authorize publication.
+
 ## 2.7 SARIF output
 
 Teams can review completed 2.x checks through an existing SARIF consumer. One result per diagnostic points to the primary file and ordered related locations. Unverified checks still block approval. Mensor does not upload results or change repository permissions.

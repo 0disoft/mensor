@@ -1,5 +1,9 @@
 # Command Contract
 
+## 2.8 combined analysis
+
+2.8 adds an [SDK operation](../releasing/2.8.0.md). The CLI still runs check, snapshot and impact-index as independent commands with the existing output formats and exit codes.
+
 ## 2.7 SARIF output
 
 Use `mensor check [root] [--config file] --sarif [--diagnose]`. Completed v4 checks write a single deterministic SARIF 2.1.0 run to stdout. Exit 0 means clean, 1 means violations, and 2 means unverified or a pre-report failure. A failure before report construction has empty stdout and a stderr message. --json and --sarif are mutually exclusive. See [PR handling](../releasing/2.7.0.md).
@@ -32,7 +36,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.7.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.8.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 

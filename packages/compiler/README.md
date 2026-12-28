@@ -1,5 +1,9 @@
 # @0disoft/mensor-compiler
 
+## 2.8 combined analysis
+
+Use `await analyzeProject({ root, outputs: ["report", "snapshot"] })` for a single analysis. Omit outputs to include the impact index as well. The promise rejects on detected input changes. See the [2.8 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.8.0.md).
+
 ## 2.6 input diagnostics
 
 Call `describeInputFailure(error)` on a caught compiler error for safe first-failure guidance. See the [2.6 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.6.0.md).

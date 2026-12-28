@@ -30,6 +30,7 @@ import {
 
 import {
   assertProjectRoot,
+  type AnalysisInputs,
   discoverProjectSnapshot,
   readProjectFile,
 } from "./filesystem.js";
@@ -221,6 +222,7 @@ async function checkProjectInternal(
   pass?: IncrementalPass,
   split?: { count: 2 | 4; merged: boolean },
   identities?: Map<string, string>,
+  tracking?: AnalysisInputs,
 ): Promise<ProjectAnalysisResult> {
   try {
     const reportVersion = options.reportVersion ?? 3;
@@ -276,7 +278,8 @@ async function checkProjectInternal(
       options.configFile ?? defaultConfigFile,
       "configFile",
     );
-    const projectText = await readProjectFile(root, configFile, maxFileBytes);
+    const readExplicit = (file: string) => readProjectFile(root, file, maxFileBytes, undefined, undefined, tracking);
+    const projectText = await readExplicit(configFile);
     const inputs = new Map([[configFile, createContentDigest(projectText)]]);
     const projectResult = parseProjectContractV2(projectText);
     if (!projectResult.ok) {
@@ -300,6 +303,7 @@ async function checkProjectInternal(
         maxDepth,
         project.formIndexEvidence ?? [],
         pass !== undefined,
+        tracking,
       ),
     );
     if (pass) await pass.prepare(JSON.stringify({
@@ -343,11 +347,7 @@ async function checkProjectInternal(
         "routeIndex path",
       );
       explicitInputs.add(routeIndexPath);
-      const routeIndexText = await readProjectFile(
-        root,
-        routeIndexPath,
-        maxFileBytes,
-      );
+      const routeIndexText = await readExplicit(routeIndexPath);
       inputs.set(routeIndexPath, createContentDigest(routeIndexText));
       const routeIndexResult = parseRouteIndexV2(routeIndexText);
       if (!routeIndexResult.ok) {
@@ -434,7 +434,7 @@ async function checkProjectInternal(
         "formIndex path",
       );
       explicitInputs.add(formIndexPath);
-      const formIndexText = await readProjectFile(root, formIndexPath, maxFileBytes);
+      const formIndexText = await readExplicit(formIndexPath);
       inputs.set(formIndexPath, createContentDigest(formIndexText));
       const formIndexResult = parseFormIndex(formIndexText);
       if (!formIndexResult.ok) {
@@ -1001,9 +1001,9 @@ function failure(failureValue: CompilerFailure): CheckProjectFailure {
   return { ok: false, failure: failureValue };
 }
 
-export async function persistentAnalysis(options: CompileProjectOptions) {
+export async function persistentAnalysis(options: CompileProjectOptions, tracking?: AnalysisInputs) {
   const ids = new Map<string, string>();
-  const analysis = await checkProjectInternal({ ...options, producerVersion: defaultProducerVersion }, undefined, 8, undefined, undefined, ids);
+  const analysis = await checkProjectInternal({ ...options, producerVersion: defaultProducerVersion }, undefined, 8, undefined, undefined, ids, tracking);
   if (!analysis.ok) throw analysisError(analysis.failure, analysis.stage);
   if (new Set(ids.values()).size !== ids.size) throw new DiagnosticError("Duplicate persistent ID across features.",
     "[feature.identity] /actions — Check persistentId uniqueness across features.");
@@ -1012,21 +1012,27 @@ export async function persistentAnalysis(options: CompileProjectOptions) {
     if (!persistentId) throw new Error("Missing action identity.");
     return { ...row, persistentId };
   }
-  const snapshot = analysis.snapshot();
   const report = { ...analysis.report, schemaVersion: 4 as const, actions: analysis.report.actions.map(identify) };
   const manifest = analysis.manifest && { ...analysis.manifest, manifestVersion: 3 as const,
     actions: analysis.manifest.actions.map(a => {
       const id = identify(a).persistentId;
       return { ...a, id, handlerId: id };
     }) };
-  const inventoryDigest = manifest ? createContentDigest(serializeRuntimeManifestV3(manifest)) : null;
-  const evidence = { ...snapshot, schemaVersion: 2 as const, report, targets: snapshot.targets.map(identify), inventoryDigest };
+  const projectEvidence = () => {
+    const snapshot = analysis.snapshot();
+    const inventoryDigest = manifest ? createContentDigest(serializeRuntimeManifestV3(manifest)) : null;
+    const evidence = { ...snapshot, schemaVersion: 2 as const, report, targets: snapshot.targets.map(identify), inventoryDigest };
+    return { snapshot, evidence };
+  };
+  let projected: ReturnType<typeof projectEvidence> | undefined;
+  const projection = () => projected ??= projectEvidence();
   const index = async () => {
+    const { snapshot, evidence } = projection();
     const impact = await impactFromAnalysis(analysis, snapshot);
     if (!impact.ok) throw new Error(impact.failure.message);
     return { ...impact.index, schemaVersion: 2 as const, snapshot: evidence };
   };
-  return { report, evidence, index, async artifacts() {
+  return { report, get evidence() { return projection().evidence; }, index, async artifacts() {
     if (!manifest) throw new DiagnosticError("Release requires a passing manifest deployment.",
       "[release.build] Run check and resolve errors. Verify /deployment is manifest before building a release.");
     return { manifest, index: await index() };

@@ -1,5 +1,9 @@
 # Validation
 
+## 2.8 combined analysis
+
+packages/compiler/test/analyze-project.test.mjs covers selection, single reads, exact serialized output, mutation isolation, late input edits, failed projects and lazy impact errors. Run node scripts/smoke-analysis.mjs <2.7> <2.8> against trusted package installations under Node 22 and 24. Repeat producer and mixed recovery replays. Run node scripts/run-analysis-performance.mjs <2.7> <2.8> separately from other workloads for the 1,000-action gate. See [2.8 validation](docs/releasing/2.8.0.md).
+
 ## 2.7 SARIF output
 
 packages/cli/test/sarif-v4.test.mjs compares real v4 checks and SARIF including repeated rules, Korean paths, UTF-16 columns, multiple related locations, clean, unverified and pre-report failures. scripts/lib/persistent-consumer.mjs exercises the packaged CLI and SDK through the existing CI gate. Run node scripts/smoke-sarif.mjs <2.6> <2.7> with trusted installations on Node 22 and 24. Repeat producer and recovery replay checks with 2.7 as candidate. See the [CI guide](docs/releasing/2.7.0.md).
