@@ -3,7 +3,7 @@ import {
   type ActionKey, type ContractResult, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 import { createContentDigest } from "./form-index.js";
-import { compareFields, pageSubmissions, type ControlCause, type Submission, type SubmissionIssue } from "./submission-domain.js";
+import { compareSubmission, compareFields, pageSubmissions, type ControlCause, type Submission, type SubmissionIssue } from "./submission-domain.js";
 import type { PageCause } from "./partial-manifest.js";
 
 type Revision = "baseline" | "current";
@@ -163,11 +163,7 @@ export function comparePair(
     const source = pages.routes.get(form.path);
     const target = server.routes.get(form.path);
     const expected = source && pageRevision !== serverRevision ? moves.get(source.id) ?? source.id : source?.id;
-    let issues: SubmissionIssue[];
-    if (!target) issues = [{ code: "missing-post" }];
-    else if (!expected) issues = [{ code: "unknown-form" }];
-    else if (target.id !== expected) issues = [{ code: "wrong-action" }];
-    else issues = server.fields(form, target);
+    const issues = compareSubmission(form, expected, target, server.fields);
     if (notes && issues.length) {
       const location = { kind: "submission" as const, pageRevision, serverRevision,
         page: form.page, formId: form.formId, path: form.path };

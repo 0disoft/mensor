@@ -1,5 +1,9 @@
 # Validation
 
+## 2.4 mixed deployment recovery
+
+The compiler rollout and release-review suites check a three-provider recovery with a fourth target, all interruption masks and remaining permutations, active tabs, partial ownership and atomic swaps. Run scripts/smoke-recovery.mjs with installed 2.0, 2.3 and 2.4 sets on Node 22 and 24. See the [recovery guide](docs/releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 The 36-case [performance trial](docs/performance/packed-review.md) compares a pinned 2.2 receiver against the packed path. Run scripts/smoke-packed-review.mjs with installed 2.0, 2.2 and 2.3 sets on Node 22 and 24. See the [packed review guide](docs/releasing/2.3.0.md).

@@ -1,5 +1,9 @@
 # @0disoft/mensor-compiler
 
+## 2.4 mixed deployment recovery
+
+Use await checkRecovery(root, "recovery.json") to test an observed route-by-route state against an explicit target and steps. See the [recovery guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 Use packReview(root, contextFile, output) and preparePackedReview(root, packFile) to verify orders without access to the original directories. See the [packed review guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.3.0.md).

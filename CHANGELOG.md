@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.4.0] - Local release candidate
+
+[Read-only recovery checks](docs/releasing/2.4.0.md) verify mixed route providers, active pages and explicit atomic transitions after an interrupted deployment.
+
 ## [2.3.0] - Local release candidate
 
 [Packed review](docs/releasing/2.3.0.md) shares verified HTML and submission evidence across releases within one review.

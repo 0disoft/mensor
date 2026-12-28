@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recovery-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "policy",
+    "scope",
+    "revisions",
+    "start",
+    "target",
+    "absent",
+    "history",
+    "atomic",
+    "steps"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "policy": {
+      "const": "mensor-static-2.0.0"
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "revisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "directory",
+          "id"
+        ],
+        "properties": {
+          "directory": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 64
+    },
+    "start": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/provider"
+      },
+      "minItems": 0,
+      "maxItems": 10000
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/provider"
+      },
+      "minItems": 0,
+      "maxItems": 10000
+    },
+    "absent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "target"
+      ],
+      "properties": {
+        "start": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(GET|POST) /"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "target": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(GET|POST) /"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "known",
+        "reason",
+        "active"
+      ],
+      "properties": {
+        "known": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "active": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provider"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
+      }
+    },
+    "atomic": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^(GET|POST) /"
+        },
+        "minItems": 2,
+        "maxItems": 10000
+      },
+      "minItems": 0,
+      "maxItems": 10000
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^(GET|POST) /"
+        },
+        "minItems": 1,
+        "maxItems": 10000
+      },
+      "minItems": 0,
+      "maxItems": 10000
+    }
+  },
+  "$defs": {
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "route",
+        "provider",
+        "action"
+      ],
+      "properties": {
+        "route": {
+          "type": "string",
+          "pattern": "^(GET|POST) /"
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "action": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^act_[a-z0-9]{8,64}$"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

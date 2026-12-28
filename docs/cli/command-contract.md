@@ -1,5 +1,9 @@
 # Command Contract
 
+## 2.4 mixed deployment recovery
+
+Use `mensor recovery-check . --recovery recovery.json --json` for a read-only mixed-state check. It accepts one explicit proposal. Exit codes are 0 for static success, 1 for a conflict, 2 for manual review or invalid input. Inspect kind, status, conflict and unchecked. See the [recovery guide](../releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 Use `mensor pack-review . --context review.json --out review.pack --json` for a portable input. Rollout, retention-check and release-review accept --pack in place of --context. Keep order files separate. See the [packed review guide](../releasing/2.3.0.md).
@@ -14,7 +18,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Deployment commands require `--context review.json`. The v4 error envelope identifies the producer with `"version": "2.3.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.4.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 

@@ -842,3 +842,80 @@ test("batch usage exit 3 is specific to rollout including strict parser and outp
     }
   }
 });
+
+test("mixed recovery agrees with the direct form oracle at every interruption and remaining permutation",async t=>{
+  const { recoveryFixture }=await import("./recovery-fixture.mjs");
+  const {a,b,c,d,routes,state,input,run}=await recoveryFixture(t);
+  function permutations(xs) {
+    if (!xs.length) return [[]];
+    return xs.flatMap(x=>permutations(xs.filter(y=>y!==x)).map(rest=>[x,...rest]));
+  }
+  const initial=[a,b,c];
+  let inspected=0;
+  // Each bit indicates that one route has already reached D. Only D's
+  // page offers 2, while each old POST accepts at most 1 on its own route.
+  for (let mask=0;mask<8;mask++) {
+    const start=state(initial.map((id,i)=>mask & (1<<i)?d:id));
+    const remaining=[0,1,2].filter(i=>!(mask & (1<<i)));
+    for(const permutation of permutations(remaining)) {
+      let current=mask;
+      let earliest=null;
+      for(let i=0;i<=permutation.length;i++){
+        if(i) current |= 1<<permutation[i-1];
+        const offered=current & 1 ? 2 : 1;
+        if([1,2].some(j=>offered>(current & (1<<j)?2:1))) {earliest=i;break;}
+      }
+      const steps=permutation.map(i=>[routes[i]]);
+      const result=await run({...input,start,steps});
+      assert.equal(result.status,earliest===null?"passed":"failed");
+      assert.equal(result.conflict?.step??null,earliest);
+      if(earliest!==null){
+        assert.equal(result.conflict.reason,"value");
+        assert.equal(result.conflict.page.provider,d);
+        assert.ok([b,c].includes(result.conflict.provider));
+        assert.deepEqual(result.unchecked,earliest<steps.length?{from:earliest+1,through:steps.length}:null);
+      }
+      inspected++;
+    }
+  }
+  assert.equal(inspected,16);
+});
+
+test("recovery checks overlapping atomic groups together and rejects incomplete permutations",async t=>{
+  const { recoveryFixture }=await import("./recovery-fixture.mjs");
+  const {routes,input,run}=await recoveryFixture(t);
+  const [page,first,second]=routes;
+  const atomic=[[page,first],[first,second]];
+  const split=await run({...input,atomic});
+  assert.equal(split.status,"failed");
+  assert.equal(split.conflict.reason,"split-atomic-group");
+  assert.deepEqual(split.conflict.group,[...routes].sort());
+  assert.deepEqual(split.unchecked,{from:1,through:3});
+  const together=await run({...input,atomic,steps:[routes]});
+  assert.equal(together.status,"passed");
+  assert.deepEqual(together.checked,[{step:0,activePages:1},{step:1,activePages:2}]);
+  await assert.rejects(run({...input,steps:[[page],[first]]}),/Every changed/);
+  await assert.rejects(run({...input,steps:[routes,[first]]}),/exactly once/);
+});
+
+test("recovery derives a registration swap group and still checks previous page identities", async t=>{
+  const { recoveryFixture }=await import("./recovery-fixture.mjs");
+  const { buildRevision }=await import("@0disoft/mensor-compiler");
+  const {root,routes,input,run,write,source}=await recoveryFixture(t);
+  const [first,second]=source.actions;
+  [first.persistentId,second.persistentId]=[second.persistentId,first.persistentId];
+  await write("src/features/feature000/feature.mensor.jsonc",source);
+  const {id}=await buildRevision({root,output:"swap",parent:input.revisions.at(-1)});
+  const revisions=[...input.revisions,{id,directory:"swap"}];
+  const target=input.start.map((row,i)=>({...row,provider:id,action:i?source.actions[i-1].persistentId:null}));
+  const data={...input,revisions,target};
+  const split=await run(data);
+  assert.equal(split.conflict.reason,"split-atomic-group");
+  assert.deepEqual(split.conflict.group,routes.slice(1));
+  const together=await run({...data,steps:[routes]});
+  assert.equal(together.status,"failed");
+  assert.equal(together.conflict.reason,"wrong-action");
+  assert.equal(together.conflict.opened,0);
+  assert.equal(together.conflict.provider,id);
+  assert.notEqual(together.conflict.actual,together.conflict.expected);
+});

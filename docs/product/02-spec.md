@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.4 mixed deployment recovery
+
+Recovery checks a proposed route sequence from observed mixed providers to an explicit target. Previously open and newly exposed pages remain active. Unknown ownership prevents approval. The checker never executes deployment or validates database or session recovery. See the [recovery guide](../releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 A portable review must preserve the original ordered evidence and verdicts. Repeated page content can travel once. A missing reference or mismatched release cannot authorize deployment. See the [packed review guide](../releasing/2.3.0.md).

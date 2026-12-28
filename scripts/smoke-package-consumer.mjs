@@ -364,7 +364,7 @@ if (compiled.ok) {
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
+import { checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 assert.equal((await checkProject({root:"persistent"})).schemaVersion, 4);
@@ -392,6 +392,14 @@ await packReview("persistent","review.json","review.pack");
 const packed = await preparePackedReview("persistent","review.pack");
 const order = JSON.stringify(original.summary.template);
 assert.deepEqual(packed.verify(order),original.verify(order));
+const { start, target } = original.summary;
+await writeFile("persistent/recovery.json",JSON.stringify({schemaVersion:1,scope:"tasks",policy:part.rules,
+  revisions:[first,{directory:"composed",id:second.id}],start:target,target:start,
+  absent:{start:[],target:[]},atomic:[],steps:[start.map(row=>row.route)],history:{known:true,reason:"checked",active:[]}}));
+const recovery = await checkRecovery("persistent","recovery.json");
+assert.equal(recovery.kind,"recovery-check");
+assert.equal(recovery.status,"manual");
+assert.equal(recovery.checked.length,2);
 `);
   await run(process.execPath, ["persistent-smoke.mjs"], consumerRoot);
   await assertInstalledEnumHints(consumerRoot);

@@ -1,5 +1,9 @@
 # @0disoft/mensor-cli
 
+## 2.4 mixed deployment recovery
+
+Use `pnpm exec mensor recovery-check . --recovery recovery.json --json` to check a proposed recovery without changing routes. See the [recovery guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 Create a portable input using `pnpm exec mensor pack-review . --context review.json --out review.pack`. Supply --pack to rollout, retention-check or release-review. See the [packed review guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.3.0.md).

@@ -1,5 +1,9 @@
 # @0disoft/mensor-contract
 
+## 2.4 mixed deployment recovery
+
+RecoveryV1, RouteProvider and validateRecoveryV1 describe observed and target route ownership, active GET pages, declared atomic groups and recovery steps. See the [recovery guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 Packed review uses the existing release, evidence, impact, runtime and order schemas. The compiler also checks expanded byte limits and original release bindings. See the [packed review guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.3.0.md).

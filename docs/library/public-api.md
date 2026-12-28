@@ -1,5 +1,9 @@
 # Public API
 
+## 2.4 mixed deployment recovery
+
+The compiler exports checkRecovery(root, file) and RecoveryReport. The promise resolves to a static verdict or rejects invalid evidence. The contract package adds RecoveryV1, RouteProvider and validateRecoveryV1. No existing order or state shape changes. See the [recovery guide](../releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 packReview(root, file, output) publishes a fresh transport file and returns a digest and counts. preparePackedReview(root, file) exposes the same review operations as prepareReview. Both return promises. See the [packed review guide](../releasing/2.3.0.md).

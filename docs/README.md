@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.4 mixed deployment recovery
+
+Verify an explicit recovery sequence after an interrupted mixed deployment. See the [recovery guide](releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 Transport a review and retained evidence without copying repeated pages. See the [packed review guide](releasing/2.3.0.md).

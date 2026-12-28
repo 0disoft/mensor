@@ -175,6 +175,16 @@ function accepts(value: string, decoder: ScalarDecoder, schema: ScalarSchema): b
   return schema.kind === "string" && length >= (schema.minLength ?? 0) && length <= (schema.maxLength ?? Infinity);
 }
 
+export function compareSubmission<T extends RuntimeAction>(
+  form: Submission, expected: string | undefined, target: T | undefined,
+  fields: (form: Submission, action: T) => SubmissionIssue[] = compareFields,
+): SubmissionIssue[] {
+  if (!target) return [{ code: "missing-post" }];
+  if (!expected) return [{ code: "unknown-form" }];
+  if (target.id !== expected) return [{ code: "wrong-action" }];
+  return fields(form, target);
+}
+
 export function compareFields(form: Submission, server: RuntimeAction): SubmissionIssue[] {
   if (form.uncertain) return [{ code: "unknown-form" }];
   const issues: SubmissionIssue[] = [];

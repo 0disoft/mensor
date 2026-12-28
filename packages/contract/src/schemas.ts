@@ -1,3 +1,4 @@
+import recovery from "../spec/recovery-v1.schema.json" with { type: "json" };
 import composition from "../spec/composition-v1.schema.json" with { type: "json" };
 import lineage from "../spec/action-lineage-v1.schema.json" with { type: "json" };
 import RolloutOrderV2Schema from "../spec/rollout-order-v2.schema.json" with { type: "json" };
@@ -146,3 +147,24 @@ export interface CompositionV1 {
   readonly parts: readonly RevisionRef[];
 }
 export const validateCompositionV1 = ajv.compile<CompositionV1>(composition);
+
+export interface RouteProvider {
+  readonly route: string;
+  readonly provider: string;
+  readonly action: string | null;
+}
+
+export interface RecoveryV1 {
+  readonly schemaVersion: 1;
+  readonly policy: "mensor-static-2.0.0";
+  readonly scope: string;
+  readonly revisions: readonly RevisionRef[];
+  readonly start: readonly RouteProvider[];
+  readonly target: readonly RouteProvider[];
+  readonly absent: { readonly start: readonly string[]; readonly target: readonly string[] };
+  readonly history: { readonly known: boolean; readonly reason: string; readonly active: readonly RouteProvider[] };
+  readonly atomic: readonly (readonly string[])[];
+  readonly steps: readonly (readonly string[])[];
+}
+
+export const validateRecoveryV1 = ajv.compile<RecoveryV1>(recovery);

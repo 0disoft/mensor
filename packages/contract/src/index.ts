@@ -123,3 +123,4 @@ export * from "./persistent.js";
 export { validateReleaseV1, validateReviewContextV1, validateRolloutOrderV2 } from "./schemas.js";
 export { validateActionLineageV1, type ActionLineageV1, type RevisionRef } from "./schemas.js";
 export { validateCompositionV1, type CompositionV1 } from "./schemas.js";
+export { validateRecoveryV1, type RecoveryV1, type RouteProvider } from "./schemas.js";

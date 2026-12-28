@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.4 mixed deployment recovery
+
+Recovery reads pinned release inventories and the same provider rows as rollout. It validates ancestry and ownership, uses orderedComponents to preserve atomic changes, and rechecks active submissions against each changed POST. It reports the first conflict and unchecked interval without writing deployment state. See the [recovery guide](../releasing/2.4.0.md).
+
 ## 2.3 packed review
 
 Within one packed review the compiler keys HTML analysis by path, digest and static policy. A server-specific comparison rechecks POST ownership before reusing field results. The pack is sensitive and must arrive from a trusted source. See the [packed review guide](../releasing/2.3.0.md).

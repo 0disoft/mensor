@@ -17,7 +17,7 @@ import type { CompileProjectOptions } from "./types.js";
 export const encode = (data: unknown) => JSON.stringify(data, null, 2) + "\n";
 export const fingerprint = (data: unknown) => digest(encode(data));
 export const rules = "mensor-static-2.0.0";
-const staticProducers = new Set(["2.0.0", "2.1.0", "2.2.0", "2.3.0"]);
+const staticProducers = new Set(["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0"]);
 
 export function requireValue<T>(result: ContractResult<T>, label: string): T {
   if (!result.ok) throw new Error(label + " failed validation.");
