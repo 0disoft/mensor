@@ -312,3 +312,16 @@ test("indexes large form documents without repeated global control scans", () =>
     formCount * controlsPerForm,
   );
 });
+
+test("radio multiplicity uses successful controls grouped by form owner and name", () => {
+  const radios = '<input type="RADIO" name="pick">'.repeat(1000);
+  const doc = extractStaticHtmlFormDocument(documentPath,
+    '<form id="a">' + radios + '<input disabled name="pick"></form>' +
+    '<form id="b"><input type="radio" name="pick"></form>' +
+    '<input name="pick" form="b"><input type="radio" form="a" name="pick">');
+  const values = form => form.controls.map(control => control.multiplicity.value);
+  assert.deepEqual(values(doc.forms[0]), [
+    ...Array(1000).fill("mutually-exclusive"), "scalar", "mutually-exclusive",
+  ]);
+  assert.deepEqual(values(doc.forms[1]), ["repeated", "repeated"]);
+});

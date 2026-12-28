@@ -27,6 +27,11 @@ type FormControlElement = DefaultTreeAdapterTypes.Element & {
   readonly tagName: FormControlTagName;
 };
 
+interface ControlGroup {
+  count: number;
+  radioOnly: boolean;
+}
+
 interface ControlState {
   readonly disabled: boolean;
   readonly inputType: string;
@@ -137,7 +142,7 @@ export function extractStaticHtmlFormDocument(
   const index = collectElementIndex(document.childNodes);
   const controlStates = new Map<FormControlElement, ControlState>();
   const controlsByForm = new Map<DefaultTreeAdapterTypes.Element, FormControlElement[]>();
-  const groupsByForm = new Map<DefaultTreeAdapterTypes.Element, Map<string, FormControlElement[]>>();
+  const groupsByForm = new Map<DefaultTreeAdapterTypes.Element, Map<string, ControlGroup>>();
   for (const control of index.controls) {
     const owner = associatedForm(control, index);
     const inputType = controlInputType(control);
@@ -161,7 +166,10 @@ export function extractStaticHtmlFormDocument(
         groups = new Map();
         groupsByForm.set(owner, groups);
       }
-      appendMapArray(groups, name, control);
+      const group = groups.get(name) ?? { count: 0, radioOnly: true };
+      group.count++;
+      group.radioOnly &&= control.tagName === "input" && inputType === "radio";
+      groups.set(name, group);
     }
   }
 
@@ -182,7 +190,7 @@ export function extractStaticHtmlFormDocument(
 function indexedFormFact(
   form: DefaultTreeAdapterTypes.Element,
   ownedControls: readonly FormControlElement[],
-  nameGroups: ReadonlyMap<string, readonly FormControlElement[]>,
+  nameGroups: ReadonlyMap<string, ControlGroup>,
   controlStates: ReadonlyMap<FormControlElement, ControlState>,
 ): IndexedFormFact {
   return {
@@ -198,7 +206,7 @@ function indexedFormFact(
 
 function indexedControlFact(
   control: FormControlElement,
-  nameGroups: ReadonlyMap<string, readonly FormControlElement[]>,
+  nameGroups: ReadonlyMap<string, ControlGroup>,
   controlStates: ReadonlyMap<FormControlElement, ControlState>,
 ): IndexedControlFact {
   const range = elementStartTagRange(control);
@@ -293,26 +301,20 @@ function unsupportedControlReason(
 
 function controlMultiplicity(
   control: FormControlElement,
-  nameGroups: ReadonlyMap<string, readonly FormControlElement[]>,
+  nameGroups: ReadonlyMap<string, ControlGroup>,
   state: ControlState,
 ): "mutually-exclusive" | "repeated" | "scalar" {
   const name = attribute(control, "name");
   if (name === null || name.length === 0 || !state.successfulCandidate) {
     return "scalar";
   }
-  const group = nameGroups.get(name) ?? [];
-  if (
-    group.length > 0 &&
-    group.every(
-      (candidate) =>
-        candidate.tagName === "input" && controlInputType(candidate) === "radio",
-    )
-  ) {
+  const group = nameGroups.get(name);
+  if (group?.radioOnly) {
     return "mutually-exclusive";
   }
   if (
     (control.tagName === "select" && attribute(control, "multiple") !== null) ||
-    group.length > 1
+    (group?.count ?? 0) > 1
   ) {
     return "repeated";
   }
