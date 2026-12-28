@@ -1,5 +1,7 @@
 # Public API
 
+The optional final `DeploymentExplanation[]` parameter on compareDeployments, compareDeploymentFiles, planRollout and planRolloutFiles collects [submission and ordering notes](../releasing/1.12.0.md) separately. The original result types are unchanged.
+
 The compiler exports `compileDeploymentArtifacts(options, features?)` and `DeploymentArtifactsResult`. Success adds the full impact `index` and optional partial `inclusion` to a compilation. Omit features for full output. An explicit empty list is invalid. See [bundle](../releasing/1.10.0.md).
 
 Use the compiler export `inspectForm({ root, source })` for [read-only static HTML inventory](../releasing/1.9.0.md). It returns a promise of `FormInspectionResult`, either `{ ok: true, report: FormInspection }` or CheckProjectFailure.

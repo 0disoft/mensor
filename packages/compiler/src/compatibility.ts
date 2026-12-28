@@ -3,10 +3,21 @@ import {
   type ActionKey, type ContractResult, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 import { createContentDigest } from "./form-index.js";
-import { compareFields, pageSubmissions, type Submission, type SubmissionIssue } from "./submission-domain.js";
+import { compareFields, pageSubmissions, type ControlCause, type Submission, type SubmissionIssue } from "./submission-domain.js";
+import type { PageCause } from "./partial-manifest.js";
 
 type Revision = "baseline" | "current";
 type Verdict = "compatible" | "incompatible" | "unknown";
+
+export type DeploymentExplanation =
+  | { readonly kind: "submission"; readonly pageRevision: Revision; readonly serverRevision: Revision;
+      readonly page: string | null; readonly formId: string | null; readonly path: string | null;
+      readonly field: string | null;
+      readonly code: SubmissionIssue["code"] | PageCause["code"] | ControlCause["code"] |
+        "open-input" | "line-break" | "unbound-action" | "binding-shape" }
+  | { readonly kind: "order"; readonly first: string; readonly then: string;
+      readonly formId: string | null; readonly resolved: boolean }
+  | { readonly kind: "impact"; readonly key: ActionKey };
 
 export interface FormCompatibility {
   readonly page: string | null;
@@ -39,13 +50,16 @@ function verdict(rows: readonly { status: Verdict }[]): Verdict {
 }
 
 // Internal preparation for callers that have already validated canonical bytes.
-export function prepareRevision(manifest: RuntimeManifestV2, digest: string, inspect = pageSubmissions) {
+export function prepareRevision(manifest: RuntimeManifestV2, digest: string, inspect = pageSubmissions, explain = false) {
   const routes = new Map(manifest.actions.map(a => [a.path, a]));
   const keys = new Set(manifest.actions.map(a => a.id));
   const forms: Submission[] = [];
   const unknown: FormCompatibility[] = [];
+  const failures = explain ? new Map<string, PageCause>() : undefined;
   for (const page of manifest.pages) {
-    const found = inspect(page);
+    const causes: PageCause[] | undefined = explain ? [] : undefined;
+    const found = inspect(page, causes);
+    if (causes?.[0]) failures?.set(page.path, causes[0]);
     if (!found) unknown.push({
       page: page.path, formId: null, path: null, source: null, target: null,
       status: "unknown", issues: [{ code: "unknown-form" }],
@@ -56,18 +70,18 @@ export function prepareRevision(manifest: RuntimeManifestV2, digest: string, ins
     page: null, formId: null, path: null, source: null, target: null,
     status: "unknown", issues: [{ code: "no-pages" }],
   });
-  return { digest, routes, keys, forms, unknown };
+  return { digest, routes, keys, forms, unknown, failures };
 }
 
 export function compareDeployments(
-  baseline: string, current: string, renames?: string,
+  baseline: string, current: string, renames?: string, notes?: DeploymentExplanation[],
 ): ContractResult<CompatibilityReport> {
   const before = parseRuntimeManifestV2(baseline);
   if (!before.ok) return before;
   const after = parseRuntimeManifestV2(current);
   if (!after.ok) return after;
   return compareParsedDeployments(
-    { manifest: before.value, text: baseline }, { manifest: after.value, text: current }, renames,
+    { manifest: before.value, text: baseline }, { manifest: after.value, text: current }, renames, notes,
   );
 }
 
@@ -77,26 +91,29 @@ interface ParsedDeployment {
 }
 
 export function compareParsedDeployments(
-  baseline: ParsedDeployment, current: ParsedDeployment, renames?: string,
+  baseline: ParsedDeployment, current: ParsedDeployment, renames?: string, notes?: DeploymentExplanation[],
 ): ContractResult<CompatibilityReport> {
   // Only the submission model depends solely on page path and HTML.
   // Routes, action identities and server checks remain revision-specific.
-  const pages = new Map<string, { html: string; forms: ReturnType<typeof pageSubmissions> }>();
-  const inspect: typeof pageSubmissions = page => {
+  const pages = new Map<string, { html: string; forms: ReturnType<typeof pageSubmissions>; cause: PageCause | undefined }>();
+  const inspect: typeof pageSubmissions = (page, causes) => {
     const previous = pages.get(page.path);
-    if (previous?.html === page.html) return previous.forms;
-    const forms = pageSubmissions(page);
-    pages.set(page.path, { html: page.html, forms });
+    if (previous?.html === page.html) {
+      if (previous.cause) causes?.push(previous.cause);
+      return previous.forms;
+    }
+    const forms = pageSubmissions(page, causes);
+    pages.set(page.path, { html: page.html, forms, cause: causes?.[0] });
     return forms;
   };
   return comparePrepared(
-    prepareRevision(baseline.manifest, createContentDigest(baseline.text), inspect),
-    prepareRevision(current.manifest, createContentDigest(current.text), inspect), renames,
+    prepareRevision(baseline.manifest, createContentDigest(baseline.text), inspect, notes !== undefined),
+    prepareRevision(current.manifest, createContentDigest(current.text), inspect, notes !== undefined), renames, notes,
   );
 }
 
 export function comparePrepared(
-  baseline: ReturnType<typeof prepareRevision>, current: ReturnType<typeof prepareRevision>, renames?: string,
+  baseline: ReturnType<typeof prepareRevision>, current: ReturnType<typeof prepareRevision>, renames?: string, notes?: DeploymentExplanation[],
 ): ContractResult<CompatibilityReport> {
   const sides = { baseline, current };
   const moves = new Map<string, string>();
@@ -118,6 +135,12 @@ export function comparePrepared(
     const pages = sides[pageRevision];
     const server = sides[serverRevision];
     const forms: FormCompatibility[] = [...pages.unknown];
+    if (notes) for (const row of pages.unknown) {
+      const cause = row.page === null ? undefined : pages.failures?.get(row.page);
+      notes.push({ kind: "submission", pageRevision, serverRevision, page: row.page, path: null,
+        formId: cause?.formId ?? null, field: cause?.field ?? null,
+        code: cause?.code ?? (row.page === null ? "no-pages" : "unknown-form") });
+    }
     for (const form of pages.forms) {
       const source = pages.routes.get(form.path);
       const target = server.routes.get(form.path);
@@ -127,6 +150,24 @@ export function comparePrepared(
       else if (!expected) issues = [{ code: "unknown-form" }];
       else if (target.id !== expected) issues = [{ code: "wrong-action" }];
       else issues = compareFields(form, target);
+      if (notes && issues.length) {
+        const location = { kind: "submission" as const, pageRevision, serverRevision,
+          page: form.page, formId: form.formId, path: form.path };
+        for (const issue of issues) {
+          if (issue.code === "unknown-form" && expected && form.causes?.length) {
+            for (const cause of form.causes) notes.push({ ...location, ...cause });
+            continue;
+          }
+          const field = issue.field ?? null;
+          let code: Extract<DeploymentExplanation, { kind: "submission" }>["code"] = issue.code;
+          if (issue.code === "unknown-values" && field !== null) {
+            code = form.fields.get(field)?.open ? "open-input" : "line-break";
+          } else if (issue.code === "unknown-form") {
+            code = expected ? "binding-shape" : "unbound-action";
+          }
+          notes.push({ ...location, field, code });
+        }
+      }
       const status = issues.some(i => !i.code.startsWith("unknown")) ? "incompatible"
         : issues.length ? "unknown" : "compatible";
       forms.push({ page: form.page, formId: form.formId, path: form.path,

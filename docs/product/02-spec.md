@@ -1,5 +1,7 @@
 # Product Specification
 
+[Submission explanations](../releasing/1.12.0.md) identify uncertain evidence, affected form fields and checks for the reviewer. They cannot turn a manual decision into approval.
+
 [Deployment bundles](../releasing/1.10.0.md) join one passing manifest analysis to its full impact index, including when only selected features ship.
 
 [Static form inspection](../releasing/1.9.0.md) lists existing HTML evidence before contract authoring without generating files or assigning handlers.

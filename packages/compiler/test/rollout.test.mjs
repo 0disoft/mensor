@@ -256,3 +256,55 @@ test("reviewed action moves preserve both graph IDs, manifest digests and route 
   assert.deepEqual(report.rollback, [["POST /tasks"], ["GET /tasks"]]);
   assert.deepEqual(report.constraints.map(c => c.reasons), [["enum"]]);
 });
+
+test("rollout explains fields and dependencies without changing planned, manual or blocked results", async t => {
+  const {release,root} = await setup(t);
+  const old = await release(["red","private"]);
+  for (const [current, status, exit, reason] of [
+    [await release(["red"]), "planned", 0, "enum"],
+    [await release(["red"],"title",{free:true}), "manual", 2, "open-input"],
+    [await release(["red"],"title",{offered:["private"]}), "blocked", 1, "enum"],
+  ]) {
+    const files = inputs(old, current);
+    const expected = planRollout(files);
+    const notes = [];
+    assert.deepEqual(planRollout(files, notes), expected);
+    assert.equal(expected.value.status, status);
+    for (const [name, text] of Object.entries(files)) await writeFile(path.join(root, name), text);
+    const flags = ["rollout","--baseline","baseline","--current","current","--baseline-index","baselineIndex",
+      "--current-index","currentIndex"];
+    async function cli(...extra) {
+      let stdout = "";
+      const code = await runCli({cwd:root,argv:[...flags,...extra],stdout:s=>{stdout+=s;},stderr:assert.fail});
+      return {code,stdout};
+    }
+    const detail = await cli("--explain");
+    assert.equal(detail.code, exit);
+    assert.equal((await cli()).code, exit);
+    assert.equal((await cli("--json")).stdout, JSON.stringify(expected.value,null,2) + "\n");
+    assert.equal(JSON.parse((await cli("--json","--explain")).stdout).failure.code, "cli.usage_invalid");
+    assert.ok(detail.stdout.includes("[" + reason + "]"), detail.stdout);
+    assert.match(detail.stdout, /GET "\/tasks".*form "create-task".*field "title"/);
+    assert.doesNotMatch(detail.stdout + JSON.stringify(notes), /private|<select|<input/);
+    if (status === "planned") assert.match(detail.stdout, /Constraint.*GET \/tasks.*before.*POST \/tasks/);
+  }
+});
+
+test("rollout records a missing order endpoint and uncertain impact from structured evidence", async t => {
+  const {release} = await setup(t);
+  const old = await release(["red"]);
+  const next = await release(["blue"], "title", { offered: ["red"] });
+  const pair = inputs(old, next);
+  const graph = JSON.parse(pair.currentIndex);
+  const handler = graph.symbols.find(symbol => symbol.name === "createTask");
+  handler.unknown = true;
+  handler.digest = "sha256:" + "a".repeat(64);
+  const candidate = { ...pair, currentIndex: JSON.stringify(graph) };
+  const notes = [];
+  const result = planRollout(candidate, notes);
+  assert.deepEqual(result, planRollout(candidate));
+  assert.equal(result.value.status, "blocked");
+  assert.ok(notes.some(note => note.kind === "impact" && note.key[1] === "tasks.create"));
+  assert.ok(notes.some(note => note.kind === "order" && !note.resolved &&
+    note.first === "GET /tasks" && note.then === "POST /tasks" && note.formId === "create-task"));
+});

@@ -2,7 +2,7 @@ import {
   actionRegistryKey, parseImpactIndex, parseRuntimeManifestV2,
   type ActionKey, type ContractResult, type EvidenceSnapshot, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
-import { compareParsedDeployments } from "./compatibility.js";
+import { compareParsedDeployments, type DeploymentExplanation } from "./compatibility.js";
 import { createContentDigest } from "./form-index.js";
 import { traceParsedImpact } from "./impact.js";
 import { compareText } from "./paths.js";
@@ -73,7 +73,7 @@ function deployment(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
   return routes;
 }
 
-export function planRollout(inputs: RolloutInputs): ContractResult<RolloutPlan> {
+export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<RolloutPlan> {
   const left = parseRuntimeManifestV2(inputs.baseline);
   if (!left.ok) return left;
   const right = parseRuntimeManifestV2(inputs.current);
@@ -91,7 +91,7 @@ export function planRollout(inputs: RolloutInputs): ContractResult<RolloutPlan> 
   const matrix = compareParsedDeployments(
     { manifest: left.value, text: inputs.baseline },
     { manifest: right.value, text: inputs.current },
-    inputs.renames,
+    inputs.renames, notes,
   );
   if (!matrix.ok) return matrix;
 
@@ -101,7 +101,11 @@ export function planRollout(inputs: RolloutInputs): ContractResult<RolloutPlan> 
   for (const item of impact.value.affected) {
     for (const side of [item.before, item.after]) {
       if (!side || !deployed.has(actionRegistryKey(side.key))) continue;
-      if (side.certainty === "unknown") findings.add("unknown-impact " + actionRegistryKey(side.key));
+      if (side.certainty === "unknown") {
+        const finding = "unknown-impact " + actionRegistryKey(side.key);
+        if (!findings.has(finding)) notes?.push({ kind: "impact", key: side.key });
+        findings.add(finding);
+      }
       if (side.certainty === "direct" || item.reasons.some(r => r.includes("handler"))) {
         changed.add(actionRegistryKey(side.key));
       }
@@ -122,7 +126,9 @@ export function planRollout(inputs: RolloutInputs): ContractResult<RolloutPlan> 
   const constraints: RolloutConstraint[] = [];
   let blocked = false;
   function requireOrder(first: string, then: string, formId: string | null, reasons: string[]) {
-    if (!routes.has(first) || !routes.has(then)) {
+    const resolved = routes.has(first) && routes.has(then);
+    notes?.push({ kind: "order", first, then, formId, resolved });
+    if (!resolved) {
       findings.add("unresolved-dependency " + JSON.stringify([first, then]));
       return;
     }

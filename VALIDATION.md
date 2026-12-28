@@ -1,5 +1,7 @@
 # Validation
 
+The [1.12 explanation tests](docs/releasing/1.12.0.md) cover cached pages, mixed releases, overrides, value omission, human guidance and stable JSON in the compiler compatibility and rollout suites.
+
 The [1.11 rollout protocol](docs/releasing/1.11.0.md) records local timing and equivalence checks. Rollout and compatibility tests cover parsing order, analyzer versions, renames and digest preservation.
 
 The [1.10 bundle checks](docs/releasing/1.10.0.md) cover full and partial byte equivalence, failed publication, competing writers and rollout consumption.

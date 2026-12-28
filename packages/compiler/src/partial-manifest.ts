@@ -25,26 +25,58 @@ function reject(code: string, message: string): CompileProjectFailure {
   return { ok: false, kind: "failure", failure: { kind: "configuration", code, message } };
 }
 
+export interface PageCause {
+  readonly code: "dynamic-page" | "submitter-override" | "form-identity" | "form-method" |
+    "form-encoding" | "form-action" | "invalid-page";
+  readonly formId: string | null;
+  readonly field: string | null;
+}
+
+function rejectPage(
+  node: DefaultTreeAdapterTypes.Element, code: PageCause["code"], causes?: PageCause[],
+): undefined {
+  if (!causes) return;
+  const attr = (name: string) => node.attrs.find(a => a.name === name)?.value;
+  let formId = node.tagName === "form" ? attr("id") : attr("form");
+  for (let parent = node.parentNode; formId === undefined && parent && "tagName" in parent; parent = parent.parentNode) {
+    if (parent.tagName === "form") {
+      formId = parent.attrs.find(a => a.name === "id")?.value;
+      break;
+    }
+  }
+  const control = ["input", "button", "select", "textarea"].includes(node.tagName);
+  causes.push({ code, formId: formId || null, field: control ? attr("name") || null : null });
+}
+
 // The ordinary form checker verifies linked forms. Publication must also
 // account for unlinked forms and submitters outside the form element.
-export function submissions(document: DefaultTreeAdapterTypes.Document, page: string) {
+export function submissions(document: DefaultTreeAdapterTypes.Document, page: string, causes?: PageCause[]) {
   const stack: DefaultTreeAdapterTypes.ChildNode[] = [...document.childNodes];
   const forms = new Map<string, string>();
   while (stack.length) {
     const node = stack.pop()!;
     if (!("tagName" in node)) continue;
     if (["script", "base", "template", "noscript", "iframe", "object", "embed"].includes(node.tagName) ||
-        node.attrs.some(a => a.name.startsWith("on") ||
-          ["formaction", "formmethod", "formenctype", "formtarget"].includes(a.name))) return;
+        node.attrs.some(a => a.name.startsWith("on"))) return rejectPage(node, "dynamic-page", causes);
+    if (node.attrs.some(a => ["formaction", "formmethod", "formenctype", "formtarget"].includes(a.name))) {
+      return rejectPage(node, "submitter-override", causes);
+    }
     for (const child of node.childNodes) stack.push(child);
     if (node.tagName !== "form") continue;
     const attr = (name: string) => node.attrs.find(a => a.name === name)?.value;
     const id = attr("id");
     const route = attr("action") || page;
-    const url = new URL(route, "https://mensor.invalid");
-    if (!id || forms.has(id) || attr("method")?.toLowerCase() !== "post" ||
-        (attr("enctype") ?? "application/x-www-form-urlencoded").toLowerCase() !== "application/x-www-form-urlencoded" ||
-        url.origin !== "https://mensor.invalid" || url.pathname !== route || route.startsWith("//")) return;
+    if (!id || forms.has(id)) return rejectPage(node, "form-identity", causes);
+    if (attr("method")?.toLowerCase() !== "post") return rejectPage(node, "form-method", causes);
+    if ((attr("enctype") ?? "application/x-www-form-urlencoded").toLowerCase() !== "application/x-www-form-urlencoded") {
+      return rejectPage(node, "form-encoding", causes);
+    }
+    let url: URL;
+    try { url = new URL(route, "https://mensor.invalid"); }
+    catch { return rejectPage(node, "form-action", causes); }
+    if (url.origin !== "https://mensor.invalid" || url.pathname !== route || route.startsWith("//")) {
+      return rejectPage(node, "form-action", causes);
+    }
     forms.set(id, route);
   }
   return forms;

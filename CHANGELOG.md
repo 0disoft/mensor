@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.12.0] - Release candidate
+
+Explain uncertain submissions, mixed-version failures and rollout dependencies
+with [--explain](docs/releasing/1.12.0.md). Existing verdicts and report formats are unchanged.
+
 ## [1.11.0] - Release candidate
 
 Reuse validated manifest and impact inputs inside rollout planning. Public

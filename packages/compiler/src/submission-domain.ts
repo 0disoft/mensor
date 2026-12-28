@@ -1,7 +1,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import type { RuntimeAction, RuntimePage, ScalarDecoder, ScalarSchema } from "@0disoft/mensor-contract";
 import { associatedForm, attribute, collectElementIndex, controlInputType } from "./html-forms.js";
-import { submissions } from "./partial-manifest.js";
+import { submissions, type PageCause } from "./partial-manifest.js";
 
 type Element = DefaultTreeAdapterTypes.Element;
 interface RadioGroup {
@@ -18,12 +18,23 @@ interface Field {
   open: boolean;
 }
 
+export interface ControlCause {
+  readonly code: "image-input" | "direction-field" | "skip-validation" | "select-options" | "named-submitter" | "file-input";
+  readonly field: string | null;
+}
+
 export interface Submission {
+  causes?: ControlCause[];
   page: string;
   formId: string;
   path: string;
   fields: Map<string, Field>;
   uncertain: boolean;
+}
+
+function uncertain(item: Submission, code: ControlCause["code"], field: string | null) {
+  item.uncertain = true;
+  item.causes?.push({ code, field });
 }
 
 function isSingleRowSelect(select: Element): boolean {
@@ -54,12 +65,15 @@ function optionsOf(select: Element): string[] | undefined {
 
 // Native, constraint-valid submissions. Keep per-name cardinalities and
 // alternatives independent, never enumerate a Cartesian product of values.
-export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
+export function pageSubmissions(page: RuntimePage, pageCauses?: PageCause[]): Submission[] | undefined {
   let document, routes;
   try {
     document = parse(page.html);
-    routes = submissions(document, page.path);
-  } catch { return; }
+    routes = submissions(document, page.path, pageCauses);
+  } catch {
+    pageCauses?.push({ code: "invalid-page", formId: null, field: null });
+    return;
+  }
   if (!routes) return;
   const index = collectElementIndex(document.childNodes);
   const forms = new Map<Element, Submission>();
@@ -67,7 +81,7 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
   for (const form of index.forms) {
     const formId = attribute(form, "id")!;
     const item: Submission = { page: page.path, formId, path: routes.get(formId)!,
-      fields: new Map(), uncertain: false };
+      fields: new Map(), uncertain: false, ...(pageCauses ? { causes: [] } : {}) };
     forms.set(form, item);
     radio.set(item, new Map());
   }
@@ -91,8 +105,9 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
     }
     if (disabled) continue;
     if (type === "reset" || type === "button") continue;
-    if (type === "image" || attribute(control, "dirname") !== null ||
-        attribute(control, "formnovalidate") !== null) item.uncertain = true;
+    if (type === "image") uncertain(item, "image-input", name);
+    if (attribute(control, "dirname") !== null) uncertain(item, "direction-field", name);
+    if (attribute(control, "formnovalidate") !== null) uncertain(item, "skip-validation", name);
     if (!name) continue;
     const required = attribute(control, "required") !== null && attribute(owner, "novalidate") === null;
     const value = attribute(control, "value");
@@ -109,7 +124,7 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
       field.values.push(value ?? "on");
     } else if (control.tagName === "select") {
       const choices = optionsOf(control);
-      if (!choices) { item.uncertain = true; continue; }
+      if (!choices) { uncertain(item, "select-options", name); continue; }
       const multiple = attribute(control, "multiple") !== null;
       field.min += Number(required || (!multiple && isSingleRowSelect(control)));
       field.max += multiple ? choices.length : 1;
@@ -119,7 +134,7 @@ export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
       field.max++;
       field.values.push(value ?? "");
     } else if (type === "submit" || type === "image" || type === "file") {
-      item.uncertain = true;
+      if (type !== "image") uncertain(item, type === "file" ? "file-input" : "named-submitter", name);
     } else {
       field.min++;
       field.max++;

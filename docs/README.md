@@ -1,5 +1,7 @@
 # Documentation
 
+See [1.12 submission explanations](releasing/1.12.0.md) for detailed compatibility and rollout guidance.
+
 See the [1.11 rollout comparison update](releasing/1.11.0.md) for validation boundaries and measurements.
 
 See [1.10 deployment bundles](releasing/1.10.0.md) for paired manifest and impact generation.

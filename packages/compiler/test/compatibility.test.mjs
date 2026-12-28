@@ -275,3 +275,113 @@ test("public comparison validates original bytes before checking rename metadata
   assert.deepEqual(compareDeployments("{}", truncated, "{"), parseRuntimeManifestV2("{}"));
   assert.equal(compareDeployments(baseline, current, "{").ok, false);
 });
+
+test("submission explanations keep all four pair verdicts and never copy submitted values", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "mensor-explain-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const parse = t.mock.method(Parser, "parse");
+  const form = control => '<form method="post" id="pick">' + control + '</form>';
+  const examples = [
+    ["dynamic-page", '<script>private()</script>', null, null],
+    ["dynamic-page", form('<input name="choice" onchange="private()">'), "pick", "choice"],
+    ["submitter-override", form("") + '<button form="pick" name="send" formmethod="get">Go</button>', "pick", "send"],
+    ["submitter-override", form('<button name="send" formaction="/go?token=private">Go</button>'), "pick", "send"],
+    ["form-identity", '<form method="post"></form>', null, null],
+    ["form-identity", form("") + form(""), "pick", null],
+    ["form-method", '<form id="pick"></form>', "pick", null],
+    ["form-encoding", '<form id="pick" method="post" enctype="multipart/form-data"></form>', "pick", null],
+    ["form-action", '<form id="pick" method="post" action="https://example.org/private"></form>', "pick", null],
+    ["form-action", '<form id="pick" method="post" action="http://[private"></form>', "pick", null],
+    ["binding-shape", form('<input type="hidden" name="constructor" value="private">'), "pick", null],
+    ["file-input", form('<input name="choice" type="file">'), "pick", "choice"],
+    ["image-input", form('<input type="image">'), "pick", null],
+    ["skip-validation", form('<button formnovalidate>Go</button>'), "pick", null],
+    ["direction-field", form('<input name="choice" dirname="private">'), "pick", "choice"],
+    ["select-options", form('<select name="choice"><option>private</option></select>'), "pick", "choice"],
+    ["named-submitter", form('<button name="send" value="private">Go</button>'), "pick", "send"],
+    ["open-input", form('<input name="choice" value="private">'), "pick", "choice"],
+    ["line-break", form('<input name="choice" type="hidden" value="private&#10;x">'), "pick", "choice"],
+  ];
+  for (const [code, html, formId, field] of examples) {
+    const input = encode(release({html}));
+    const expected = compareDeployments(input, input);
+    const notes = [];
+    parse.mock.resetCalls();
+    assert.deepEqual(compareDeployments(input, input, undefined, notes), expected);
+    assert.equal(parse.mock.callCount(), 1);
+    assert.equal(expected.value.status, "unknown", code);
+    assert.deepEqual(notes.map(n => [n.pageRevision, n.serverRevision]), [
+      ["baseline","baseline"], ["baseline","current"], ["current","baseline"], ["current","current"],
+    ]);
+    for (const n of notes) assert.deepEqual([n.code,n.page,n.formId,n.field], [code,"/tasks",formId,field]);
+    assert.doesNotMatch(JSON.stringify(notes), /private|<input|<form/);
+    await writeFile(path.join(root, "release.json"), input);
+    let stdout = "";
+    const exit = await runCli({ cwd: root, argv: ["compatibility","--baseline","release.json",
+      "--current","release.json","--explain"], stdout: text => { stdout += text; }, stderr: assert.fail });
+    assert.equal(exit, 2);
+    assert.ok(stdout.includes("[" + code + "]"), stdout);
+    assert.match(stdout, /baseline page -> current server/);
+    assert.doesNotMatch(stdout, /private|<input|<form|undefined/);
+  }
+});
+
+test("comparison explanations do not bleed between pages, revisions or JSON responses", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "mensor-explain-mixed-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const old = release({html:'<form id="pick" method="post"><input name="choice"></form>'});
+  const next = release({html:'<script>private()</script>'});
+  for (const [file, value] of [["old",old], ["new",next]]) await writeFile(path.join(root,file),encode(value));
+  async function cli(...argv) {
+    let stdout = "", stderr = "";
+    const code = await runCli({cwd: root, argv, stdout:s=>{stdout+=s;}, stderr:s=>{stderr+=s;}});
+    return { code, stdout, stderr };
+  }
+  const args = ["compatibility","--baseline","old","--current","new"];
+  const plain = await cli(...args);
+  const detail = await cli(...args,"--explain");
+  assert.equal(detail.code, plain.code);
+  assert.match(detail.stdout, /baseline page -> current server\n.*field "choice".*open-input/);
+  assert.match(detail.stdout, /current page -> baseline server\n.*dynamic-page/);
+  assert.doesNotMatch(plain.stdout, /open-input|dynamic-page/);
+  assert.equal((await cli(...args,"--json")).stdout, JSON.stringify(compare(old,next),null,2) + "\n");
+  const conflict = await cli(...args,"--json","--explain");
+  assert.equal(conflict.code,2);
+  assert.equal(JSON.parse(conflict.stdout).failure.code,"cli.usage_invalid");
+  assert.equal((await cli("check","--explain")).code,2);
+});
+
+test("explanations retain structural failures and distinguish a missing inventory", () => {
+  const before = release();
+  const after = release({ name: "renamed" });
+  for (const [a, b, reason] of [
+    [before, after, "required"], [before, after, "unexpected"],
+    [release({repeat:true}), before, "multiplicity"],
+    [before, release({route:"/other"}), "missing-post"],
+    [before, release({id:"another"}), "wrong-action"],
+    [before, release({html:'<form id="pick" method="post"><input type="hidden" name="choice" value=""></form>'}), "value"],
+    [{...before, pages:[]}, before, "no-pages"],
+    [{...before, actions:[]}, before, "unbound-action"],
+  ]) {
+    const notes = [];
+    const result = compareDeployments(encode(a), encode(b), undefined, notes);
+    assert.deepEqual(result, compareDeployments(encode(a), encode(b)));
+    assert.ok(notes.some(note => note.code === reason), reason);
+    assert.doesNotMatch(JSON.stringify(notes), /private/);
+  }
+});
+
+test("a failed HTML parse explains the page once for each server without leaking the exception", t => {
+  const input = encode(release());
+  const parse = t.mock.method(Parser, "parse", () => { throw new Error("private"); });
+  const notes = [];
+  const result = compareDeployments(input, input, undefined, notes);
+  assert.equal(result.value.status, "unknown");
+  assert.equal(parse.mock.callCount(), 1);
+  assert.equal(notes.length, 4);
+  for (const note of notes) {
+    assert.equal(note.page, "/tasks");
+    assert.equal(note.code, "invalid-page");
+  }
+  assert.doesNotMatch(JSON.stringify(notes), /private/);
+});

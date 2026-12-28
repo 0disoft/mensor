@@ -1,5 +1,7 @@
 # System Boundary
 
+[Explanation notes](../releasing/1.12.0.md) are collected during existing page and deployment comparisons. The compiler emits identifiers and reason codes separately from reports. The CLI supplies human instructions.
+
 [Rollout input reuse](../releasing/1.11.0.md) is local to one validated comparison. The manifest and index parsers remain mandatory at public entry points.
 
 [Bundle generation](../releasing/1.10.0.md) keeps analysis and selection in the compiler. The CLI reserves a fresh directory and publishes the manifest last.

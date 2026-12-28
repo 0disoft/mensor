@@ -1,6 +1,6 @@
 export { inspectForm, type FormInspection, type FormInspectionResult } from "./inspect-form.js";
 export { planRollout, type RolloutInputs, type RolloutPlan, type RolloutUnit, type RolloutConstraint } from "./rollout.js";
-export { compareDeployments, type CompatibilityReport, type CompatibilityPair, type FormCompatibility } from "./compatibility.js";
+export { compareDeployments, type DeploymentExplanation, type CompatibilityReport, type CompatibilityPair, type FormCompatibility } from "./compatibility.js";
 export type { SubmissionIssue } from "./submission-domain.js";
 export type { PartialCompileResult, PartialInclusion } from "./partial-manifest.js";
 export { compileDeploymentArtifacts, type DeploymentArtifactsResult, type PartialDeploymentSelection, checkProject, checkProjectSplit, compileProject, compilePartialProject, snapshotProject, indexProjectImpact } from "./check-project.js";

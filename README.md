@@ -14,18 +14,22 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `1.11.0` is the current release candidate. The last published preview
+Version `1.12.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 1.11.0 is published, use the following command. For local evaluation use
+After 1.12.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@1.11.0
+pnpm add --save-dev @0disoft/mensor-cli@1.12.0
 ```
+
+Use [1.12 submission explanations](docs/releasing/1.12.0.md) to locate a field
+or form that needs a browser or server test. Add `--explain` to compatibility
+or rollout in human mode. Keep `--json` for automation.
 
 The [1.11 rollout update](docs/releasing/1.11.0.md) validates each input artifact
 once per plan. Keep the baseline and candidate on the same producer version.

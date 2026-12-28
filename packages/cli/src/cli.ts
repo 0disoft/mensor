@@ -20,6 +20,7 @@ import {
   planRolloutFiles,
   compareDeploymentFiles,
   type CompilerFailure,
+  type DeploymentExplanation,
 } from "@0disoft/mensor-compiler";
 
 import {
@@ -39,6 +40,7 @@ import {
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
+import { formatExplanations } from "./explain.js";
 import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
 import type {
@@ -102,6 +104,7 @@ Options:
   --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
   --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
   --config <path>    Root-relative project contract path.
+  --explain          Explain compatibility or rollout in human output only.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
   --feature <id>     Select features for compile or bundle. Repeatable. --out must name a new directory.
@@ -136,6 +139,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         renames: { type: "string", multiple: true },
         help: { type: "boolean", short: "h" },
         json: { type: "boolean" },
+        explain: { type: "boolean" },
         feature: { type: "string", multiple: true },
         out: { type: "string" },
         receiver: { type: "string", multiple: true },
@@ -209,6 +213,10 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
+  const explain = parsed.values["explain"] === true;
+  if (explain && (json || (command !== "compatibility" && command !== "rollout"))) {
+    return writeUsageFailure(options, "Use --explain with compatibility or rollout without --json.", json, reportVersion);
+  }
   if (command === "inspect-form") {
     const sources = stringArray(parsed.values["source"]);
     if (parsed.positionals.length > 2 || sources?.length !== 1 || !sources[0] ||
@@ -385,8 +393,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     const inputs = {
       root, baseline: baseline[0], current: current[0], ...(renames?.[0] ? { renames: renames[0] } : {}),
     };
+    const notes: DeploymentExplanation[] | undefined = explain ? [] : undefined;
     if (command === "rollout") {
-      const result = await planRolloutFiles({ ...inputs, baselineIndex: oldIndexes[0]!, currentIndex: newIndexes[0]! });
+      const result = await planRolloutFiles({ ...inputs, baselineIndex: oldIndexes[0]!, currentIndex: newIndexes[0]! }, notes);
       if (!result.ok) {
         writeFailure(options, result.failure, json, reportVersion);
         return result.failure.kind === "configuration" ? 2 : 3;
@@ -398,19 +407,26 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         for (const direction of ["forward", "rollback"] as const) {
           report[direction].forEach((group, i) => options.stdout(direction + " " + (i + 1) + " " + JSON.stringify(group) + "\n"));
         }
-        for (const finding of report.findings) options.stdout(finding + "\n");
+        if (notes) {
+          if (report.status === "blocked") options.stdout("A page fails against its own server. Fix that revision before rollout.\n");
+          if (report.status === "manual") options.stdout("Resolve uncertain evidence before choosing an order.\n");
+          options.stdout(formatExplanations(notes));
+        } else {
+          for (const finding of report.findings) options.stdout(finding + "\n");
+        }
         options.stdout("Manual checks " + report.manualChecks.join(", ") + "\n");
       }
       return report.status === "planned" ? 0 : report.status === "blocked" ? 1 : 2;
     }
     if (command === "compatibility") {
-      const result = await compareDeploymentFiles(inputs);
+      const result = await compareDeploymentFiles(inputs, notes);
       if (!result.ok) {
         writeFailure(options, result.failure, json, reportVersion);
         return result.failure.kind === "configuration" ? 2 : 3;
       }
       const { report } = result;
       if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      else if (notes) options.stdout("Compatibility " + report.status + "\n" + formatExplanations(notes));
       else for (const pair of report.pairs) {
         options.stdout(pair.pageRevision + " pages -> " + pair.serverRevision + " server " + pair.status + "\n");
         for (const form of pair.forms) {

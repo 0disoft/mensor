@@ -1,5 +1,5 @@
 import { planRollout, type RolloutPlan } from "./rollout.js";
-import { compareDeployments, type CompatibilityReport } from "./compatibility.js";
+import { compareDeployments, type CompatibilityReport, type DeploymentExplanation } from "./compatibility.js";
 import { compareEvidence, type ImpactReport, type SymbolRef, type ContractResult, type EvidenceComparison } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
 import { traceImpact } from "./impact.js";
@@ -15,20 +15,20 @@ interface Inputs {
 
 export async function planRolloutFiles(options: Inputs & {
   readonly baselineIndex: string; readonly currentIndex: string;
-}): Promise<{ readonly ok: true; readonly report: RolloutPlan } | CheckProjectFailure> {
+}, notes?: DeploymentExplanation[]): Promise<{ readonly ok: true; readonly report: RolloutPlan } | CheckProjectFailure> {
   const result = await readPair(options, async (baseline, current, renames, read) => planRollout({
     baseline, current,
     baselineIndex: await read(options.baselineIndex, 16 * 1024 * 1024),
     currentIndex: await read(options.currentIndex, 16 * 1024 * 1024),
     ...(renames === undefined ? {} : { renames }),
-  }));
+  }, notes));
   return result.ok ? { ok: true, report: result.value } : result;
 }
 
-export async function compareDeploymentFiles(options: Inputs): Promise<
+export async function compareDeploymentFiles(options: Inputs, notes?: DeploymentExplanation[]): Promise<
   { readonly ok: true; readonly report: CompatibilityReport } | CheckProjectFailure
 > {
-  const result = await readPair(options, compareDeployments);
+  const result = await readPair(options, (a, b, renames) => compareDeployments(a, b, renames, notes));
   return result.ok ? { ok: true, report: result.value } : result;
 }
 
