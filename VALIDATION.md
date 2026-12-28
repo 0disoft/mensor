@@ -1,5 +1,7 @@
 # Validation
 
+The [1.19 CLI checks](docs/releasing/1.19.0.md) in packages/compiler/test/compatibility.test.mjs and rollout.test.mjs cover 0, 1, 5 and 6 retained inputs, conflicting modes, first-error precedence, safe examples, error streams and JSON v3 compatibility.
+
 The [1.18 retained-page tests](docs/releasing/1.18.0.md) in the compiler compatibility and partial-manifest suites cover two-release drift, rollback-only failures, uncertainty, pair-specific key moves, scope, duplicate artifacts and UTF-8 limits. Compare each raw direction with the corresponding compatibility pair. Malformed artifacts must omit duplicate key text and schema instance paths from retention and --explain-json diagnostics. See the [installed consumer results](docs/releasing/1.18.0-review.md).
 
 The [1.17 prepared verification checks](docs/releasing/1.17.0.md) in packages/compiler/test/rollout.test.mjs compare 48 permutations, malformed proposals followed by valid ones, first errors, note collection and isolation of returned data. Use scripts/run-rollout-verification-performance.mjs for separate process measurements.

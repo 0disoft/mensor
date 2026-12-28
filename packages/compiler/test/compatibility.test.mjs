@@ -649,6 +649,18 @@ test("CI input failures keep locations without reproducing malformed artifact ke
   assert.equal(result.code,2);
   assert.doesNotMatch(result.stdout,/private|<input/);
   assert.ok(JSON.parse(result.stdout).failure.issues.some(i => i.keyword));
+  const retained = await invoke(...flags,"--retained","bad","--json");
+  assert.equal(retained.code,2);
+  assert.doesNotMatch(retained.stdout,/private|<input/);
+  assert.ok(JSON.parse(retained.stdout).failure.issues.some(i => i.keyword));
+  for (const command of ["retention-check","rollout","compatibility"]) {
+    for (const mode of [[],["--json"]]) {
+      const failure = await invoke(command,"--private-key=private",...mode);
+      assert.equal(failure.code,2);
+      assert.doesNotMatch(failure.stdout+failure.stderr,/private/);
+      assert.match(mode.length ? JSON.parse(failure.stdout).failure.message : failure.stderr,/Unknown deployment option/);
+    }
+  }
 });
 
 test("retention errors identify the server, retained input number and rename direction", async t => {
@@ -667,4 +679,60 @@ test("retention errors identify the server, retained input number and rename dir
   const duplicate = await cli("--retained","old0");
   assert.match(duplicate.stderr,/manifest 2 duplicates retained manifest 1/i);
   assert.equal(duplicate.stdout,"");
+});
+
+test("retention usage preserves the v3 envelope, option precedence and 1 to 5 boundary", async t => {
+  const old = release();
+  const samples = Array.from({length:5}, (_,i)=>release({html:old.pages[0].html+"<!--"+i+"-->"}));
+  const {flags,invoke} = await retentionWorkspace(t,old,old,...samples);
+  const history = n => Array.from({length:n},(_,i)=>["--retained","old"+i]).flat();
+  const usage = "Use retention-check --baseline <file> --current <file> --retained <file> (1 to 5) [--json | --explain]. Use --retained-renames for one pair.";
+  for (const args of [flags, [...flags,...history(6)], [...flags,"--current","private"],
+    [...flags,...history(1),"--explain"], [...flags,"--renames","private","--full-server","other"]]) {
+    const result = await invoke(...args,"--json");
+    assert.equal(result.code,2);
+    assert.equal(result.stderr,"");
+    const doc = JSON.parse(result.stdout);
+    assert.equal(doc.schemaVersion,3);
+    assert.equal(doc.status,"error");
+    assert.deepEqual(doc.failure,{kind:"configuration",code:"cli.usage_invalid",message:usage});
+  }
+  for (const n of [1,5]) {
+    const plain = await invoke(...flags,...history(n));
+    assert.equal(plain.code,0);
+    assert.equal(plain.stderr,"");
+    assert.match(plain.stdout,/^Retained page compatibility compatible/);
+    const json = await invoke(...flags,...history(n),"--json");
+    assert.equal(json.code,0);
+    assert.equal(JSON.parse(json.stdout).retained.length,n);
+  }
+});
+
+test("retention human errors name the first option and show one safe correction", async t => {
+  const {invoke,flags} = await retentionWorkspace(t,release(),release(),release());
+  const one = [...flags,"--retained","old0"];
+  for (const [args,option,rule] of [
+    [["retention-check"],"baseline",/exactly once/],
+    [["retention-check","--baseline","private"],"current",/exactly once/],
+    [[...one,"--baseline","private"],"baseline",/exactly once/],
+    [[...one,"--current","private"],"current",/exactly once/],
+    [flags,"retained",/1 to 5/],
+    [[...flags,"--retained",""],"retained",/non-empty/],
+    [[...one,...Array(5).fill(["--retained","private"]).flat()],"retained",/1 to 5/],
+    [[...one,"--renames","private"],"renames",/retained-renames/],
+    [[...one,"--out","private"],"out",/not supported/],
+    [[...one,"--full-server","private"],"full-server",/baseline or current/],
+    [[...one,"--full-server","current","--full-server","current"],"full-server",/once/],
+    [[...one,"--retained-renames","private"],"retained-renames",/number/],
+    [[...one,"--retained-renames","2:current:private"],"retained-renames",/manifest number 1/],
+    [[...one,"--retained-renames","1:current:a","--retained-renames","1:current:private"],"retained-renames",/once/],
+  ]) {
+    const result = await invoke(...args);
+    assert.equal(result.code,2);
+    assert.equal(result.stdout,"");
+    assert.ok(result.stderr.startsWith("mensor: cli.usage_invalid: --"+option+" "),result.stderr);
+    assert.match(result.stderr,rule);
+    assert.equal(result.stderr.match(/Example: /g)?.length,1);
+    assert.doesNotMatch(result.stderr,/private/);
+  }
 });

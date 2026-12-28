@@ -659,3 +659,38 @@ test("reused snapshot trees still validate report semantics, targets and duplica
   assert.equal(parseCheckOutputV3(report).ok,true);
   assert.ok(compareEvidence(report,report).ok);
 });
+
+test("deployment output conflicts keep their first error, exit code and stream across commands", async () => {
+  for (const [argv,json,message] of [
+    [["rollout","--help","--explain-json","--order-template"],true,/Use --explain-json without/],
+    [["compatibility","--json","--sarif","--retained","private"],false,/--sarif and --json/],
+    [["retention-check","--explain-json","--verify-order","private"],true,/Use --explain-json with compatibility/],
+    [["rollout","--retained","private","--order-template","--explain"],false,/only with retention-check/],
+    [["compatibility","--verify-order","private","--explain","--json"],true,/--verify-order once/],
+    [["check","--explain","--json"],true,/Use --explain with compatibility/],
+    [["rollout","--order-template","--explain"],false,/--order-template/],
+    [["retention-check","one","two","--json","--explain"],true,/at most one comparison root/],
+  ]) {
+    let stdout="",stderr="";
+    const code = await runCli({cwd:process.cwd(),argv,stdout:s=>{stdout+=s;},stderr:s=>{stderr+=s;}});
+    assert.equal(code,2);
+    assert.equal(json ? stderr : stdout,"");
+    const error = json ? JSON.parse(stdout).failure : {message:stderr};
+    if (json) assert.equal(error.code,"cli.usage_invalid");
+    assert.match(error.message,message);
+    assert.doesNotMatch(stdout+stderr,/private/);
+  }
+});
+
+test("unknown option handling distinguishes a deployment command from a root name", async () => {
+  for (const [argv,pattern] of [
+    [["--baseline","old","rollout","--private"],/Unknown deployment option/],
+    [["check","rollout","--invalid"],/Unknown option/],
+  ]) {
+    let stderr="";
+    const code = await runCli({cwd:process.cwd(),argv,stdout:assert.fail,stderr:s=>{stderr+=s;}});
+    assert.equal(code,2);
+    assert.match(stderr,pattern);
+    assert.doesNotMatch(stderr,/private/);
+  }
+});

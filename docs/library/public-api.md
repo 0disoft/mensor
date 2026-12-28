@@ -1,5 +1,7 @@
 # Public API
 
+The [1.19 CLI update](../releasing/1.19.0.md) leaves compiler exports and public result types unchanged. Usage errors remain in the CLI.
+
 The compiler exports `checkRetentionFiles(options: RetentionInputs)` returning a promise of `{ ok: true, report: RetentionReport }` or CheckProjectFailure. Each RetainedManifest specifies manifest and optional baselineRenames and currentRenames paths. Optional fullServers lists complete inventories. Validation failures identify the server or one-based retained position and include the target for rename errors. Use issue codes for automation. See [RetentionComparison and scope semantics](../releasing/1.18.0.md).
 
 The compiler exports `prepareRolloutVerification(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<PreparedRolloutVerification>`. Call `value.verify(orderText)` for a fresh `ContractResult<RolloutVerification>` per candidate. Notes accumulate once at preparation. See [scope, invalidation and examples](../releasing/1.17.0.md).

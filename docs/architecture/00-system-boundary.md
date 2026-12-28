@@ -1,5 +1,7 @@
 # System Boundary
 
+The [deployment CLI](../releasing/1.19.0.md) separates output conflicts and command routing in deployment-options.ts from retention input checks in retention.ts. Only strict parsing can dispatch a command. After an unknown option, the CLI may read positionals again solely to choose a safe error message.
+
 [Retention analysis](../releasing/1.18.0.md) prepares the two server registries once and processes historical manifests sequentially. It reuses the directional compatibility comparison and applies scope interpretation only to the new report.
 
 [Prepared order verification](../releasing/1.17.0.md) indexes the planner’s mixed submission constraints and action moves in both directions. The caller owns the verifier lifetime. Per-candidate state remains local to each call. The contract package validates nested snapshots and reports directly on the parsed tree. Its public parsers still accept text and enforce the same schema and semantic checks.

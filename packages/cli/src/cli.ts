@@ -44,7 +44,8 @@ import {
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
-import { retentionFlags, retentionOptions } from "./retention.js";
+import { deploymentOptions, outputOptions, stringArray } from "./deployment-options.js";
+import { retentionOptions } from "./retention.js";
 import { explanationFailure, formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
 import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
@@ -133,80 +134,59 @@ Options:
   --help             Show this help.
 `;
 
-function rolloutOptions(command: string | undefined, values: ReturnType<typeof parseArgs>["values"]) {
-  const orders = stringArray(values["verify-order"]) ?? [];
-  const template = values["order-template"] === true;
-  if (template && (command !== "rollout" || orders.length || values["explain"] === true)) {
-    return { error: "Use --order-template with rollout without --verify-order or --explain." };
-  }
-  if (orders.length && (orders.length !== 1 || !orders[0] || command !== "rollout")) {
-    return { error: "Use --verify-order once with rollout and an order path." };
-  }
-  const left = stringArray(values["baseline-bundle"]) ?? [];
-  const right = stringArray(values["current-bundle"]) ?? [];
-  if (left.length || right.length) {
-    if (command !== "rollout" || left.length !== 1 || right.length !== 1 || !left[0] || !right[0] ||
-        ["baseline","current","baseline-index","current-index","config"].some(key => values[key] !== undefined)) {
-      return { error: "Use rollout with --baseline-bundle and --current-bundle once each, without individual paths or --config." };
-    }
-    return { template, order: orders[0], bundles: { baselineBundle: left[0], currentBundle: right[0] } };
-  }
-  return { template, order: orders[0] };
-}
-
 export async function runCli(options: RunCliOptions): Promise<number> {
+  const parse = (strict: boolean) => parseArgs({
+    args: [...options.argv],
+    allowPositionals: true,
+    strict,
+    options: {
+      config: { type: "string" },
+      "cache-dir": { type: "string", multiple: true },
+      "verify-cache": { type: "boolean" },
+      file: { type: "string", multiple: true },
+      export: { type: "string", multiple: true },
+      "order-template": { type: "boolean" },
+      "verify-order": { type: "string", multiple: true },
+      "baseline-bundle": { type: "string", multiple: true },
+      "current-bundle": { type: "string", multiple: true },
+      "baseline-index": { type: "string", multiple: true },
+      "current-index": { type: "string", multiple: true },
+      retained: { type: "string", multiple: true },
+      "retained-renames": { type: "string", multiple: true },
+      "full-server": { type: "string", multiple: true },
+      baseline: { type: "string", multiple: true },
+      current: { type: "string", multiple: true },
+      renames: { type: "string", multiple: true },
+      help: { type: "boolean", short: "h" },
+      json: { type: "boolean" },
+      explain: { type: "boolean" },
+      "explain-json": { type: "boolean" },
+      feature: { type: "string", multiple: true },
+      out: { type: "string" },
+      receiver: { type: "string", multiple: true },
+      "report-version": { type: "string" },
+      sarif: { type: "boolean" },
+      source: { type: "string", multiple: true },
+      tag: { type: "string", multiple: true },
+      "jsx-config": { type: "string" },
+      "build-config": { type: "string" },
+      renderer: { type: "string" },
+    },
+  });
   let parsed: ReturnType<typeof parseArgs>;
   try {
-    parsed = parseArgs({
-      args: [...options.argv],
-      allowPositionals: true,
-      strict: true,
-      options: {
-        config: { type: "string" },
-        "cache-dir": { type: "string", multiple: true },
-        "verify-cache": { type: "boolean" },
-        file: { type: "string", multiple: true },
-        export: { type: "string", multiple: true },
-        "order-template": { type: "boolean" },
-        "verify-order": { type: "string", multiple: true },
-        "baseline-bundle": { type: "string", multiple: true },
-        "current-bundle": { type: "string", multiple: true },
-        "baseline-index": { type: "string", multiple: true },
-        "current-index": { type: "string", multiple: true },
-        retained: { type: "string", multiple: true },
-        "retained-renames": { type: "string", multiple: true },
-        "full-server": { type: "string", multiple: true },
-        baseline: { type: "string", multiple: true },
-        current: { type: "string", multiple: true },
-        renames: { type: "string", multiple: true },
-        help: { type: "boolean", short: "h" },
-        json: { type: "boolean" },
-        explain: { type: "boolean" },
-        "explain-json": { type: "boolean" },
-        feature: { type: "string", multiple: true },
-        out: { type: "string" },
-        receiver: { type: "string", multiple: true },
-        "report-version": { type: "string" },
-        sarif: { type: "boolean" },
-        source: { type: "string", multiple: true },
-        tag: { type: "string", multiple: true },
-        "jsx-config": { type: "string" },
-        "build-config": { type: "string" },
-        renderer: { type: "string" },
-      },
-    });
+    parsed = parse(true);
   } catch (error) {
     return writeUsageFailure(
       options,
-      options.argv.includes("--explain-json") ? "Invalid arguments for --explain-json. Check --help." : errorMessage(error),
+      options.argv.includes("--explain-json") ? "Invalid arguments for --explain-json. Check --help." : errorMessage(error, () => parse(false).positionals[0]),
       options.argv.includes("--json") || options.argv.includes("--explain-json"),
       3,
     );
   }
 
-  const explainJson = parsed.values["explain-json"] === true;
-  const json = parsed.values["json"] === true || explainJson;
-  const sarif = parsed.values["sarif"] === true;
+  const output = outputOptions(parsed.values);
+  const { explainJson, json, sarif, explain } = output;
   const rawReportVersion = parsed.values["report-version"];
   const reportVersionValue = typeof rawReportVersion === "string"
     ? rawReportVersion
@@ -236,35 +216,19 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if (explainJson && (sarif || parsed.values["json"] || parsed.values["explain"] || parsed.values["order-template"])) {
-    return writeUsageFailure(options, "Use --explain-json without --json, --explain, --sarif or --order-template.", true, reportVersion);
-  }
-  if (sarif && json) {
-    return writeUsageFailure(
-      options,
-      "--sarif and --json cannot be combined.",
-      false,
-      reportVersion,
-    );
-  }
-  if (sarif && reportVersionValue !== undefined) {
-    return writeUsageFailure(
-      options,
-      "--sarif cannot be combined with --report-version.",
-      false,
-      reportVersion,
-    );
+  if (output.conflict) {
+    return writeUsageFailure(options, output.conflict.message, output.conflict.json, reportVersion);
   }
   if (parsed.values["help"] === true) {
     options.stdout(helpText);
     return 0;
   }
   const command = parsed.positionals[0];
-  if (explainJson && command !== "compatibility" && command !== "rollout") {
-    return writeUsageFailure(options, "Use --explain-json with compatibility or rollout.", true, reportVersion);
-  }
-  if (command === "retention-check") {
+  const deployment = deploymentOptions(command, parsed.values, output);
+  if ("error" in deployment) return writeUsageFailure(options, deployment.error, json, reportVersion);
+  if ("retention" in deployment) {
     if (parsed.positionals.length > 2) return writeUsageFailure(options, "Specify at most one comparison root.", json, reportVersion);
+    if (deployment.conflict) return writeUsageFailure(options, deployment.conflict, json, reportVersion);
     const inputs = retentionOptions(path.resolve(options.cwd, parsed.positionals[1] ?? "."), parsed.values);
     if (typeof inputs === "string") return writeUsageFailure(options, inputs, json, reportVersion);
     const result = await checkRetentionFiles(inputs);
@@ -273,18 +237,10 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       return result.failure.kind === "configuration" ? 2 : 3;
     }
     const { report } = result;
-    options.stdout(json ? JSON.stringify(report, null, 2) + "\n" : formatRetention(report, parsed.values["explain"] === true));
+    options.stdout(json ? JSON.stringify(report, null, 2) + "\n" : formatRetention(report, explain));
     return report.status === "compatible" ? 0 : report.status === "incompatible" ? 1 : 2;
   }
-  if (retentionFlags.some(key => parsed.values[key] !== undefined)) {
-    return writeUsageFailure(options, "Use --retained, --retained-renames and --full-server only with retention-check.", json, reportVersion);
-  }
-  const mode = rolloutOptions(command, parsed.values);
-  if (mode.error) return writeUsageFailure(options, mode.error, json, reportVersion);
-  const explain = parsed.values["explain"] === true;
-  if (explain && (json || (command !== "compatibility" && command !== "rollout"))) {
-    return writeUsageFailure(options, "Use --explain with compatibility or rollout without --json.", json, reportVersion);
-  }
+  const { mode } = deployment;
   if (command === "inspect-form") {
     const sources = stringArray(parsed.values["source"]);
     if (parsed.positionals.length > 2 || sources?.length !== 1 || !sources[0] ||
@@ -839,16 +795,6 @@ function normalizeRelativeOutput(value: string): string | undefined {
   return normalized;
 }
 
-function stringArray(value: unknown): readonly string[] | undefined {
-  if (value === undefined) {
-    return [];
-  }
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
-    return undefined;
-  }
-  return value;
-}
-
 function writeUsageFailure(
   options: RunCliOptions,
   message: string,
@@ -912,6 +858,10 @@ function parseReportVersion(value: string | undefined): CliReportVersion | undef
   return value === undefined || value === "3" ? 3 : undefined;
 }
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, command: () => string | undefined): string {
+  if (error instanceof Error && "code" in error && error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" &&
+      ["retention-check", "rollout", "compatibility"].includes(command() ?? "")) {
+    return "Unknown deployment option. Check mensor --help for supported flags.";
+  }
   return error instanceof Error ? error.message : "Invalid command arguments.";
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.19.0] - Release candidate
+
+[Deployment option recovery](docs/releasing/1.19.0.md) identifies incorrect retention inputs and omits unrecognized deployment flag names from parser errors.
+
 ## [1.18.0] - Release candidate
 
 [Check submissions from retained pages](docs/releasing/1.18.0.md) against baseline and candidate servers. Scope uncertainty is reported separately from raw compatibility.
