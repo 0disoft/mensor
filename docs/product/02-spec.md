@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.3 packed review
+
+A portable review must preserve the original ordered evidence and verdicts. Repeated page content can travel once. A missing reference or mismatched release cannot authorize deployment. See the [packed review guide](../releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 Full coverage requires all selected providers together to match every method, path and registration in one pinned inventory and one identity history. Shared GET pages and identical POST actions count once. A coverage result does not replace release review. See the [composition guide](../releasing/2.2.0.md).

@@ -3,10 +3,12 @@ import { pageSubmissions, compareFields } from "./submission-domain.js";
 import { InputFailure } from "./paths.js";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
 import { createContentDigest as digest } from "./form-index.js";
-import { planRollout } from "./rollout.js";
+import { planRollout, planValidatedRollout } from "./rollout.js";
 import { orderedComponents } from "./rollout-graph.js";
 import { preparePlannedOrder } from "./verify-order.js";
-import { compareRetained } from "./retention.js";
+import { prepareServer } from "./compatibility.js";
+import { deployment } from "./deployment-revisions.js";
+import { compareServers, compareRetained } from "./retention.js";
 import { strict, object, name, list, encode, requireValue, fingerprint,
   providers, comparisonIndex, projectGraph, readRevision, rules, type Revision } from "./revision.js";
 
@@ -15,7 +17,7 @@ function reference(value: unknown) {
   return { directory: name(row["directory"]), id: name(row["id"]) };
 }
 
-function parseContext(text: string) {
+export function parseContext(text: string) {
   const data = object(strict(text), ["schemaVersion","baseline","current","scope","history","policy","atomic"]);
   if (data["schemaVersion"] !== 1 || data["policy"] !== rules) throw new Error("Unsupported review policy or context version.");
   if (!validateReviewContextV1(data)) throw new Error("Invalid review context. Pin both marker IDs and specify policy, scope, atomic groups and history.");
@@ -42,7 +44,8 @@ function project(revision: Revision) {
   const { runtime, graph } = projectGraph(revision.manifest, revision.index);
   const index = comparisonIndex(graph, "2.0.0");
   const producer = index.snapshot.report.producer;
-  return { text: serializeRuntimeManifestV2({ ...runtime, producer }), index: encode(index) };
+  const manifest = { ...runtime, producer };
+  return { text: serializeRuntimeManifestV2(manifest), index: encode(index), manifest, graph: index };
 }
 
 export interface RolloutOrderV2 {
@@ -57,15 +60,29 @@ export interface RolloutOrderV2 {
 export async function prepareReview(rootPath: string, file: string) {
   const root = await assertProjectRoot(rootPath);
   const input = parseContext(await readProjectFile(root, file, 1024 * 1024));
-  const load = (ref: ReturnType<typeof reference>) => readRevision(root, ref.directory, ref.id);
+  return reviewInputs(root, input, ref => readRevision(root, ref.directory, ref.id),
+    (item, limit) => readProjectFile(root, item.file, limit));
+}
+
+export async function reviewInputs(root: string, input: ReturnType<typeof parseContext>,
+  load: (ref: ReturnType<typeof reference>) => Promise<Revision>,
+  raw: (item: typeof input.history.html[number], limit: number) => Promise<string>,
+  inspect?: typeof pageSubmissions) {
   const left = await load(input.baseline);
   const right = await load(input.current);
   if (right.marker.parent !== left.id || encode(right.ledger.slice(0, -1)) !== encode(left.ledger)) {
     throw new Error("Target must extend the baseline identity ledger and revision.");
   }
   const before = project(left), after = project(right);
-  const plan = requireValue(planRollout({ baseline: before.text, baselineIndex: before.index,
-    current: after.text, currentIndex: after.index }), "Deployment graph");
+  const inputs = { baseline: before.text, baselineIndex: before.index, current: after.text, currentIndex: after.index };
+  function planPacked() {
+    const a = deployment(before.manifest, before.graph.snapshot);
+    const b = deployment(after.manifest, after.graph.snapshot);
+    if (!a || !b) throw new Error("Invalid deployment evidence.");
+    return planValidatedRollout(inputs, { baseline: before.manifest, current: after.manifest,
+      baselineIndex: before.graph, currentIndex: after.graph, before: a, after: b }, undefined, inspect);
+  }
+  const plan = requireValue(inspect ? planPacked() : planRollout(inputs), "Deployment graph");
   const routes = plan.units.map(u => u.route);
   const remaining = new Set(routes);
   const edges: [string,string][] = plan.constraints.map(c => [c.first, c.then]);
@@ -78,6 +95,7 @@ export async function prepareReview(rootPath: string, file: string) {
   const forward = plan.status === "planned" ? orderedComponents(routes, edges) : [];
   const rollback = [...forward].reverse();
   const retained = new Map<string, string>();
+  const manifests = new Map<string, ReturnType<typeof project>["manifest"]>();
   let bytes = 0;
   for (const ref of input.history.active) {
     const item = await load(ref);
@@ -85,7 +103,8 @@ export async function prepareReview(rootPath: string, file: string) {
         encode(left.ledger.slice(0, item.ledger.length)) !== encode(item.ledger)) {
       throw new Error("Retained revision is outside the reviewed identity history.");
     }
-    const text = project(item).text;
+    const { text, manifest } = project(item);
+    if (inspect) manifests.set(ref.id, manifest);
     bytes += Buffer.byteLength(text);
     if (bytes > 32 * 1024 * 1024 || retained.has(ref.id)) throw new Error("Duplicate or oversized history.");
     retained.set(ref.id, text);
@@ -93,15 +112,21 @@ export async function prepareReview(rootPath: string, file: string) {
   const fullServers: ("baseline" | "current")[] = [];
   if (left.marker.scope === "full") fullServers.push("baseline");
   if (right.marker.scope === "full") fullServers.push("current");
-  const checked = requireValue(await compareRetained({ root, fullServers,
-    retained: [...retained.keys()].map(manifest => ({ manifest })) }, before.text, after.text,
-    async id => name(retained.get(id))), "Retention");
+  const options = { root, fullServers, retained: [...retained.keys()].map(manifest => ({ manifest })) };
+  const read = async (id: string, limit: number) => {
+    const text = name(retained.get(id));
+    if (Buffer.byteLength(text) > limit) throw new Error("Retained manifest exceeds size limit.");
+    return text;
+  };
+  const checked = requireValue(inspect ? await compareServers(options,
+    prepareServer(before.manifest, digest(before.text), true), prepareServer(after.manifest, digest(after.text), true),
+    read, { manifests, inspect }) : await compareRetained(options, before.text, after.text, read), "Retention");
   const imported = [];
   for (const item of input.history.html) {
-    const html = await readProjectFile(root, item.file, Math.min(16 * 1024 * 1024, 32 * 1024 * 1024 - bytes));
+    const html = await raw(item, Math.min(16 * 1024 * 1024, 32 * 1024 * 1024 - bytes));
     bytes += Buffer.byteLength(html);
     if (digest(html) !== item.digest) throw new Error("Historical HTML digest mismatch.");
-    const forms = pageSubmissions({ id: JSON.stringify(["page", item.path]), method: "GET", path: item.path, html });
+    const forms = (inspect ?? pageSubmissions)({ id: JSON.stringify(["page", item.path]), method: "GET", path: item.path, html });
     function assess(server: Revision) {
       const routes = new Map(server.manifest.actions.map(a => [a.path, a]));
       for (const form of forms ?? []) {

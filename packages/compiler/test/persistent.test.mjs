@@ -367,3 +367,79 @@ test("a side-branch retirement remains binding after a clean join", async t => {
   assert.equal(result.status,"failed");
   assert.ok(result.findings.some(f=>f.kind==="retired-id" && f.id===extra.persistentId && f.revision===invalid.id));
 });
+
+test("packed reviews preserve historical order, explanation, status and bindings without source files",async t=>{
+  const { preparePackedReview, packReview } = await import("@0disoft/mensor-compiler");
+  const { root, cli, action, read, write, create, review } = await setup(t);
+  const a = await create("a",null,["red","blue"]);
+  action.id = "renamed";
+  const b = await create("b",a,["red","blue"]);
+  const c = await create("c",b,["red","blue"]);
+  const d = await create("d",c,["red"]);
+  const prior = await review(c,d,[b,a]);
+  const order = JSON.stringify(prior.summary.template);
+  const expected = prior.verify(order);
+  assert.equal(expected.status,"failed");
+  assert.deepEqual(expected.retention.retained.map(x=>x.revision),[b.id,a.id]);
+  await write("order.json",order);
+  const packed = await cli("pack-review",".","--context","review.json","--out","review.pack");
+  assert.equal(packed.code,0);
+  assert.equal(packed.data.bodies,2);
+  assert.equal(packed.data.evidence,2);
+  await assert.rejects(packReview(root,"review.json","review.pack"),{code:"EEXIST"});
+  const content = await read("review.pack");
+  for (const folder of ["a","b","c","d"]) await unlink(path.join(root,folder,"release.json"));
+  await unlink(path.join(root,"review.json"));
+  const actual = await preparePackedReview(root,"review.pack");
+  assert.deepEqual(actual.summary,prior.summary);
+  assert.deepEqual(actual.verify(order),expected);
+  assert.deepEqual(await cli("release-review","--pack","review.pack","--verify-order","order.json"),
+    {code:1,data:expected});
+  assert.equal((await cli("rollout","--pack","review.pack","--context","review.json")).code,2);
+  for (const mutate of [
+    rows=>rows[0].bodies.pop(),
+    rows=>rows[0].evidence.pop(),
+    rows=>{rows[0].evidence[0].forms[0].fields=[];},
+    rows=>{rows[0].evidence[0].rules="other";},
+    rows=>{rows[0].bodies.push("unreferenced");},
+    rows=>{rows[1].inventory.pages[0].html=rows[2].inventory.pages[0].html;},
+    rows=>{rows[2].inventory.actions[0].handlerId="act_33333333";},
+    rows=>{rows[3].index.snapshot.targets[0].persistentId="act_33333333";},
+    rows=>{rows.reverse();},
+    rows=>rows.pop(),
+  ]) {
+    const rows=content.split("\n").map(s=>JSON.parse(s));
+    mutate(rows);
+    await write("broken.pack",rows.map(r=>JSON.stringify(r)).join("\n"));
+    await assert.rejects(preparePackedReview(root,"broken.pack"));
+  }
+});
+
+test("packed HTML is shared by content but analyzed separately by path and bounded after expansion",async t=>{
+  const { preparePackedReview, packReview } = await import("@0disoft/mensor-compiler");
+  const { createHash } = await import("node:crypto");
+  const { root, write, read, create, review } = await setup(t);
+  const a=await create("a",null),b=await create("b",a);
+  await review(a,b);
+  const data=JSON.parse(await read("review.json"));
+  const html='<form id="create-task" method="post"><input type="hidden" name="title" value="red"></form>';
+  const hash=text=>"sha256:"+createHash("sha256").update(text).digest("hex");
+  await write("past.html",html);
+  data.history.html=["/tasks","/other"].map(path=>({path,file:"past.html",digest:hash(html)}));
+  await write("review.json",data);
+  const source=await prepareReview(root,"review.json");
+  const packed=await packReview(root,"review.json","portable");
+  assert.equal(packed.bodies,2);
+  const result=await preparePackedReview(root,"portable");
+  assert.deepEqual(result.retention,source.retention);
+  assert.deepEqual(result.retention.imported.map(r=>r.current),["manual","failed"]);
+  const lines=(await read("portable")).split("\n");
+  const header=JSON.parse(lines[0]);
+  const large="x".repeat(4*1024*1024);
+  header.bodies[header.bodies.indexOf(html)]=large;
+  data.history.html=Array.from({length:9},()=>({file:"past.html",path:"/tasks",digest:hash(large)}));
+  header.context=JSON.stringify(data);
+  lines[0]=JSON.stringify(header);
+  await write("oversized",lines.join("\n"));
+  await assert.rejects(preparePackedReview(root,"oversized"),/expanded byte limit/);
+});

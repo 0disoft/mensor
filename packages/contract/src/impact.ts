@@ -70,13 +70,17 @@ function invalid(message: string): ContractResult<never> {
 export function parseImpactIndex(text: string): ContractResult<ImpactIndex> {
   const result = parseAndValidate(text, validateImpactIndex);
   if (!result.ok) return result;
-  const snapshot = checkSnapshotValue(result.value.snapshot);
+  return checkImpactIndex(result.value);
+}
+
+export function checkImpactIndex(value: ImpactIndex): ContractResult<ImpactIndex> {
+  const snapshot = checkSnapshotValue(value.snapshot);
   if (!snapshot.ok) return snapshot;
   const symbols = new Set<string>();
   let edges = 0;
   const ordered = ({ start, end }: SourceRange) =>
     start.line < end.line || (start.line === end.line && start.character <= end.character);
-  for (const entry of result.value.symbols) {
+  for (const entry of value.symbols) {
     edges += entry.dependencies.length;
     if (edges > 100000 || !ordered(entry.range) || entry.dependencies.some(edge => !ordered(edge.range))) {
       return invalid("Impact graph has too many references or a reversed range.");
@@ -92,7 +96,7 @@ export function parseImpactIndex(text: string): ContractResult<ImpactIndex> {
       return invalid("Impact index is missing a declared handler.");
     }
   }
-  return result;
+  return { ok: true, value };
 }
 
 export function parseImpactReport(text: string): ContractResult<ImpactReport> {

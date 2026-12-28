@@ -1,5 +1,9 @@
 # @0disoft/mensor-contract
 
+## 2.3 packed review
+
+Packed review uses the existing release, evidence, impact, runtime and order schemas. The compiler also checks expanded byte limits and original release bindings. See the [packed review guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 CompositionV1 and validateCompositionV1 describe the pinned inventory and partial releases. The compiler verifies component bytes, shared registrations and coverage. See the [composition guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.2.0.md).

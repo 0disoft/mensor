@@ -364,7 +364,7 @@ if (compiled.ok) {
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { analyzeHistory, buildRevision, checkProject, composeRevisions } from "@0disoft/mensor-compiler";
+import { analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 assert.equal((await checkProject({root:"persistent"})).schemaVersion, 4);
@@ -384,6 +384,14 @@ await writeFile("persistent/parts.json",JSON.stringify({schemaVersion:1,inventor
 const composition = await composeRevisions("persistent","parts.json","composed");
 assert.equal(composition.status,"complete");
 assert.equal(composition.releaseId,second.id);
+await writeFile("persistent/review.json",JSON.stringify({schemaVersion:1,baseline:first,
+  current:{directory:"composed",id:composition.releaseId},policy:part.rules,scope:"tasks",
+  atomic:[],history:{known:true,reason:"test",active:[]}}));
+const original = await prepareReview("persistent","review.json");
+await packReview("persistent","review.json","review.pack");
+const packed = await preparePackedReview("persistent","review.pack");
+const order = JSON.stringify(original.summary.template);
+assert.deepEqual(packed.verify(order),original.verify(order));
 `);
   await run(process.execPath, ["persistent-smoke.mjs"], consumerRoot);
   await assertInstalledEnumHints(consumerRoot);

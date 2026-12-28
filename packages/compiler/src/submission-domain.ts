@@ -11,7 +11,7 @@ interface RadioGroup {
   enabled: boolean;
 }
 
-interface Field {
+export interface Field {
   min: number;
   max: number;
   values: string[];

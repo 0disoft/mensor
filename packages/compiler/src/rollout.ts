@@ -44,7 +44,7 @@ export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation
 }
 
 export function planValidatedRollout(inputs: RolloutInputs, revisions: ValidatedRevisions,
-  notes?: DeploymentExplanation[]): ContractResult<RolloutPlan> {
+  notes?: DeploymentExplanation[], inspect?: typeof import("./submission-domain.js").pageSubmissions): ContractResult<RolloutPlan> {
   const { baseline, current, baselineIndex, currentIndex, before, after } = revisions;
   const impact = traceParsedImpact(baselineIndex, currentIndex,
     inputs.renames === undefined ? {} : { renames: inputs.renames });
@@ -52,7 +52,7 @@ export function planValidatedRollout(inputs: RolloutInputs, revisions: Validated
   const matrix = compareParsedDeployments(
     { manifest: baseline, text: inputs.baseline },
     { manifest: current, text: inputs.current },
-    inputs.renames, notes,
+    inputs.renames, notes, inspect,
   );
   if (!matrix.ok) return matrix;
 

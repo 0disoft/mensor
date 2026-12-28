@@ -49,10 +49,19 @@ export function verdict(rows: readonly { status: Verdict }[]): Verdict {
   return !rows.length || rows.some(f => f.status === "unknown") ? "unknown" : "compatible";
 }
 
-export function prepareServer(manifest: RuntimeManifestV2, digest: string) {
+export function prepareServer(manifest: RuntimeManifestV2, digest: string, reuse = false) {
   const routes = new Map(manifest.actions.map(a => [a.path, a]));
   const keys = new Set(manifest.actions.map(a => a.id));
-  return { digest, routes, keys };
+  // One prepared server belongs to one revision, policy and scope.
+  const results = reuse ? new WeakMap<Submission, SubmissionIssue[]>() : undefined;
+  function fields(form: Submission, action: RuntimeManifestV2["actions"][number]) {
+    const hit = results?.get(form);
+    if (hit) return hit;
+    const issues = compareFields(form, action);
+    results?.set(form, issues);
+    return issues;
+  }
+  return { digest, routes, keys, fields };
 }
 
 // Internal preparation for callers that have already validated canonical bytes.
@@ -96,6 +105,7 @@ interface ParsedDeployment {
 
 export function compareParsedDeployments(
   baseline: ParsedDeployment, current: ParsedDeployment, renames?: string, notes?: DeploymentExplanation[],
+  shared?: typeof pageSubmissions,
 ): ContractResult<CompatibilityReport> {
   // Only the submission model depends solely on page path and HTML.
   // Routes, action identities and server checks remain revision-specific.
@@ -111,8 +121,8 @@ export function compareParsedDeployments(
     return forms;
   };
   return comparePrepared(
-    prepareRevision(baseline.manifest, createContentDigest(baseline.text), inspect, notes !== undefined),
-    prepareRevision(current.manifest, createContentDigest(current.text), inspect, notes !== undefined), renames, notes,
+    prepareRevision(baseline.manifest, createContentDigest(baseline.text), shared ?? inspect, notes !== undefined),
+    prepareRevision(current.manifest, createContentDigest(current.text), shared ?? inspect, notes !== undefined), renames, notes,
   );
 }
 
@@ -157,7 +167,7 @@ export function comparePair(
     if (!target) issues = [{ code: "missing-post" }];
     else if (!expected) issues = [{ code: "unknown-form" }];
     else if (target.id !== expected) issues = [{ code: "wrong-action" }];
-    else issues = compareFields(form, target);
+    else issues = server.fields(form, target);
     if (notes && issues.length) {
       const location = { kind: "submission" as const, pageRevision, serverRevision,
         page: form.page, formId: form.formId, path: form.path };

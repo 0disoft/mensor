@@ -1,5 +1,9 @@
 # Public API
 
+## 2.3 packed review
+
+packReview(root, file, output) publishes a fresh transport file and returns a digest and counts. preparePackedReview(root, file) exposes the same review operations as prepareReview. Both return promises. See the [packed review guide](../releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 The compiler adds composeRevisions(root, partsFile, output?) and CompositionReport. The contract package adds CompositionV1 and validateCompositionV1. A missing output argument requests inspection only. The 2.0 review API accepts the emitted directory and release ID. See the [composition guide](../releasing/2.2.0.md).

@@ -19,7 +19,7 @@ function invalid(message: string): ContractResult<never> {
   return { ok: false, issues: [{ code: "schema.violation", message }] };
 }
 
-function deployment(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
+export function deployment(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
   const { report } = snapshot;
   if (report.status !== "passed" || report.deployment !== "manifest" ||
       manifest.analysisId !== report.analysisId || manifest.producer.version !== report.producer.version) return;

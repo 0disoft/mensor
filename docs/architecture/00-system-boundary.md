@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.3 packed review
+
+Within one packed review the compiler keys HTML analysis by path, digest and static policy. A server-specific comparison rechecks POST ownership before reusing field results. The pack is sensitive and must arrive from a trusted source. See the [packed review guide](../releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 The composition reader revalidates each marker and its selected routes. It compares the union with the original full inventory, verifies ownership and rejects mixed ledgers. Only a complete match can use the common full-release writer. Provider provenance stays in the report so the full build and composition have identical release IDs. See the [composition guide](../releasing/2.2.0.md).

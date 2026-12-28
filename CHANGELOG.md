@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.3.0] - Local release candidate
+
+[Packed review](docs/releasing/2.3.0.md) shares verified HTML and submission evidence across releases within one review.
+
 ## [2.2.0] - Local release candidate
 
 [Compose pinned partial releases](docs/releasing/2.2.0.md) to verify coverage, report route conflicts and export a full release for review.

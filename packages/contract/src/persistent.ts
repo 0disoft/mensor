@@ -3,8 +3,8 @@ import { parseAndValidate, parseFeatureContract } from "./validate.js";
 import { canonical, actionRegistryKey, parseCheckOutputV3, type CheckOutputV3,
   type RuntimeManifestV2, type DiagnosticReportV3 } from "./next.js";
 import { canonicalRuntimeManifest, runtimeManifestSemanticIssues } from "./runtime-manifest.js";
-import { parseEvidenceSnapshot, type EvidenceSnapshot } from "./evidence.js";
-import { parseImpactIndex, type ImpactIndex } from "./impact.js";
+import { checkSnapshotValue, type EvidenceSnapshot } from "./evidence.js";
+import { checkImpactIndex, type ImpactIndex } from "./impact.js";
 import { validateFeatureContractV2, validateRuntimeManifestV3, validateImpactIndexV2,
   validateEvidenceSnapshotV2, validateCheckOutputV4 } from "./schemas.js";
 
@@ -92,21 +92,36 @@ function projectSnapshot(snapshot: EvidenceSnapshotV2): EvidenceSnapshot {
 export function parseEvidenceSnapshotV2(text: string): ContractResult<EvidenceSnapshotV2> {
   const result = parseAndValidate(text, validateEvidenceSnapshotV2);
   if (!result.ok) return result;
-  const { report, targets } = result.value;
-  if ((report.status === "passed" && report.deployment === "manifest") !== (result.value.inventoryDigest !== null)) return invalid();
+  return checkIdentities(result.value);
+}
+
+function checkIdentities(value: EvidenceSnapshotV2): ContractResult<EvidenceSnapshotV2> {
+  const { report, targets } = value;
+  if ((report.status === "passed" && report.deployment === "manifest") !== (value.inventoryDigest !== null)) return invalid();
   const ids = new Map(report.actions.map(a => [a.persistentId, actionRegistryKey(a.key)]));
   if (!unique(report.actions) || !unique(targets) ||
       targets.some(t => ids.get(t.persistentId) !== actionRegistryKey(t.key))) return invalid();
-  const checked = parseEvidenceSnapshot(JSON.stringify(projectSnapshot(result.value)));
-  return checked.ok ? result : checked;
+  const checked = checkSnapshotValue(projectSnapshot(value));
+  return checked.ok ? { ok: true, value } : checked;
 }
 
 export function parseImpactIndexV2(text: string): ContractResult<ImpactIndexV2> {
   const result = parseAndValidate(text, validateImpactIndexV2);
   if (!result.ok) return result;
-  const snapshot = parseEvidenceSnapshotV2(JSON.stringify(result.value.snapshot));
+  return checkIndex(result.value);
+}
+
+export function checkImpactIndexV2(value: unknown): ContractResult<ImpactIndexV2> {
+  return validateImpactIndexV2(value) ? checkIndex(value) : invalid();
+}
+
+function checkIndex(value: ImpactIndexV2): ContractResult<ImpactIndexV2> {
+  const snapshot = checkIdentities(value.snapshot);
   if (!snapshot.ok) return snapshot;
-  const checked = parseImpactIndex(JSON.stringify({ ...result.value, schemaVersion: 1,
-    snapshot: projectSnapshot(snapshot.value) }));
-  return checked.ok ? result : checked;
+  const checked = checkImpactIndex({ ...value, schemaVersion: 1, snapshot: projectSnapshot(snapshot.value) });
+  return checked.ok ? { ok: true, value } : checked;
+}
+
+export function isRuntimeManifestV3Shape(value: unknown): value is RuntimeManifestV3 {
+  return validateRuntimeManifestV3(value);
 }

@@ -1,5 +1,9 @@
 # Command Contract
 
+## 2.3 packed review
+
+Use `mensor pack-review . --context review.json --out review.pack --json` for a portable input. Rollout, retention-check and release-review accept --pack in place of --context. Keep order files separate. See the [packed review guide](../releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 Use `mensor compose . --parts parts.json --json` to inspect coverage. Add `--out combined` for a fresh full release. Complete coverage exits 0, conflicting evidence exits 1, and gaps or invalid input exit 2. Require kind release-composition and status complete before using the release ID. See the [composition guide](../releasing/2.2.0.md).
@@ -10,7 +14,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Deployment commands require `--context review.json`. The v4 error envelope identifies the producer with `"version": "2.2.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Deployment commands require `--context review.json`. The v4 error envelope identifies the producer with `"version": "2.3.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 

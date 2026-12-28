@@ -114,7 +114,10 @@ export {
   compareEvidence, parseActionRenames, parseEvidenceComparison, parseEvidenceSnapshot,
   type ActionRenames, type EvidenceChange, type EvidenceComparison, type EvidenceSnapshot, type EvidenceTarget,
 } from "./evidence.js";
-export * from "./impact.js";
+export {
+  parseImpactIndex, parseImpactReport, type SymbolRef, type ImpactEdge, type ImpactSymbol, type ImpactIndex,
+  type ImpactStep, type ImpactSide, type FormImpact, type ImpactReport,
+} from "./impact.js";
 
 export * from "./persistent.js";
 export { validateReleaseV1, validateReviewContextV1, validateRolloutOrderV2 } from "./schemas.js";

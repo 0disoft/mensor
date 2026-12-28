@@ -1,5 +1,9 @@
 # @0disoft/mensor-cli
 
+## 2.3 packed review
+
+Create a portable input using `pnpm exec mensor pack-review . --context review.json --out review.pack`. Supply --pack to rollout, retention-check or release-review. See the [packed review guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 Run `pnpm exec mensor compose . --parts parts.json --out combined --json` before reviewing a union of partial releases. See the [composition guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.2.0.md).

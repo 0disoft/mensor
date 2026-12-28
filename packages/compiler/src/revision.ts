@@ -11,13 +11,13 @@ import { assertParentPathHasNoSymlink, assertProjectRoot, readProjectFile } from
 import { createContentDigest as digest } from "./form-index.js";
 import { selectActions, type PageCause } from "./partial-manifest.js";
 import { pageSubmissions } from "./submission-domain.js";
-import { validateRevisions } from "./deployment-revisions.js";
+import { deployment, validateRevisions } from "./deployment-revisions.js";
 import type { CompileProjectOptions } from "./types.js";
 
 export const encode = (data: unknown) => JSON.stringify(data, null, 2) + "\n";
 export const fingerprint = (data: unknown) => digest(encode(data));
 export const rules = "mensor-static-2.0.0";
-const staticProducers = new Set(["2.0.0", "2.1.0", "2.2.0"]);
+const staticProducers = new Set(["2.0.0", "2.1.0", "2.2.0", "2.3.0"]);
 
 export function requireValue<T>(result: ContractResult<T>, label: string): T {
   if (!result.ok) throw new Error(label + " failed validation.");
@@ -116,15 +116,21 @@ export function comparisonIndex(index: ImpactIndex, version: string): ImpactInde
   return { ...index, snapshot: { ...snapshot, report: { ...report, producer: { ...report.producer, version } } } };
 }
 
-function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: string[] | null,
-  previous: readonly LedgerEntry[], parent: string | null) {
+export function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: string[] | null,
+  previous: readonly LedgerEntry[], parent: string | null, inspect?: typeof pageSubmissions) {
   const { runtime, graph } = projectGraph(full, index, true);
-  const baseline = serializeRuntimeManifestV2(runtime), baselineIndex = encode(graph);
-  if (!validateRevisions({ baseline, baselineIndex, current: baseline, currentIndex: baselineIndex }).ok) {
-    throw new Error("Invalid full deployment.");
+  if (inspect) {
+    // Packed inputs already passed the object validators before projection.
+    if (!deployment(runtime, graph.snapshot)) throw new Error("Invalid full deployment.");
+  } else {
+    const baseline = serializeRuntimeManifestV2(runtime), baselineIndex = encode(graph);
+    if (!validateRevisions({ baseline, baselineIndex, current: baseline, currentIndex: baselineIndex }).ok) {
+      throw new Error("Invalid full deployment.");
+    }
   }
   const { report } = index.snapshot;
-  if (index.snapshot.inventoryDigest !== digest(serializeRuntimeManifestV3(full)) ||
+  const inventory = serializeRuntimeManifestV3(full);
+  if (index.snapshot.inventoryDigest !== digest(inventory) ||
       full.actions.length !== report.actions.length || !staticProducers.has(full.producer.version) ||
       full.analysisId !== report.analysisId || report.producer.version !== full.producer.version) {
     throw new Error("Incomplete or mixed release inventory.");
@@ -139,13 +145,13 @@ function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: strin
   } : full;
   const submissions = full.pages.map(page => {
     const causes: PageCause[] = [];
-    const forms = pageSubmissions(page, causes);
+    const forms = (inspect ?? pageSubmissions)(page, causes);
     return { path: page.path, html: digest(page.html), rules, causes,
       forms: forms?.map(({ fields, ...form }) => ({ ...form, fields: [...fields] })) ?? null };
   });
   const ledger = ledgerFor(full, previous, parent);
   const files = {
-    "inventory.json": serializeRuntimeManifestV3(full), "manifest.json": serializeRuntimeManifestV3(manifest),
+    "inventory.json": inventory, "manifest.json": selection ? serializeRuntimeManifestV3(manifest) : inventory,
     "impact.json": encode(index), "submissions.json": encode(submissions), "ledger.json": encode(ledger),
   };
   const inventoryId = fingerprint([files["inventory.json"], files["impact.json"], rules]);
@@ -153,13 +159,17 @@ function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: strin
     scope: selection ? "partial" : "full", features, inclusion: selection?.reasons ?? null,
     files: Object.fromEntries(Object.entries(files).map(([file, text]) => [file, digest(text)])) };
   if (!validateReleaseV1(marker)) throw new Error("Invalid release marker.");
-  return { marker, files, ledger, manifest, full, index, id: fingerprint(marker) };
+  return { marker, files, ledger, manifest, full, index, submissions, id: fingerprint(marker) };
 }
 
 export type Revision = ReturnType<typeof assemble>;
 
 function readHistory(text: string) {
-  return list(strict(text)).map(item => {
+  return ledgerEntries(strict(text));
+}
+
+export function ledgerEntries(value: unknown) {
+  return list(value).map(item => {
     const row = object(item, ["parent", "active", "retired"]);
     const active = list(row["active"]).map(item => {
       const a = object(item, ["id", "key"]);

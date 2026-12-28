@@ -1,5 +1,5 @@
 import { validateRevisions, type RolloutInputs, type ValidatedRevisions } from "./deployment-revisions.js";
-import { parseRuntimeManifestV2, type ContractIssue, type ContractResult } from "@0disoft/mensor-contract";
+import { parseRuntimeManifestV2, type RuntimeManifestV2, type ContractIssue, type ContractResult } from "@0disoft/mensor-contract";
 import {
   comparePair, prepareRevision, prepareServer, reviewedMoves, verdict,
   type CompatibilityPair, type DeploymentExplanation,
@@ -148,9 +148,10 @@ export async function compareValidatedRetention(
     prepareServer(current, createContentDigest(inputs.current)), read);
 }
 
-async function compareServers(
+export async function compareServers(
   options: RetentionOptions, before: ReturnType<typeof prepareServer>, after: ReturnType<typeof prepareServer>,
   read: (file: string, limit: number) => Promise<string>,
+  prepared?: { manifests: Map<string, RuntimeManifestV2>; inspect: typeof import("./submission-domain.js").pageSubmissions },
 ): Promise<ContractResult<RetentionReport>> {
   const seen = new Map<string, number>();
   const retained: RetentionReport["retained"][number][] = [];
@@ -179,9 +180,10 @@ async function compareServers(
     const previous = seen.get(digest);
     if (previous !== undefined) return invalid(label + " duplicates retained manifest " + previous + ".");
     seen.set(digest, i + 1);
-    const parsed = parseRuntimeManifestV2(text);
+    const existing = prepared?.manifests.get(source.manifest);
+    const parsed = existing ? { ok: true as const, value: existing } : parseRuntimeManifestV2(text);
     if (!parsed.ok) return invalidArtifact(label, parsed.issues);
-    const pages = prepareRevision(parsed.value, digest, undefined, true);
+    const pages = prepareRevision(parsed.value, digest, prepared?.inspect, true);
     const check = async (name: Target, target: ReturnType<typeof prepareServer>, file?: string) => {
       const pair = label + " to " + name;
       const moves = file === undefined ? undefined : await readLabeled(pair + " renames", file, MiB);

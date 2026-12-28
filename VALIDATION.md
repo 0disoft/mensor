@@ -1,5 +1,9 @@
 # Validation
 
+## 2.3 packed review
+
+The 36-case [performance trial](docs/performance/packed-review.md) compares a pinned 2.2 receiver against the packed path. Run scripts/smoke-packed-review.mjs with installed 2.0, 2.2 and 2.3 sets on Node 22 and 24. See the [packed review guide](docs/releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 packages/compiler/test/partial-manifest.test.mjs checks all 15 nonempty ordered subsets of three selections, shared GETs, missing routes, tampering, different parents, mixed inventories and full-build parity. Run scripts/smoke-composition.mjs with three trusted installed package sets on Node 22 and 24. See the [composition guide](docs/releasing/2.2.0.md).

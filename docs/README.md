@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.3 packed review
+
+Transport a review and retained evidence without copying repeated pages. See the [packed review guide](releasing/2.3.0.md).
+
 ## 2.2 release composition
 
 Check whether pinned partial releases cover a whole project before using them as one review input. See the [composition guide](releasing/2.2.0.md).

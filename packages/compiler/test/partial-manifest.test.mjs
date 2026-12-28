@@ -492,6 +492,14 @@ test("composition proves each nonempty subset in every order and exports the ful
   for (const file of files) assert.equal(await read("union/"+file),await read("full/"+file));
   const prepared = await review({directory:"union",id:report.releaseId});
   assert.deepEqual(prepared.summary.target,canonical.summary.target);
+  const { packReview, preparePackedReview } = await import("@0disoft/mensor-compiler");
+  const pack = await packReview(root,"review.json","composed.pack");
+  assert.equal(pack.bodies,2);
+  assert.equal(pack.evidence,2);
+  const portable = await preparePackedReview(root,"composed.pack");
+  const order = JSON.stringify(prepared.summary.template);
+  assert.deepEqual(portable.summary,prepared.summary);
+  assert.deepEqual(portable.verify(order),prepared.verify(order));
   assert.equal(prepared.verify(JSON.stringify(prepared.summary.template)).status,expected.status);
   await assert.rejects(compose(parts,"union"),{code:"EEXIST"});
   await assert.rejects(compose(parts,"part0/nested"),/outside/);

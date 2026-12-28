@@ -1,12 +1,14 @@
 import { parseArgs } from "node:util";
 import path from "node:path";
-import { composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
+import { packReview, preparePackedReview, composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
   readArtifact, compareEvidence, traceImpact } from "@0disoft/mensor-compiler";
 import { cliVersion, runCli as migration } from "./cli.js";
 import type { RunCliOptions } from "./types.js";
 export { cliVersion, type RunCliOptions };
 
-const help = `Mensor 2.2
+const help = `Mensor 2.3
+  pack-review [root] --context review.json --out review.pack
+  Use --pack review.pack instead of --context for rollout, retention-check and release-review.
   compose [root] --parts parts.json [--out directory] [--json]
   history [root] --lineage lineage.json [--json]
   check|snapshot|impact-index [root] [--config file] [--json]
@@ -30,7 +32,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
   function output(value: unknown, code = 0) { io.stdout(JSON.stringify(value, null, 2) + "\n"); return code; }
   try {
     const { values, positionals, tokens } = parseArgs({ args, tokens: true, allowPositionals: true, options: {
-      parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
+      pack: { type: "string" }, parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
       genesis: { type: "boolean" }, parent: { type: "string" }, "parent-id": { type: "string" },
       feature: { type: "string", multiple: true }, context: { type: "string" }, template: { type: "boolean" },
       "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
@@ -47,6 +49,11 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       if (positionals.length > 1 || Object.keys(values).some(k => k !== "json" && !allowed.includes(k))) {
         throw new Error("Invalid command options. Run mensor --help.");
       }
+    }
+    if (command === "pack-review") {
+      only("context","out");
+      if (!values.context || !values.out) throw new Error("Supply --context and a new --out file.");
+      return output(await packReview(root, values.context, values.out));
     }
     if (command === "compose") {
       only("parts","out");
@@ -84,15 +91,16 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       return output(await buildRevision({ ...options, output: values.out, parent: directory && id ? { directory, id } : null,
         ...(values.feature ? { features: values.feature } : {}) }));
     }
-    if (!["rollout","retention-check","release-review"].includes(command) || !values.context) {
-      throw new Error("Use mensor --help. Release decisions require --context review.json.");
+    if (!["rollout","retention-check","release-review"].includes(command) || (values.pack !== undefined) === (values.context !== undefined) ||
+        !(values.pack ?? values.context)) {
+      throw new Error("Use mensor --help. Supply exactly one --context or --pack.");
     }
-    only("context", ...(command === "rollout" ? ["template","verify-order"] : command === "release-review" ? ["verify-order"] : []));
+    only("context","pack", ...(command === "rollout" ? ["template","verify-order"] : command === "release-review" ? ["verify-order"] : []));
     const files = values["verify-order"] ?? [];
     if ((values.template && files.length) || (command === "release-review" && files.length !== 1)) {
       throw new Error("Choose a template or order verification. Release review requires exactly one order.");
     }
-    const prepared = await prepareReview(root, values.context);
+    const prepared = values.pack ? await preparePackedReview(root, values.pack) : await prepareReview(root, values.context!);
     if (command === "retention-check") {
       const result = prepared.retention;
       return output(result, result.status === "passed" ? 0 : result.status === "failed" ? 1 : 2);
