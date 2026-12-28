@@ -1,5 +1,7 @@
 # Validation
 
+The [retention performance gate](docs/performance/retention.md) compares full report digests, total median, small-case p95 and peak memory in separate processes. Run scripts/run-retention-performance.mjs for local measurements. scripts/test/retention-performance.test.mjs checks the thresholds without timing assertions.
+
 The [1.20 batch checks](docs/releasing/1.20.0.md) in packages/compiler/test/rollout.test.mjs and partial-manifest.test.mjs compare 48 forward and rollback permutations with single verification. They exercise malformed and missing inputs, byte limits, mixed exits, bundle parity and the 50-file boundary. Measure 300 actions and 10 candidates with the cli mode of scripts/run-rollout-verification-performance.mjs.
 
 The [1.19 CLI checks](docs/releasing/1.19.0.md) in packages/compiler/test/compatibility.test.mjs and rollout.test.mjs cover 0, 1, 5 and 6 retained inputs, conflicting modes, first-error precedence, safe examples, error streams and JSON v3 compatibility.

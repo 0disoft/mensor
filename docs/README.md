@@ -1,5 +1,7 @@
 # Documentation
 
+[Retained form performance trial](performance/retention.md) records why the 1.21 optimization was held.
+
 [Compare rollout candidates](releasing/1.20.0.md) using a single invocation and one row per proposal.
 
 [Correct deployment command arguments](releasing/1.19.0.md) using the first reported option and its example.
