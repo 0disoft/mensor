@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { buildRevision, composeRevisions } from "@0disoft/mensor-compiler";
+import { buildRevision, composeRevisions, packReview, rules } from "@0disoft/mensor-compiler";
 import { readRevision } from "../dist/src/revision.js";
 import { producerFixture } from "../../../scripts/lib/producer-fixture.mjs";
 
@@ -164,6 +164,30 @@ test("release directories and all components are private from creation", async t
   } finally {
     mkdir.mock.restore();
     write.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("review packs are owner-only from staging through publication", async t => {
+  const {root,load} = await fixture(t);
+  const baseline = {directory:"first",id:(await load()).id};
+  const next = await buildRevision({root,output:"next",parent:baseline});
+  await writeFile(path.join(root,"review.json"),JSON.stringify({
+    schemaVersion:1,policy:rules,scope:"example",baseline,current:{directory:"next",id:next.id},
+    atomic:[],history:{known:true,reason:"checked",active:[]},
+  }));
+  const open = t.mock.method(fs,"open");
+  syncBuiltinESMExports();
+  try {
+    await packReview(root,"review.json","review.pack");
+    const writes = open.mock.calls.filter(call => call.arguments[1] === "wx");
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].arguments[2],0o600);
+    if (process.platform !== "win32") {
+      assert.equal((await fs.stat(path.join(root,"review.pack"))).mode & 0o077,0);
+    }
+  } finally {
+    open.mock.restore();
     syncBuiltinESMExports();
   }
 });

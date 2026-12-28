@@ -71,7 +71,7 @@ export async function packReview(rootPath: string, file: string, output: string)
 async function publishPack(root: string, output: string, text: string, expected: string) {
   const temporary = output.slice(0, output.lastIndexOf("/") + 1) + ".mensor-" + randomUUID() + ".tmp";
   const file = fromProjectPath(root, temporary);
-  const handle = await open(file, "wx");
+  const handle = await open(file, "wx", 0o600);
   let identity;
   let failure: unknown;
   try {
