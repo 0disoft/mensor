@@ -14,18 +14,20 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `1.22.0` is the current release candidate. The last published preview
+Version `1.23.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 1.22.0 is published, use the following command. For local evaluation use
+After 1.23.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@1.22.0
+pnpm add --save-dev @0disoft/mensor-cli@1.23.0
 ```
+
+Use [release-review](docs/releasing/1.23.0.md) to verify one rollout order and retained pages against the same baseline and candidate bundles.
 
 Check [older pages against two deployment bundles](docs/releasing/1.22.0.md) with `retention-check --baseline-bundle old --current-bundle next --retained older/manifest.json`.
 

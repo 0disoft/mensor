@@ -1,3 +1,4 @@
+import { reviewRelease, ReviewFiles, type ReleaseReview, type ReleaseReviewInputs } from "./release-review.js";
 import { verifyCandidates, type RolloutBatch } from "./verify-orders.js";
 import { compareRetained, compareRetainedBundles, type RetentionBundles, type RetentionInputs, type RetentionReport } from "./retention.js";
 import { verifyRolloutOrder } from "./verify-order.js";
@@ -69,6 +70,7 @@ function bundlePaths(directory: string) {
 async function readRollout<T>(options: RolloutSource,
   evaluate: (inputs: RolloutInputs, read: ArtifactReader)
     => ContractResult<T> | Promise<ContractResult<T>>,
+  snapshot?: ReviewFiles,
 ): Promise<{ readonly ok: true; readonly report: T } | CheckProjectFailure> {
   let files: RolloutFiles;
   let inclusion: { baseline: string; current: string } | undefined;
@@ -87,15 +89,17 @@ async function readRollout<T>(options: RolloutSource,
   const result = await readPair(files, async (baseline, current, renames, read, root) => {
     const baselineIndex = await read(files.baselineIndex, artifactLimit);
     const currentIndex = await read(files.currentIndex, artifactLimit);
-    const baselineInclusion = inclusion && await readOptionalProjectFile(root, inclusion.baseline, artifactLimit);
-    const currentInclusion = inclusion && await readOptionalProjectFile(root, inclusion.current, artifactLimit);
+    const optional = (file: string) => snapshot ? snapshot.optional(root, file, artifactLimit)
+      : readOptionalProjectFile(root, file, artifactLimit);
+    const baselineInclusion = inclusion && await optional(inclusion.baseline);
+    const currentInclusion = inclusion && await optional(inclusion.current);
     return evaluate({
       baseline, current, baselineIndex, currentIndex,
       ...(baselineInclusion === undefined ? {} : { baselineInclusion }),
       ...(currentInclusion === undefined ? {} : { currentInclusion }),
       ...(renames === undefined ? {} : { renames }),
     }, read);
-  });
+  }, snapshot);
   if (result.ok) return { ok: true, report: result.value };
   const { failure } = result;
   if (inclusion && failure.code === "path.missing" && failure.file) {
@@ -113,18 +117,39 @@ async function readRollout<T>(options: RolloutSource,
   return result;
 }
 
+function invalidHistory({ retained, fullServers = [] }: RetentionInputs | RetentionBundles) {
+  const missing = (path: string) => typeof path !== "string" || !path;
+  return !Array.isArray(retained) || retained.length < 1 || retained.length > 5 ||
+      Array.from(retained).some(item => !item || typeof item !== "object" || missing(item.manifest) || "renames" in item ||
+        (item.baselineRenames !== undefined && missing(item.baselineRenames)) ||
+        (item.currentRenames !== undefined && missing(item.currentRenames))) ||
+      !Array.isArray(fullServers) || new Set(fullServers).size !== fullServers.length ||
+      Array.from(fullServers).some(name => name !== "baseline" && name !== "current");
+}
+
+export async function reviewReleaseFiles(options: ReleaseReviewInputs, notes?: DeploymentExplanation[]): Promise<
+  { readonly ok: true; readonly report: ReleaseReview } | CheckProjectFailure
+> {
+  if (invalidHistory(options) || !options.baselineBundle || !options.currentBundle ||
+      typeof options.order !== "string" || !options.order || "orders" in options ||
+      (options.renames !== undefined && (typeof options.renames !== "string" || !options.renames))) {
+    return { ok: false, failure: { kind: "configuration", code: "review.inputs_invalid",
+      message: "Supply two server bundles, one order, 1 to 5 retained manifests and optional reviewed mappings." } };
+  }
+  const selected = { ...options, retained: options.retained.map(entry => ({ ...entry })),
+    fullServers: [...(options.fullServers ?? [])] };
+  const files = new ReviewFiles();
+  return readRollout(selected, async (pair, read) => reviewRelease(selected, pair,
+    await read(selected.order, artifactLimit), files, read, notes), files);
+}
+
 export async function checkRetentionFiles(options: RetentionInputs | RetentionBundles): Promise<
   { readonly ok: true; readonly report: RetentionReport } | CheckProjectFailure
 > {
   const { root, retained, fullServers = [] } = options;
   const bundles = "baselineBundle" in options || "currentBundle" in options;
-  const missing = (path: string) => typeof path !== "string" || !path;
-  if ((!bundles && (missing(options.baseline) || missing(options.current))) || !Array.isArray(retained) || retained.length < 1 || retained.length > 5 ||
-      Array.from(retained).some(item => !item || typeof item !== "object" || missing(item.manifest) || "renames" in item ||
-        (item.baselineRenames !== undefined && missing(item.baselineRenames)) ||
-        (item.currentRenames !== undefined && missing(item.currentRenames))) ||
-      !Array.isArray(fullServers) || new Set(fullServers).size !== fullServers.length ||
-      Array.from(fullServers).some(name => name !== "baseline" && name !== "current") || "renames" in options) {
+  if ((!bundles && (!options.baseline || typeof options.baseline !== "string" || !options.current || typeof options.current !== "string")) ||
+      invalidHistory(options) || "renames" in options) {
     return { ok: false, failure: { kind: "configuration", code: "retention.inputs_invalid",
       message: "Supply 1 to 5 retained manifests, pair-specific renames and distinct full server names." } };
   }
@@ -168,10 +193,12 @@ export async function traceImpactFiles(options: Inputs & { readonly symbol?: Sym
 async function readPair<T>(options: Inputs,
   compare: (a: string, b: string, renames: string | undefined, read: ArtifactReader, root: string)
     => ContractResult<T> | Promise<ContractResult<T>>,
+  snapshot?: ReviewFiles,
 ): Promise<{ readonly ok: true; readonly value: T } | CheckProjectFailure> {
   try {
     const root = await assertProjectRoot(options.root);
-    const read: ArtifactReader = (file, limit, reserveBytes) => readProjectFile(root, file.replaceAll("\\", "/"), limit, undefined, reserveBytes);
+    const read: ArtifactReader = (file, limit, reserveBytes) => snapshot ? snapshot.read(root, file, limit)
+      : readProjectFile(root, file.replaceAll("\\", "/"), limit, undefined, reserveBytes);
     const result = await compare(
       await read(options.baseline, artifactLimit),
       await read(options.current, artifactLimit),

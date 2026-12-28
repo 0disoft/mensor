@@ -1,5 +1,7 @@
 # Documentation
 
+Use [release-review](releasing/1.23.0.md) to check one order and earlier page submissions together.
+
 [Check retained pages against deployment bundles](releasing/1.22.0.md) with explicit per-server scope.
 
 [Retained form performance trial](performance/retention.md) records why the 1.21 optimization was held.

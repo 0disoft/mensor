@@ -1,4 +1,4 @@
-import type { CompilerFailure, RetentionReport, RetentionComparison, CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
+import type { ReleaseReview, CompilerFailure, RetentionReport, RetentionComparison, CompatibilityReport, DeploymentExplanation, RolloutPlan, RolloutVerification } from "@0disoft/mensor-compiler";
 
 type Reason = Extract<DeploymentExplanation, { kind: "submission" }>["code"];
 
@@ -124,4 +124,41 @@ export function explanationFailure(failure: CompilerFailure): CompilerFailure {
     return issue;
   });
   return { ...failure, issues, message: issues[0]?.message ?? failure.message };
+}
+
+const confirmedReasons = new Set<Reason>(["missing-post", "wrong-action", "required", "unexpected", "multiplicity", "enum", "value"]);
+
+export function formatReleaseReview(report: ReleaseReview, notes: readonly DeploymentExplanation[], json: boolean): string {
+  if (json) return JSON.stringify({ ...report, notes: notes.map(projectNote) }, null, 2) + "\n";
+  const { order, retention } = report;
+  const lines = [report.status === "passed" ? "Static checks passed" :
+    report.status === "failed" ? "Static checks failed" : "Manual review required",
+    "Order " + order.status + " | Retained pages " + retention.status];
+  const conflict = order.conflict;
+  if (conflict) {
+    lines.push(conflict.direction + " step " + conflict.step + " requires " +
+      JSON.stringify(conflict.first) + " before " + JSON.stringify(conflict.then) +
+      " [" + conflict.reasons.join(", ") + "]");
+    if (conflict.direction === "forward") lines.push("Rollback not checked after forward conflict.");
+  }
+  for (const finding of order.findings) lines.push(finding);
+  if (order.findings.length && notes.length) lines.push(formatExplanations(notes).trimEnd());
+  const failures: string[] = [], uncertain: string[] = [];
+  for (const [i, entry] of retention.retained.entries()) {
+    for (const side of ["baseline","current"] as const) {
+      const result = entry[side];
+      const label = "Retained " + (i + 1) + " -> " + side + " server";
+      for (const note of result.notes) {
+        const missing = note.code === "missing-post" && result.scope === "unconfirmed";
+        const unknown = missing || !confirmedReasons.has(note.code);
+        const hint = missing ? "Confirm full POST coverage." : advice[note.code];
+        (unknown ? uncertain : failures).push(label + submissionLine(note, hint));
+      }
+    }
+  }
+  if (failures.length) lines.push("Confirmed retained failures", failures.join("\n"));
+  if (uncertain.length) lines.push("Uncertain retained submissions", uncertain.join("\n"));
+  lines.push("Order file " + report.evidence.order, "Baseline " + retention.baseline, "Current " + retention.current);
+  lines.push("Check page TTL, atomic switching, guards, sessions, external state and database compatibility manually.");
+  return lines.join("\n") + "\n";
 }

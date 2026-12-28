@@ -1,5 +1,7 @@
 # System Boundary
 
+The [release review](../releasing/1.23.0.md) reads a bounded set of artifacts once per normalized path within a single call. The order planner and retained-page checks consume the same validated revisions. The compiler combines verdicts and evidence. The CLI projects explanations. No input cache survives the review.
+
 [Retention bundle inputs](../releasing/1.22.0.md) share bounded bundle reads and deployment-revisions.ts validation with rollout. Retention reuses the parsed server manifests directly, skips impact tracing and rollout graph construction, and checks scope declarations before reading historical manifests.
 
 [Batch verification](../releasing/1.20.0.md) shares one rollout analysis per call. The bounded project reader reserves candidate bytes before reading. The compiler keeps ordered results and common evidence. The CLI chooses output format and exit priority.

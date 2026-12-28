@@ -1,4 +1,4 @@
-import { validateRevisions, type RolloutInputs } from "./deployment-revisions.js";
+import { validateRevisions, type RolloutInputs, type ValidatedRevisions } from "./deployment-revisions.js";
 import { parseRuntimeManifestV2, type ContractIssue, type ContractResult } from "@0disoft/mensor-contract";
 import {
   comparePair, prepareRevision, prepareServer, reviewedMoves, verdict,
@@ -62,7 +62,7 @@ function invalid(message: string): ContractResult<never> {
   return { ok: false, issues: [{ code: "schema.violation", message }] };
 }
 
-function invalidArtifact(label: string, issues: readonly ContractIssue[]): ContractResult<never> {
+export function invalidArtifact(label: string, issues: readonly ContractIssue[]): ContractResult<never> {
   return { ok: false, issues: issues.map(issue => {
     // Parser keys and schema instance paths may be supplied by the artifact.
     const { code, offset, length, keyword, schemaPath } = issue;
@@ -129,7 +129,14 @@ export async function compareRetainedBundles(
 ): Promise<ContractResult<RetentionReport>> {
   const revisions = validateRevisions(inputs);
   if (!revisions.ok) return invalidArtifact("Server bundles", revisions.issues);
-  const { baseline, current } = revisions.value;
+  return compareValidatedRetention(options, inputs, revisions.value, read);
+}
+
+export async function compareValidatedRetention(
+  options: RetentionOptions, inputs: RolloutInputs, revisions: ValidatedRevisions,
+  read: (file: string, limit: number) => Promise<string>,
+): Promise<ContractResult<RetentionReport>> {
+  const { baseline, current } = revisions;
   for (const side of options.fullServers ?? []) {
     const record = side === "baseline" ? inputs.baselineInclusion : inputs.currentInclusion;
     if (record !== undefined) {

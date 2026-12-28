@@ -1,3 +1,5 @@
+export { reviewReleaseFiles } from "./compare-files.js";
+export type { ReleaseReview, ReleaseReviewInputs } from "./release-review.js";
 export { checkRetentionFiles } from "./compare-files.js";
 export type { RetainedManifest, RetentionInputs, RetentionBundles, RetentionComparison, RetentionReport } from "./retention.js";
 export { prepareRolloutVerification, type PreparedRolloutVerification } from "./verify-order.js";

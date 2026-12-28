@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import {
   checkProject,
   checkRetentionFiles,
+  reviewReleaseFiles,
   inspectForm,
   type CheckProjectSuccess,
   createIncrementalChecker,
@@ -47,8 +48,8 @@ import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
 import { batchExitCode, formatBatch } from "./rollout-batch.js";
 import { deploymentOptions, outputOptions, stringArray } from "./deployment-options.js";
-import { retentionOptions } from "./retention.js";
-import { explanationFailure, formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
+import { releaseReviewOptions, retentionOptions } from "./retention.js";
+import { formatReleaseReview, explanationFailure, formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
 import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
 import type {
@@ -88,6 +89,7 @@ Commands:
   bundle             Write manifest and full impact index together to a new --out directory.
   inspect-form       List static forms before writing contracts. Requires one --source.
   rollout            Plan route groups and reverse order without deploying.
+  release-review     Check one order and retained pages against the same two bundles.
   retention-check    Check already open pages against baseline and current servers.
   compatibility      Compare old and new manifest pages against both servers.
   impact-index       Capture symbol references and action evidence as JSON.
@@ -108,16 +110,16 @@ Options:
   --order-template         Print an editable JSON order for a planned rollout.
   --verify-orders <path>   Check 1 to 50 orders. Repeat per file, optionally with --json.
   --verify-order <path>    Verify a proposed rollout and rollback order.
-  --baseline-bundle <dir>  Baseline bundle for rollout or retention-check.
-  --current-bundle <dir>   Current bundle for rollout or retention-check.
+  --baseline-bundle <dir>  Baseline bundle for rollout, retention-check or release-review.
+  --current-bundle <dir>   Current bundle for rollout, retention-check or release-review.
   --baseline-index <path>  Baseline impact index for rollout.
   --current-index <path>   Current impact index for rollout.
-  --retained <path>  Earlier page manifest for retention-check. Repeat 1 to 5 times.
+  --retained <path>  Earlier page manifest for retention-check or release-review. Repeat 1 to 5 times.
   --retained-renames <n>:<baseline|current>:<path>  Reviewed moves for one retained pair.
   --full-server <baseline|current>  Declare complete POST coverage. Partial bundles are ineligible.
   --baseline <path>  Baseline for compare, compatibility, retention-check, rollout or impact.
   --current <path>   Current artifact (root-relative).
-  --renames <path>   Reviewed action moves for compare, impact, compatibility or rollout.
+  --renames <path>   Reviewed action moves for compare, impact, compatibility, rollout or release-review.
   --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
   --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
   --config <path>    Root-relative project contract path.
@@ -228,6 +230,19 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
+  if (command === "release-review") {
+    if (parsed.positionals.length > 2) return writeUsageFailure(options, "Specify at most one review root.", json, reportVersion, command);
+    const inputs = releaseReviewOptions(path.resolve(options.cwd, parsed.positionals[1] ?? "."), parsed.values);
+    if (typeof inputs === "string") return writeUsageFailure(options, inputs, json, reportVersion, command);
+    const notes: DeploymentExplanation[] = [];
+    const result = await reviewReleaseFiles(inputs, notes);
+    if (!result.ok) {
+      writeFailure(options, explanationFailure(result.failure), json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(formatReleaseReview(result.report, notes, json));
+    return result.report.status === "passed" ? 0 : result.report.status === "failed" ? 1 : 2;
+  }
   const deployment = deploymentOptions(command, parsed.values, output);
   if ("error" in deployment) return writeUsageFailure(options, deployment.error, json, reportVersion);
   if ("retention" in deployment) {
@@ -813,6 +828,7 @@ function writeUsageFailure(
   message: string,
   json: boolean,
   reportVersion: CliReportVersion,
+  command?: string,
 ): number {
   writeFailure(
     options,
@@ -824,6 +840,7 @@ function writeUsageFailure(
     json,
     reportVersion,
   );
+  if (command === "release-review") return 2;
   for (const arg of options.argv) {
     if (arg === "--") break;
     if (arg === "--verify-orders" || arg.startsWith("--verify-orders=")) return 3;
@@ -877,7 +894,7 @@ function parseReportVersion(value: string | undefined): CliReportVersion | undef
 
 function errorMessage(error: unknown, command: () => string | undefined): string {
   if (error instanceof Error && "code" in error && error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" &&
-      ["retention-check", "rollout", "compatibility"].includes(command() ?? "")) {
+      ["retention-check", "rollout", "compatibility", "release-review"].includes(command() ?? "")) {
     return "Unknown deployment option. Check mensor --help for supported flags.";
   }
   return error instanceof Error ? error.message : "Invalid command arguments.";

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.23.0] - Release candidate
+
+[Review one order and retained submissions](docs/releasing/1.23.0.md) against the same validated server bundles with per-input digests and separate findings.
+
 ## [1.22.0] - Release candidate
 
 [Check retained pages against two bundles](docs/releasing/1.22.0.md) with shared evidence validation and per-server scope checks. The [1.21 trial](docs/performance/retention.md) was held.

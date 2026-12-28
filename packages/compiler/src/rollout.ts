@@ -1,6 +1,6 @@
 import { actionRegistryKey, type ActionKey, type ContractResult } from "@0disoft/mensor-contract";
 import { compareParsedDeployments, type DeploymentExplanation } from "./compatibility.js";
-import { validateRevisions, type RolloutInputs } from "./deployment-revisions.js";
+import { validateRevisions, type RolloutInputs, type ValidatedRevisions } from "./deployment-revisions.js";
 import { traceParsedImpact } from "./impact.js";
 import { compareText } from "./paths.js";
 import { orderedComponents } from "./rollout-graph.js";
@@ -40,7 +40,12 @@ export interface RolloutPlan {
 export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<RolloutPlan> {
   const revisions = validateRevisions(inputs);
   if (!revisions.ok) return revisions;
-  const { baseline, current, baselineIndex, currentIndex, before, after } = revisions.value;
+  return planValidatedRollout(inputs, revisions.value, notes);
+}
+
+export function planValidatedRollout(inputs: RolloutInputs, revisions: ValidatedRevisions,
+  notes?: DeploymentExplanation[]): ContractResult<RolloutPlan> {
+  const { baseline, current, baselineIndex, currentIndex, before, after } = revisions;
   const impact = traceParsedImpact(baselineIndex, currentIndex,
     inputs.renames === undefined ? {} : { renames: inputs.renames });
   if (!impact.ok) return impact;

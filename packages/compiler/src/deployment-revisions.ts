@@ -70,3 +70,5 @@ export function validateRevisions(inputs: RolloutInputs) {
     before, after,
   } };
 }
+
+export type ValidatedRevisions = Extract<ReturnType<typeof validateRevisions>, { ok: true }>["value"];

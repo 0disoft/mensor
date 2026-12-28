@@ -1,4 +1,4 @@
-import type { RetainedManifest, RetentionBundles, RetentionInputs } from "@0disoft/mensor-compiler";
+import type { ReleaseReviewInputs, RetainedManifest, RetentionBundles, RetentionInputs } from "@0disoft/mensor-compiler";
 
 export const retentionFlags = ["retained", "retained-renames", "full-server"] as const;
 
@@ -13,7 +13,7 @@ export function retentionUsage(values: Readonly<Record<string, unknown>>) {
 }
 
 export function retentionOptions(
-  root: string, values: Readonly<Record<string, unknown>>,
+  root: string, values: Readonly<Record<string, unknown>>, reviewUsage?: string,
 ): RetentionInputs | RetentionBundles | string {
   const allowed = new Set<string>([...retentionFlags, "baseline-bundle", "current-bundle", "baseline", "current", "json", "explain"]);
   const paths = (key: string): string[] => {
@@ -22,10 +22,11 @@ export function retentionOptions(
   };
   const baseline = paths("baseline"), current = paths("current"), manifests = paths("retained");
   const bundles = usesBundles(values);
-  const usage = retentionUsage(values);
+  const usage = reviewUsage ?? retentionUsage(values);
   const issue = (human: string, message = usage) => values["json"] ? message : human;
   const unsupported = Object.keys(values).find(key => !allowed.has(key));
   if (unsupported) {
+    if (reviewUsage) return "--" + unsupported + " is not supported by release-review. " + reviewUsage;
     // Only option names accepted by the strict CLI parser reach this branch.
     const example = unsupported === "renames" ? "--retained-renames 1:current:moves.json"
       : bundles ? "retention-check --baseline-bundle old --current-bundle next --retained older.json"
@@ -36,6 +37,7 @@ export function retentionOptions(
   if (bundles) {
     const left = paths("baseline-bundle"), right = paths("current-bundle");
     if (baseline.length || current.length || left.length !== 1 || right.length !== 1 || !left[0] || !right[0]) {
+      if (reviewUsage) return reviewUsage;
       return "Supply --baseline-bundle and --current-bundle once each without --baseline or --current. " +
         "Example: retention-check --baseline-bundle old --current-bundle next --retained older.json";
     }
@@ -78,4 +80,19 @@ export function retentionOptions(
     retained[index] = { ...source, [key]: match[3] };
   }
   return { root, ...servers, retained, fullServers };
+}
+
+export function releaseReviewOptions(
+  root: string, values: Readonly<Record<string, unknown>>,
+): ReleaseReviewInputs | string {
+  const { "verify-order": orders, renames, ...history } = values;
+  const usage = "Use release-review --baseline-bundle old --current-bundle next --verify-order order.json --retained older.json [--json].";
+  if (!usesBundles(history) || history["explain"] || !Array.isArray(orders) || orders.length !== 1 ||
+      typeof orders[0] !== "string" || !orders[0]) return usage;
+  if (renames !== undefined && (!Array.isArray(renames) || renames.length !== 1 ||
+      typeof renames[0] !== "string" || !renames[0])) return "Supply one optional --renames file for the rollout order.";
+  const inputs = retentionOptions(root, history, usage);
+  if (typeof inputs === "string") return inputs;
+  if (!("baselineBundle" in inputs)) return usage;
+  return { ...inputs, order: orders[0], ...(renames === undefined ? {} : { renames: renames[0] }) };
 }

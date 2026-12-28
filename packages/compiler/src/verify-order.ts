@@ -164,16 +164,17 @@ export function prepareRolloutVerification(
 export function prepareOrderAnalysis(inputs: RolloutInputs, notes?: DeploymentExplanation[]) {
   const result = planRollout(inputs, notes);
   if (!result.ok) return result;
-  const plan = result.value;
+  return { ok: true as const, value: preparePlannedOrder(result.value) };
+}
+
+export function preparePlannedOrder(plan: RolloutPlan) {
   const { baseline, current, baselineIndex, currentIndex, status, findings, manualChecks } = plan;
   const prepared = verifier({
     baseline, current, baselineIndex, currentIndex, status, findings, manualChecks,
     groups: new Map(plan.forward.map(group => [JSON.stringify(group), group])),
     checks: { forward: indexChecks(plan, "forward"), rollback: indexChecks(plan, "rollback") },
   });
-  return { ok: true as const, value: {
-    common: { baseline, current, baselineIndex, currentIndex, findings, manualChecks }, verifier: prepared,
-  } };
+  return { common: { baseline, current, baselineIndex, currentIndex, findings, manualChecks }, verifier: prepared };
 }
 
 export function verifyRolloutOrder(inputs: RolloutInputs, text: string, notes?: DeploymentExplanation[]): ContractResult<RolloutVerification> {

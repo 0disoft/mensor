@@ -25,6 +25,7 @@ mensor rollout [root] --baseline-bundle <dir> --current-bundle <dir> [--verify-o
 mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> [--verify-order <path> | --order-template] [--renames <path>] [--json | --explain | --explain-json]
 mensor rollout [root] --baseline-bundle <dir> --current-bundle <dir> --verify-orders <path> ... [--renames <path>] [--json]
 mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> --verify-orders <path> ... [--renames <path>] [--json]
+mensor release-review [root] --baseline-bundle <dir> --current-bundle <dir> --verify-order <file> --retained <manifest> ... [--renames <file>] [--retained-renames <n>:<baseline|current>:<file> ...] [--full-server <baseline|current> ...] [--json]
 mensor retention-check [root] --baseline-bundle <dir> --current-bundle <dir> --retained <manifest> ... [--retained-renames <n>:<baseline|current>:<file> ...] [--full-server <baseline|current> ...] [--json | --explain]
 mensor retention-check [root] --baseline <manifest> --current <manifest> --retained <manifest> ... [--retained-renames <n>:<baseline|current>:<file> ...] [--full-server <baseline|current> ...] [--json | --explain]
 mensor compatibility [root] --baseline <manifest> --current <manifest> [--renames <path>] [--json | --explain | --explain-json]
@@ -41,6 +42,7 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
 
 - [--verify-orders](../releasing/1.20.0.md) accepts 1 to 50 files with a 16 MiB individual and 32 MiB total limit. Use only the table or --json (rollout-order-batch v1). Batch exits in priority order are 3 for usage or I/O, 2 for invalid inputs or manual review, 1 for conflicts or blocked plans and 0 for all verified.
 - [Deployment usage errors](../releasing/1.19.0.md) identify invalid retention options with a fixed example on stderr. Unknown deployment option names are withheld in parser errors. The JSON failure code remains cli.usage_invalid with exit 2.
+- [release-review](../releasing/1.23.0.md) checks one order and retained pages from the same two bundles. The human view and release-review v1 JSON return 1 for confirmed failures, 2 for manual review and 0 only for static success. Usage and invalid inputs return 2, I/O and internal errors return 3. Order renames never propagate to retained pairs.
 - [Retention bundle mode](../releasing/1.22.0.md) requires a pair of project-relative directories without individual server paths. A partial inclusion record conflicts with --full-server for that side. Missing inclusion never implies complete coverage. The retained files stay explicit.
 - [retention-check](../releasing/1.18.0.md) checks 1–5 previous manifests against both servers. It returns 0 for compatible, 1 for incompatible, 2 for unknown or invalid input, and 3 for I/O or internal failure. Missing POST routes are uncertain unless the relevant inventory is declared complete.
 - [--explain-json](../releasing/1.16.0.md) emits deployment-explanation v1 with command, report and notes. Use it alone as the output mode for compatibility, rollout or --verify-order. Existing exit codes and v3 error envelopes apply. For --explain-json and retention-check, duplicate keys and schema instance paths are omitted from diagnostics. Use the issue code and available offsets or schema keywords.
@@ -49,7 +51,7 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
   With valid input, verdicts and exit codes are unchanged.
 - [Rollout bundle input](../releasing/1.15.0.md) requires two root-relative directories in place of all four artifact paths. Invalid inclusion records return 2. Missing required files return 3.
 - [--order-template](../releasing/1.14.0.md) emits only order v1 on success, including with --json. It excludes --verify-order, --explain and --explain-json. Blocked (1) and manual (2) send findings to stderr with empty stdout, or the non-planned plan to stdout with --json.
-- [--verify-order](../releasing/1.13.0.md) accepts one root-relative order for rollout only. It returns 0 for verified, 1 for conflict or blocked, 2 for manual or invalid input and 3 for I/O or internal errors.
+- [--verify-order](../releasing/1.13.0.md) accepts one root-relative order. For rollout, it checks that order alone. It returns 0 for verified, 1 for conflict or blocked, 2 for manual or invalid input and 3 for I/O or internal errors.
 - The read-only rollout command returns 0 for planned, 1 for blocked,
   2 for manual review or invalid inputs, and 3 for filesystem or internal
   errors. See the [rollout guide](../releasing/1.8.0.md).
@@ -205,7 +207,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.22.0"
+    "version": "1.23.0"
   },
   "status": "error",
   "failure": {

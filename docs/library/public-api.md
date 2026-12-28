@@ -1,5 +1,7 @@
 # Public API
 
+The compiler exports [reviewReleaseFiles](../releasing/1.23.0.md), ReleaseReviewInputs and ReleaseReview. Extend the RetentionBundles inputs with order and optional rollout renames. An optional second DeploymentExplanation[] receives the order notes on success. The promise returns { ok: true, report: ReleaseReview } or CheckProjectFailure. Check report.status even when ok is true.
+
 The compiler also accepts [RetentionBundles](../releasing/1.22.0.md) in checkRetentionFiles. Provide root, baselineBundle, currentBundle, retained and optional fullServers. An inclusion record prevents a fullServers declaration for that side. Use either two directories or two manifest paths. The returned RetentionReport v1 and failure union are unchanged.
 
 The compiler exports [verifyRolloutOrdersFiles](../releasing/1.20.0.md), RolloutBatch and RolloutCandidate. Supply the same inputs as planRolloutFiles plus orders, a readonly array of 1 to 50 project-relative paths. The promise resolves to { ok: true, report: RolloutBatch } or CheckProjectFailure. Inspect every candidate status even when ok is true.
