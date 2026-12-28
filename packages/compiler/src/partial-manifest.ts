@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import {
-  actionRegistryKey, parseRuntimeManifestV2, serializeRuntimeManifestV2,
+  actionRegistryKey, parseJsonc, parseRuntimeManifestV2, serializeRuntimeManifestV2,
   type ActionKey, type EvidenceSnapshot, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 import { createContentDigest } from "./form-index.js";
@@ -82,17 +83,15 @@ export function submissions(document: DefaultTreeAdapterTypes.Document, page: st
   return forms;
 }
 
-export function selectManifest(
-  full: CompileProjectSuccess, snapshot: EvidenceSnapshot, features: readonly string[],
-): PartialCompileResult {
+function selectActions(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot, features: readonly string[]):
+  CompileProjectFailure | { ok: true; included: Set<string>; emitted: Set<string>; reasons: PartialInclusion["actions"] } {
   const selected = new Set(features);
-  const { manifest } = full;
   const available = new Set(manifest.actions.map(action => action.key[0]));
   if (!selected.size || selected.size !== features.length || features.some(id => !available.has(id))) {
     return reject("partial.selection_invalid", "Select distinct feature IDs with at least one verified action each.");
   }
   const targets = new Map(snapshot.targets.map(t => [actionRegistryKey(t.key), t]));
-  const evidence = new Map(full.report.actions.map(a => [actionRegistryKey(a.key), a]));
+  const evidence = new Map(snapshot.report.actions.map(a => [actionRegistryKey(a.key), a]));
   const routes = new Map(manifest.actions.map(a => [a.path, a]));
   const pages = new Map(manifest.pages.map(p => [p.path, p]));
   const pending = manifest.actions.filter(a => selected.has(a.key[0]));
@@ -134,6 +133,45 @@ export function selectManifest(
   if (proven.size !== included.size || [...included].some(id => !proven.has(id))) {
     return reject("partial.coverage", "Each included action must have a verified form on an emitted page.");
   }
+  return { ok: true, included, emitted, reasons };
+}
+
+export function inclusionIssue(text: string, manifestText: string, manifest: RuntimeManifestV2,
+  snapshot: EvidenceSnapshot): string | undefined {
+  const parsed = parseJsonc(text);
+  if (!parsed.ok) return "Expected JSON with unique keys.";
+  try { JSON.parse(text); }
+  catch { return "Expected strict JSON without comments."; }
+  const record = parsed.value;
+  if (!record || typeof record !== "object" || !("features" in record)) return "Expected a partial inclusion record.";
+  if (record["analysisId"] !== manifest.analysisId) return "Analysis ID does not match the manifest.";
+  if (record["manifestDigest"] !== createContentDigest(manifestText)) return "Manifest digest does not match.";
+  const features = record["features"];
+  if (!Array.isArray(features) || !features.every((id): id is string => typeof id === "string")) {
+    return "Expected an array of selected feature IDs.";
+  }
+  const selection = selectActions(manifest, snapshot, features);
+  if (!selection.ok) return selection.failure.message;
+  const selected = new Set(features);
+  if (selection.included.size !== manifest.actions.length || selection.emitted.size !== manifest.pages.length ||
+      snapshot.report.actions.some(a => selected.has(a.key[0]) && !selection.included.has(actionRegistryKey(a.key)))) {
+    return "The manifest does not cover exactly the selected features and shared pages.";
+  }
+  const expected: PartialInclusion = {
+    analysisId: manifest.analysisId, manifestDigest: record["manifestDigest"],
+    features: [...selected].sort(), actions: selection.reasons,
+  };
+  if (!isDeepStrictEqual(record, expected)) return "Check feature order, action keys, reasons, pages and form IDs.";
+  return undefined;
+}
+
+export function selectManifest(
+  full: CompileProjectSuccess, snapshot: EvidenceSnapshot, features: readonly string[],
+): PartialCompileResult {
+  const { manifest } = full;
+  const selection = selectActions(manifest, snapshot, features);
+  if (!selection.ok) return selection;
+  const { included, emitted, reasons } = selection;
   const text = serializeRuntimeManifestV2({
     ...manifest, pages: manifest.pages.filter(p => emitted.has(p.path)),
     actions: manifest.actions.filter(a => included.has(a.id)),
@@ -144,7 +182,7 @@ export function selectManifest(
     ...full, manifest: parsed.value,
     inclusion: {
       analysisId: manifest.analysisId, manifestDigest: createContentDigest(text),
-      features: [...selected].sort(), actions: reasons,
+      features: [...features].sort(), actions: reasons,
     },
   };
 }

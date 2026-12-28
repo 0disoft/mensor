@@ -1,5 +1,7 @@
 # System Boundary
 
+[Bundle comparison](../releasing/1.15.0.md) shares filenames with the writer and partial selection logic with compilation. The compiler reads bounded files under the project root and validates supplied inclusion against each revision separately.
+
 [Order templates](../releasing/1.14.0.md) reuse the compiler order parser field list and the rollout planner. The CLI sends the result to stdout. The caller owns persistence.
 
 [Order verification](../releasing/1.13.0.md) reuses one compiler analysis and its compatibility matrix. It simulates only whole groups in memory and has no deployment authority.

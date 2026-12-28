@@ -22,5 +22,5 @@ export type {
 export { extractRouteFacts, HonoRouteIndexError } from "./route-facts.js";
 export { planMigration } from "./migration.js";
 export { traceImpact } from "./impact.js";
-export { planRolloutFiles, verifyRolloutOrderFiles, compareDeploymentFiles, compareEvidenceFiles, traceImpactFiles } from "./compare-files.js";
+export { deploymentBundleFiles, type RolloutBundles, planRolloutFiles, verifyRolloutOrderFiles, compareDeploymentFiles, compareEvidenceFiles, traceImpactFiles } from "./compare-files.js";
 export { createIncrementalChecker, type IncrementalChecker, type IncrementalOptions, type IncrementalResult, type IncrementalStats } from "./incremental.js";

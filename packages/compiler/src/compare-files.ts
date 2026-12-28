@@ -2,7 +2,7 @@ import { verifyRolloutOrder } from "./verify-order.js";
 import { planRollout, type RolloutInputs } from "./rollout.js";
 import { compareDeployments, type CompatibilityReport, type DeploymentExplanation } from "./compatibility.js";
 import { compareEvidence, type ImpactReport, type SymbolRef, type ContractResult, type EvidenceComparison } from "@0disoft/mensor-contract";
-import { assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { assertProjectRoot, readOptionalProjectFile, readProjectFile } from "./filesystem.js";
 import { traceImpact } from "./impact.js";
 import { InputFailure } from "./paths.js";
 import type { CheckProjectFailure } from "./types.js";
@@ -19,25 +19,82 @@ interface RolloutFiles extends Inputs {
   readonly currentIndex: string;
 }
 
-export function planRolloutFiles(options: RolloutFiles, notes?: DeploymentExplanation[]) {
+export const deploymentBundleFiles = Object.freeze({
+  manifest: "manifest.json", impact: "impact.json", inclusion: "inclusion.json",
+});
+
+export interface RolloutBundles {
+  readonly root: string;
+  readonly baselineBundle: string;
+  readonly currentBundle: string;
+  readonly renames?: string;
+}
+
+type RolloutSource = RolloutFiles | RolloutBundles;
+const artifactLimit = 16 * 1024 * 1024;
+
+export function planRolloutFiles(options: RolloutSource, notes?: DeploymentExplanation[]) {
   return readRollout(options, inputs => planRollout(inputs, notes));
 }
 
-export function verifyRolloutOrderFiles(options: RolloutFiles & { readonly order: string }, notes?: DeploymentExplanation[]) {
-  return readRollout(options, async (inputs, read) => verifyRolloutOrder(inputs, await read(options.order, 16 * 1024 * 1024), notes));
+export function verifyRolloutOrderFiles(options: RolloutSource & { readonly order: string }, notes?: DeploymentExplanation[]) {
+  return readRollout(options, async (inputs, read) => verifyRolloutOrder(inputs, await read(options.order, artifactLimit), notes));
 }
 
-async function readRollout<T>(options: RolloutFiles,
+function bundlePaths(directory: string) {
+  const prefix = directory.replaceAll("\\", "/").replace(/\/$/u, "") + "/";
+  return {
+    manifest: prefix + deploymentBundleFiles.manifest,
+    impact: prefix + deploymentBundleFiles.impact,
+    inclusion: prefix + deploymentBundleFiles.inclusion,
+  };
+}
+
+async function readRollout<T>(options: RolloutSource,
   evaluate: (inputs: RolloutInputs, read: (file: string, limit: number) => Promise<string>)
     => ContractResult<T> | Promise<ContractResult<T>>,
 ): Promise<{ readonly ok: true; readonly report: T } | CheckProjectFailure> {
-  const result = await readPair(options, async (baseline, current, renames, read) => evaluate({
-    baseline, current,
-    baselineIndex: await read(options.baselineIndex, 16 * 1024 * 1024),
-    currentIndex: await read(options.currentIndex, 16 * 1024 * 1024),
-    ...(renames === undefined ? {} : { renames }),
-  }, read));
-  return result.ok ? { ok: true, report: result.value } : result;
+  let files: RolloutFiles;
+  let inclusion: { baseline: string; current: string } | undefined;
+  if ("baselineBundle" in options || "currentBundle" in options) {
+    if (!("baselineBundle" in options && "currentBundle" in options) ||
+        [options.baselineBundle, options.currentBundle].some(dir => typeof dir !== "string" || !dir || dir.includes(":")) ||
+        ["baseline","current","baselineIndex","currentIndex"].some(key => key in options)) {
+      return { ok: false, failure: { kind: "configuration", code: "bundle.inputs_invalid",
+        message: "Provide two project-relative bundle directories without individual artifact paths." } };
+    }
+    const left = bundlePaths(options.baselineBundle), right = bundlePaths(options.currentBundle);
+    files = { ...options, baseline: left.manifest, current: right.manifest,
+      baselineIndex: left.impact, currentIndex: right.impact };
+    inclusion = { baseline: left.inclusion, current: right.inclusion };
+  } else files = options;
+  const result = await readPair(files, async (baseline, current, renames, read, root) => {
+    const baselineIndex = await read(files.baselineIndex, artifactLimit);
+    const currentIndex = await read(files.currentIndex, artifactLimit);
+    const baselineInclusion = inclusion && await readOptionalProjectFile(root, inclusion.baseline, artifactLimit);
+    const currentInclusion = inclusion && await readOptionalProjectFile(root, inclusion.current, artifactLimit);
+    return evaluate({
+      baseline, current, baselineIndex, currentIndex,
+      ...(baselineInclusion === undefined ? {} : { baselineInclusion }),
+      ...(currentInclusion === undefined ? {} : { currentInclusion }),
+      ...(renames === undefined ? {} : { renames }),
+    }, read);
+  });
+  if (result.ok) return { ok: true, report: result.value };
+  const { failure } = result;
+  if (inclusion && failure.code === "path.missing" && failure.file) {
+    const file = failure.file;
+    if (file === files.baseline || file === files.current ||
+        files.baseline.startsWith(file + "/") || files.current.startsWith(file + "/")) {
+      return { ok: false, failure: { ...failure, code: "bundle.incomplete",
+        message: "Incomplete bundle. Missing directory or completion marker " + JSON.stringify(file) + "." } };
+    }
+    if (file === files.baselineIndex || file === files.currentIndex) {
+      return { ok: false, failure: { ...failure, code: "bundle.impact_missing",
+        message: "Missing " + JSON.stringify(file) + ". Generate a deployment bundle with mensor bundle." } };
+    }
+  }
+  return result;
 }
 
 export async function compareDeploymentFiles(options: Inputs, notes?: DeploymentExplanation[]): Promise<
@@ -65,17 +122,17 @@ export async function traceImpactFiles(options: Inputs & { readonly symbol?: Sym
 }
 
 async function readPair<T>(options: Inputs,
-  compare: (a: string, b: string, renames: string | undefined, read: (file: string, limit: number) => Promise<string>)
+  compare: (a: string, b: string, renames: string | undefined, read: (file: string, limit: number) => Promise<string>, root: string)
     => ContractResult<T> | Promise<ContractResult<T>>,
 ): Promise<{ readonly ok: true; readonly value: T } | CheckProjectFailure> {
   try {
     const root = await assertProjectRoot(options.root);
     const read = (file: string, limit: number) => readProjectFile(root, file.replaceAll("\\", "/"), limit);
     const result = await compare(
-      await read(options.baseline, 16 * 1024 * 1024),
-      await read(options.current, 16 * 1024 * 1024),
+      await read(options.baseline, artifactLimit),
+      await read(options.current, artifactLimit),
       options.renames === undefined ? undefined : await read(options.renames, 1024 * 1024),
-      read,
+      read, root,
     );
     if (!result.ok) return { ok: false, failure: {
       kind: "configuration", code: "comparison.incomparable",

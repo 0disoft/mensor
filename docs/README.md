@@ -1,5 +1,7 @@
 # Documentation
 
+[Compare deployment bundles](releasing/1.15.0.md) using two project-relative directories.
+
 [Generate an editable rollout order](releasing/1.14.0.md) from the baseline and candidate bundles.
 
 [Verify a proposed rollout and rollback](releasing/1.13.0.md) with the same artifacts used for planning. See the [1.13 release review](releasing/1.13.0-review.md) for verified behavior and open release conditions.

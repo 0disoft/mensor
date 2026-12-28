@@ -1,5 +1,7 @@
 # Product Specification
 
+Teams can [plan and verify from two bundles](../releasing/1.15.0.md). Missing inclusion evidence leaves selection scope unknown. Invalid inclusion evidence prevents planning.
+
 Teams can [generate a rollout order](../releasing/1.14.0.md) directly from four checked inputs. Only planned revisions issue a template.
 
 Teams can [verify planned route group permutations](../releasing/1.13.0.md) before rollout and rollback. Manual and blocked plans remain ineligible.

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { compileDeploymentArtifacts, compilePartialProject, compileProject, indexProjectImpact, planRollout } from "@0disoft/mensor-compiler";
+import { compileDeploymentArtifacts, compilePartialProject, compileProject, indexProjectImpact, planRollout, planRolloutFiles, verifyRolloutOrderFiles } from "@0disoft/mensor-compiler";
 import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -192,4 +192,98 @@ test("bundle never publishes invalid selections, unsafe destinations or failing 
   assert.equal(result.code, 1);
   assert.equal(JSON.parse(result.stdout).status, "failed");
   assert.ok(!(await readdir(root)).includes("bad"));
+});
+
+const dirs = ["--baseline-bundle","old","--current-bundle","next"];
+const files = ["--baseline","old/manifest.json","--current","next/manifest.json",
+  "--baseline-index","old/impact.json","--current-index","next/impact.json"];
+
+test("full and shared-page bundles match explicit plans, templates and verification byte for byte", async t => {
+  for (const extra of [[],["--feature","feature000"]]) {
+    const {root,cli,html,publish,view} = await workspace(t);
+    const fixed = text => text.replaceAll('<input name="title" required>','<input type="hidden" name="title" value="task">')
+      .replaceAll('<input name="count" type="number" required>','<input type="hidden" name="count" value="1">');
+    await writeFile(view(2),fixed(await readFile(view(2),"utf8")));
+    await publish(fixed(html));
+    assert.equal((await cli("bundle","--out","old",...extra)).code,0);
+    await publish(fixed(html) + "<!-- changed -->");
+    assert.equal((await cli("bundle","--out","next",...extra)).code,0);
+    const template = await cli("rollout",...dirs,"--order-template");
+    assert.equal(template.code,0,template.stderr);
+    assert.deepEqual(JSON.parse(template.stdout).forward,[["GET /shared"]]);
+    await writeFile(path.join(root,"order.json"),template.stdout);
+    for (const flags of [[],["--json"],["--explain"],["--order-template"],
+      ["--verify-order","order.json","--json"],["--verify-order","order.json","--explain"]]) {
+      const expected = await cli("rollout",...files,...flags);
+      assert.equal(expected.code,0,expected.stderr);
+      assert.deepEqual(await cli("rollout",...dirs,...flags),expected);
+    }
+    const options = {root,baselineBundle:"old/",currentBundle:"next"};
+    const missing = await cli("rollout",...dirs,"--renames","missing.json","--json");
+    assert.equal(missing.code,3);
+    assert.equal(JSON.parse(missing.stdout).failure.code,"path.missing");
+    const planned = await planRolloutFiles(options);
+    assert.ok(planned.ok);
+    assert.deepEqual(planned.report,JSON.parse((await cli("rollout",...files,"--json")).stdout));
+    const verified = await verifyRolloutOrderFiles({...options,order:"order.json"});
+    assert.equal(verified.report.status,"verified");
+    await writeFile(path.join(root,"next/impact.json"),await readFile(path.join(root,"old/impact.json")));
+    const stale = await cli("rollout",...dirs,"--order-template","--json");
+    assert.equal(stale.code,2);
+    assert.match(JSON.parse(stale.stdout).failure.message,/passing impact index/);
+    assert.equal((await planRolloutFiles({...options,baseline:"old/manifest.json"})).failure.code,"bundle.inputs_invalid");
+  }
+});
+
+test("partial inclusion is optional but a present record must match the selected and shared actions", async t => {
+  const {root,cli,html,publish} = await workspace(t);
+  const create = async dir => assert.equal((await cli("bundle","--out",dir,"--feature","feature000")).code,0);
+  await create("old");
+  await publish(html + "<!-- changed -->");
+  await create("next");
+  const file = path.join(root,"next/inclusion.json");
+  const original = await readFile(file,"utf8");
+  const reference = await cli("rollout",...files,"--json");
+  assert.equal(JSON.parse(reference.stdout).status,"manual");
+  assert.deepEqual(await cli("rollout",...dirs,"--json"),reference);
+  const invalid = ["null","{","/* comment */"+original,'{"actions":[],'+original.slice(1),
+    await readFile(path.join(root,"old/inclusion.json"),"utf8")];
+  for (const mutate of [
+    r=>{r.analysisId="other";},r=>{r.manifestDigest="other";},r=>{r.features=[];},
+    r=>r.features.push("feature000"),r=>{r.features=["feature002"];},r=>{r.actions.pop();},
+    r=>{r.actions[1].reason="selected";},r=>{r.actions[1].page="/other";},r=>{r.actions[1].formId="form0";},
+    r=>{r.actions[1].key=r.actions[0].key;},r=>{r.extra=true;},
+  ]) {
+    const record=JSON.parse(original);
+    mutate(record);
+    invalid.push(JSON.stringify(record));
+  }
+  for (const text of invalid) {
+    await writeFile(file,text);
+    const result = await cli("rollout",...dirs,"--json");
+    assert.equal(result.code,2);
+    assert.match(JSON.parse(result.stdout).failure.message,/Current inclusion.json is invalid/);
+  }
+  assert.deepEqual(await cli("rollout",...files,"--json"),reference);
+  await rm(file);
+  assert.deepEqual(await cli("rollout",...dirs,"--json"),reference);
+  await writeFile(path.join(root,"old/inclusion.json"),original);
+  const result = await cli("rollout",...dirs,"--json");
+  assert.match(JSON.parse(result.stdout).failure.message,/Baseline inclusion.json is invalid/);
+});
+
+test("bundle options require one pair with no individual paths and stay inside the root",async t=>{
+  const {cli,root} = await workspace(t);
+  for (const args of [["check",...dirs],["compatibility",...dirs],["rollout",...dirs.slice(0,2)],
+    ["rollout",...dirs.slice(2)],["rollout",...dirs,...dirs],["rollout",...dirs,"--config","file"],
+    ...files.filter((_,i)=>i%2===0).map(flag=>["rollout",...dirs,flag,"file"])]) {
+    const result = await cli(...args,"--json");
+    assert.equal(result.code,2);
+    assert.equal(JSON.parse(result.stdout).failure.code,"cli.usage_invalid");
+  }
+  for (const dir of ["../outside","old/../next",root,"/absolute","C:\\outside"]) {
+    const result=await cli("rollout","--baseline-bundle",dir,"--current-bundle","next","--json");
+    assert.equal(result.code,2);
+    assert.equal(JSON.parse(result.stdout).failure.kind,"configuration");
+  }
 });

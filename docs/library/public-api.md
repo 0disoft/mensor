@@ -1,5 +1,7 @@
 # Public API
 
+The compiler accepts `RolloutBundles` with root, baselineBundle, currentBundle and optional renames in planRolloutFiles and verifyRolloutOrderFiles. Verification also requires order. Use either the directory pair or the four explicit paths. The frozen deploymentBundleFiles constant defines the filenames. String-based RolloutInputs accepts optional baselineInclusion and currentInclusion JSON texts. See [bundle validation](../releasing/1.15.0.md).
+
 The compiler exports `serializeRolloutOrder(plan: RolloutPlan): string | undefined`. Pass a fresh planned result to obtain an [editable v1 order](../releasing/1.14.0.md) ending in LF. Manual and blocked results return undefined.
 
 The compiler exports verifyRolloutOrder(inputs, orderText, notes?) returning ContractResult<RolloutVerification> and async verifyRolloutOrderFiles(options, notes?) taking the same file options as planRolloutFiles plus order. Success returns a report, failure returns CheckProjectFailure. See [RolloutOrder and RolloutConflict](../releasing/1.13.0.md) for the v1 shapes.

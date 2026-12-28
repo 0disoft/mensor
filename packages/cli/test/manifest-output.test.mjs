@@ -105,3 +105,21 @@ test("competing bundle writers cannot mix impact and manifest files", async t =>
   assert.equal(await readFile(path.join(root, "release/impact.json"), "utf8"), "index" + winner);
   assert.equal(await readFile(path.join(root, "release/manifest.json"), "utf8"), "manifest" + winner);
 });
+
+test("bundle reader distinguishes an interrupted write from a manifest without an impact index", async t => {
+  const {planRolloutFiles} = await import("@0disoft/mensor-compiler");
+  const root = await workspace(t);
+  const dir = path.join(root,"release");
+  await fs.mkdir(dir);
+  const options = {root,baselineBundle:"release",currentBundle:"release"};
+  const missing = await planRolloutFiles(options);
+  assert.equal(missing.failure.code,"bundle.incomplete");
+  await writeFile(path.join(dir,"manifest.json"),"{}");
+  const incomplete = await planRolloutFiles(options);
+  assert.equal(incomplete.failure.code,"bundle.impact_missing");
+  await writeFile(path.join(dir,"impact.json"),"{}");
+  await fs.mkdir(path.join(dir,"inclusion.json"));
+  assert.equal((await planRolloutFiles(options)).failure.code,"path.not_file");
+  await fs.symlink(dir,path.join(root,"linked"),"junction");
+  assert.equal((await planRolloutFiles({...options,baselineBundle:"linked"})).failure.code,"path.symlink_forbidden");
+});

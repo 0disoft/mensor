@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.15.0] - Release candidate
+
+Accept [two deployment bundles](docs/releasing/1.15.0.md) for rollout and verify partial inclusion records when present.
+
 ## [1.14.0] - Release candidate
 
 Generate [editable rollout orders](docs/releasing/1.14.0.md) with --order-template or serializeRolloutOrder.

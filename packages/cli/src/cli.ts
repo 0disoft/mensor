@@ -11,6 +11,7 @@ import {
   createIncrementalChecker,
   compileProject,
   compileDeploymentArtifacts,
+  deploymentBundleFiles,
   compilePartialProject,
   planMigration,
   snapshotProject,
@@ -100,6 +101,8 @@ Options:
   --export <name>    Select an export in --file, even if unchanged.
   --order-template         Print an editable JSON order for a planned rollout.
   --verify-order <path>    Verify a proposed rollout and rollback order.
+  --baseline-bundle <dir>  Baseline deployment bundle for rollout.
+  --current-bundle <dir>   Current deployment bundle instead of four file paths.
   --baseline-index <path>  Baseline impact index for rollout.
   --current-index <path>   Current impact index for rollout.
   --baseline <path>  Baseline for compare, compatibility, rollout or impact (root-relative).
@@ -123,7 +126,7 @@ Options:
   --help             Show this help.
 `;
 
-function rolloutOrderOptions(command: string | undefined, values: ReturnType<typeof parseArgs>["values"]) {
+function rolloutOptions(command: string | undefined, values: ReturnType<typeof parseArgs>["values"]) {
   const orders = stringArray(values["verify-order"]) ?? [];
   const template = values["order-template"] === true;
   if (template && (command !== "rollout" || orders.length || values["explain"] === true)) {
@@ -131,6 +134,15 @@ function rolloutOrderOptions(command: string | undefined, values: ReturnType<typ
   }
   if (orders.length && (orders.length !== 1 || !orders[0] || command !== "rollout")) {
     return { error: "Use --verify-order once with rollout and an order path." };
+  }
+  const left = stringArray(values["baseline-bundle"]) ?? [];
+  const right = stringArray(values["current-bundle"]) ?? [];
+  if (left.length || right.length) {
+    if (command !== "rollout" || left.length !== 1 || right.length !== 1 || !left[0] || !right[0] ||
+        ["baseline","current","baseline-index","current-index","config"].some(key => values[key] !== undefined)) {
+      return { error: "Use rollout with --baseline-bundle and --current-bundle once each, without individual paths or --config." };
+    }
+    return { template, order: orders[0], bundles: { baselineBundle: left[0], currentBundle: right[0] } };
   }
   return { template, order: orders[0] };
 }
@@ -150,6 +162,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         export: { type: "string", multiple: true },
         "order-template": { type: "boolean" },
         "verify-order": { type: "string", multiple: true },
+        "baseline-bundle": { type: "string", multiple: true },
+        "current-bundle": { type: "string", multiple: true },
         "baseline-index": { type: "string", multiple: true },
         "current-index": { type: "string", multiple: true },
         baseline: { type: "string", multiple: true },
@@ -231,7 +245,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
-  const mode = rolloutOrderOptions(command, parsed.values);
+  const mode = rolloutOptions(command, parsed.values);
   if (mode.error) return writeUsageFailure(options, mode.error, json, reportVersion);
   const explain = parsed.values["explain"] === true;
   if (explain && (json || (command !== "compatibility" && command !== "rollout"))) {
@@ -290,8 +304,10 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   }
   const oldIndexes = stringArray(parsed.values["baseline-index"]) ?? [];
   const newIndexes = stringArray(parsed.values["current-index"]) ?? [];
-  if (command === "rollout" ? oldIndexes.length !== 1 || newIndexes.length !== 1 || !oldIndexes[0] || !newIndexes[0]
-    : oldIndexes.length || newIndexes.length) {
+  const indexPaths = oldIndexes.length === 1 && newIndexes.length === 1 && oldIndexes[0] && newIndexes[0]
+    ? { baselineIndex: oldIndexes[0], currentIndex: newIndexes[0] } : undefined;
+  if (!mode.bundles && (command === "rollout" ? !indexPaths
+    : oldIndexes.length || newIndexes.length)) {
     return writeUsageFailure(options, "Use rollout with --baseline-index and --current-index.", json, reportVersion);
   }
   const baseline = stringArray(parsed.values["baseline"]);
@@ -406,17 +422,20 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       ? configValue.replaceAll("\\", "/")
       : undefined;
   if (command === "compare" || command === "impact" || command === "rollout" || command === "compatibility") {
-    if (config !== undefined || baseline?.length !== 1 || !baseline[0] || current?.length !== 1 ||
-        !current[0] || (renames && (renames.length > 1 || renames[0] === ""))) {
+    const pair = baseline?.length === 1 && current?.length === 1 && baseline[0] && current[0]
+      ? { baseline: baseline[0], current: current[0] } : undefined;
+    const source = mode.bundles ? { rollout: mode.bundles }
+      : pair && indexPaths ? { rollout: { ...pair, ...indexPaths } }
+      : pair && { comparison: pair };
+    if (config !== undefined || !source || (renames && (renames.length > 1 || renames[0] === ""))) {
+      if (mode.bundles) return writeUsageFailure(options, "Use at most one non-empty --renames path.", json, reportVersion);
       const indexes = command === "rollout" ? " --baseline-index <file> --current-index <file>" : "";
       return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file>" + indexes + " [--renames <file>].", json, reportVersion);
     }
-    const inputs = {
-      root, baseline: baseline[0], current: current[0], ...(renames?.[0] ? { renames: renames[0] } : {}),
-    };
+    const common = { root, ...(renames?.[0] ? { renames: renames[0] } : {}) };
     const notes: DeploymentExplanation[] | undefined = explain ? [] : undefined;
-    if (command === "rollout") {
-      const files = { ...inputs, baselineIndex: oldIndexes[0]!, currentIndex: newIndexes[0]! };
+    if (source.rollout) {
+      const files = { ...common, ...source.rollout };
       const result = mode.order ? await verifyRolloutOrderFiles({ ...files, order: mode.order }, notes)
         : await planRolloutFiles(files, notes);
       if (!result.ok) {
@@ -467,6 +486,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       }
       return report.status === "planned" || report.status === "verified" ? 0 : report.status === "manual" ? 2 : 1;
     }
+    const inputs = { ...common, ...source.comparison };
     if (command === "compatibility") {
       const result = await compareDeploymentFiles(inputs, notes);
       if (!result.ok) {
@@ -683,7 +703,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       );
       return 3;
     }
-    const destination = features.length ? output + "/manifest.json" : output;
+    const destination = features.length ? output + "/" + deploymentBundleFiles.manifest : output;
     options.stdout(json ? manifestText : bundle ? "Wrote deployment bundle to " + output + ".\n"
       : "Wrote runtime manifest to " + destination + ".\n");
     return 0;

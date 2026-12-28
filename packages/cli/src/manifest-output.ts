@@ -1,3 +1,4 @@
+import { deploymentBundleFiles } from "@0disoft/mensor-compiler";
 import {
   lstat,
   mkdir,
@@ -71,11 +72,11 @@ export async function writeBundle(
     for (const key of ["impact", "inclusion"] as const) {
       const text = files[key];
       if (text === undefined) continue;
-      const file = key + ".json";
+      const file = deploymentBundleFiles[key];
       await writeCanonicalArtifactAtomic(target, file, text);
       recorded.push(file);
     }
-    await writeCanonicalArtifactAtomic(target, "manifest.json", files.manifest);
+    await writeCanonicalArtifactAtomic(target, deploymentBundleFiles.manifest, files.manifest);
   } catch (error) {
     for (const file of recorded.reverse()) {
       await unlink(path.join(target, file)).catch(() => undefined);

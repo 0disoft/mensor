@@ -89,6 +89,20 @@ export async function readProjectFile(
   return readOpenedProjectFile(root, safePath, maxFileBytes, operations);
 }
 
+export async function readOptionalProjectFile(root: string, relativePath: string, maxFileBytes: number) {
+  const file = assertRelativePosixPath(relativePath, "File path");
+  await assertParentPathHasNoSymlink(root, file, nodeProjectFileOperations);
+  try {
+    const entry = await nodeProjectFileOperations.lstat(fromProjectPath(root, file));
+    assertRegularFile(entry, file);
+  } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") return undefined;
+    if (error instanceof InputFailure) throw error;
+    throw filesystemFailure(error, "file.unreadable", "Cannot inspect " + JSON.stringify(file) + ".", file);
+  }
+  return readOpenedProjectFile(root, file, maxFileBytes, nodeProjectFileOperations);
+}
+
 export async function readProjectSnapshotFile(
   root: string,
   relativePath: string,

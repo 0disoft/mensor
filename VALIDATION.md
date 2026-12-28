@@ -1,5 +1,7 @@
 # Validation
 
+The [1.15 bundle checks](docs/releasing/1.15.0.md) in packages/compiler/test/partial-manifest.test.mjs and packages/cli/test/manifest-output.test.mjs compare both input modes and cover shared pages, mismatched inclusion and indexes, interrupted writes, mixed options and path restrictions.
+
 The [1.14 template checks](docs/releasing/1.14.0.md) in packages/compiler/test/rollout.test.mjs cover full, partial, atomic and empty order round trips, stale inputs, blocked and manual outputs, and incompatible flags.
 
 The [1.13 order checks](docs/releasing/1.13.0.md) in packages/compiler/test/rollout.test.mjs exercise independent groups, atomic moves, stale bindings, incomplete schedules, no-op plans, manual and blocked results and first conflicts in both directions. Two independent narrowing contracts exercise all 24 permutations per direction against the values accepted at each step.

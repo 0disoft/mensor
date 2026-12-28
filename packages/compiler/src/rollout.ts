@@ -6,6 +6,7 @@ import { compareParsedDeployments, type CompatibilityReport, type DeploymentExpl
 import { createContentDigest } from "./form-index.js";
 import { traceParsedImpact } from "./impact.js";
 import { compareText } from "./paths.js";
+import { inclusionIssue } from "./partial-manifest.js";
 import { orderedComponents } from "./rollout-graph.js";
 
 export interface RolloutInputs {
@@ -14,6 +15,8 @@ export interface RolloutInputs {
   readonly baselineIndex: string;
   readonly currentIndex: string;
   readonly renames?: string;
+  readonly baselineInclusion?: string;
+  readonly currentInclusion?: string;
 }
 
 export interface RolloutUnit {
@@ -92,6 +95,14 @@ export function analyzeRollout(inputs: RolloutInputs, notes?: DeploymentExplanat
   const before = deployment(left.value, oldIndex.value.snapshot);
   const after = deployment(right.value, newIndex.value.snapshot);
   if (!before || !after) return invalid("Each manifest must match its passing impact index, routes and page evidence.");
+  for (const [side, record, text, manifest, snapshot] of [
+    ["Baseline", inputs.baselineInclusion, inputs.baseline, left.value, oldIndex.value.snapshot],
+    ["Current", inputs.currentInclusion, inputs.current, right.value, newIndex.value.snapshot],
+  ] as const) {
+    if (record === undefined) continue;
+    const issue = inclusionIssue(record, text, manifest, snapshot);
+    if (issue) return invalid(side + " inclusion.json is invalid. " + issue);
+  }
   const impact = traceParsedImpact(oldIndex.value, newIndex.value,
     inputs.renames === undefined ? {} : { renames: inputs.renames });
   if (!impact.ok) return impact;

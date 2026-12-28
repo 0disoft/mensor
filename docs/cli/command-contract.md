@@ -21,6 +21,7 @@ mensor impact-index [root] [--config <path>] [--json]
 mensor inspect-form [root] --source <file> [--json]
 mensor impact [root] --baseline <path> --current <path> [--file <path> --export <name>] [--renames <path>] [--json]
 mensor snapshot [root] [--config <path>] [--json]
+mensor rollout [root] --baseline-bundle <dir> --current-bundle <dir> [--verify-order <path> | --order-template] [--renames <path>] [--json | --explain]
 mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> [--verify-order <path> | --order-template] [--renames <path>] [--json | --explain]
 mensor compatibility [root] --baseline <manifest> --current <manifest> [--renames <path>] [--json | --explain]
 mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--json]
@@ -37,6 +38,7 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
 - [--explain](../releasing/1.12.0.md) adds human advice to compatibility and
   rollout only. It cannot be combined with --json. Misuse returns exit 2.
   With valid input, verdicts and exit codes are unchanged.
+- [Bundle input](../releasing/1.15.0.md) requires two root-relative directories in place of all four artifact paths. Invalid inclusion records return 2. Missing required files return 3.
 - [--order-template](../releasing/1.14.0.md) emits only order v1 on success, including with --json. It excludes --verify-order and --explain. Blocked (1) and manual (2) send findings to stderr with empty stdout, or the non-planned plan to stdout with --json.
 - [--verify-order](../releasing/1.13.0.md) accepts one root-relative order for rollout only. It returns 0 for verified, 1 for conflict or blocked, 2 for manual or invalid input and 3 for I/O or internal errors.
 - The read-only rollout command returns 0 for planned, 1 for blocked,
@@ -194,7 +196,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.14.0"
+    "version": "1.15.0"
   },
   "status": "error",
   "failure": {
