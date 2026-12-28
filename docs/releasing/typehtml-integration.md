@@ -29,3 +29,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 5 bind reviewed persistent IDs to TypeHTML graphs and build digests
 
 04b 02fec36. Isolated local install of five tarballs using npm --offline --ignore-scripts --no-save --package-lock=false. New opt-in peers only. Strict tsc6 -p packages/typehtml-integration and node --test packages/typehtml-integration/test/*.test.mjs passed (2). Corrected validationVersion access to the public plan during typecheck. Link verification re-derives the exact record from reviewed inputs. No submitted values or automatic codec conversion. Next expose separate diagnostics.
+
+## 6 check artifacts against live project analysis and Doctor
+
+05 573c970. TypeHTML package and v4 smoke reruns passed. Strict compilation and three integration tests passed against installed archives. Initial Doctor rejection for omitted _bc_csrf was correct. Declared the field in the test contract and template without a token. Raw diagnostics preserved, only identical Mensor records counted together. No cross-source merging without common location and rule. CLI link/check reads data only. New checked verdict covers static links, never deployment or decoder equivalence. Next correlate changes by ID.

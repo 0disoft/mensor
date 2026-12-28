@@ -64,3 +64,48 @@ export function verifyLink(text: string, graph: Graph, build: string, mapping: r
   if (!isDeepStrictEqual(supplied,expected)) throw new TypeError("Link differs from the reviewed graph, build or mapping.");
   return expected;
 }
+
+import { analyzeProject, readArtifact } from "@0disoft/mensor-compiler";
+import { doctor } from "@0disoft/typehtml/v4";
+import { createHash } from "node:crypto";
+
+export type Request = {root:string; graph:Graph; build:string; mapping:readonly Mapping[]; artifact:string};
+export const digest = (data:string) => createHash("sha256").update(data).digest("hex");
+
+export async function inspectProject(request: Request) {
+  const {root,graph,build,mapping,artifact} = request;
+  const link = verifyLink(artifact,graph,build,mapping);
+  const analysis = await analyzeProject({root});
+  const { report } = analysis;
+  const byId = new Map(report.actions.map(row=>[row.persistentId,row]));
+  const documents = new Map<string,Awaited<ReturnType<typeof doctor>>>();
+  const reasons = new Set<string>();
+  for (const item of link.actions) {
+    const flag = (reason:string) => reasons.add(item.actionId+":"+reason);
+    item.reasons.forEach(flag);
+    const row = item.persistentId && byId.get(item.persistentId);
+    if (!row) { flag("unmapped"); continue; }
+    if (row.path !== item.path) flag("route-mismatch");
+    if (row.state !== "verified") flag("unverified-action");
+    if (report.deployment === "external" && (!row.registration || !row.call)) flag("unproven-registration");
+    const file = row.form.file;
+    if (!documents.has(file)) {
+      const html = await readArtifact(root,file);
+      if ("sha256:"+digest(html) !== row.form.contentDigest) throw new Error("Template changed during inspection.");
+      documents.set(file,await doctor(graph,html));
+    }
+    if (!documents.get(file)!.actions.includes(item.actionDigest)) flag("missing-form");
+  }
+  const typehtml = [...documents].map(([file,report])=>({file,report}));
+  // Preserve both raw streams. Only collapse identical records within their own source.
+  const counts = new Map<string,{record:typeof report.diagnostics[number];count:number}>();
+  for (const diagnostic of report.diagnostics) {
+    const key = JSON.stringify(["mensor",diagnostic]);
+    counts.set(key, {record:diagnostic,count:(counts.get(key)?.count ?? 0) + 1});
+  }
+  const diagnostics = [...counts.values()];
+  const blocked = report.status === "failed" || typehtml.some(d=>d.report.problems.length);
+  const status = blocked ? "blocked" : reasons.size || report.status !== "passed" || !typehtml.length ? "manual" : "checked";
+  return {format:"mensor-typehtml-check/1",scope:"static-links-only",status,link,
+    reasons:[...reasons],diagnostics,mensor:report,typehtml};
+}

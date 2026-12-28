@@ -10,6 +10,7 @@
   },
   "files": [
     "dist",
+    "cli.mjs",
     "LICENSE",
     "README.md"
   ],
@@ -20,7 +21,7 @@
     }
   },
   "bin": {
-    "mensor-typehtml": "dist/cli.js"
+    "mensor-typehtml": "cli.mjs"
   },
   "engines": {
     "node": ">=22.13"
