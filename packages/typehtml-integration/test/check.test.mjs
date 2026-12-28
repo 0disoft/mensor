@@ -69,3 +69,44 @@ test("warm checks isolate returned data and still verify bytes, mapping and envi
   assert.equal(changed.status,"blocked");
   assert.deepEqual(changed,await inspectProject(request,"ci"));
 });
+
+import {prepareReview,rules} from "@0disoft/mensor-compiler";
+import {reviewRelease} from "../dist/index.js";
+test("joint review replays both engines and holds missing, off and mismatched evidence",async t=>{
+  const req=await fixture(t);
+  const {root,write,graph,build}=req;
+  const html=req.html.replace('name="title"', 'name="title" type="hidden" value="sample"')
+    .replace('name="_bc_csrf"', 'name="_bc_csrf" value="fixture"');
+  await write(req.file,html);
+  const baseline={directory:"a",id:(await buildRevision({root,output:"a",parent:null})).id};
+  const current={directory:"b",id:(await buildRevision({root,output:"b",parent:baseline})).id};
+  const common={schemaVersion:1,policy:rules,scope:"tasks",atomic:[],history:{known:true,reason:"fixture",active:[]}};
+  await write("review.json",{...common,baseline,current});
+  const order=JSON.stringify((await prepareReview(root,"review.json")).summary.template);
+  const post="POST "+graph.plans.save.url;
+  const state=provider=>[{route:"GET /",provider,action:null},{route:post,provider,action:req.mapping[0].persistentId}];
+  const observation={...common,revisions:[baseline,current],start:state(baseline.id),target:state(current.id),absent:{start:[],target:[]}};
+  const steps=[["GET /",post]];
+  await write("single.json",{...observation,steps});
+  const options={environment:"ci",context:"review.json",order,current,recovery:{file:"single.json",kind:"single"}};
+  const missing=await reviewRelease(req,options);
+  assert.equal(missing.status,"hold");
+  assert.deepEqual(missing.reasons,["missing-verification"]);
+  const verification={format:"typehtml-verify/8",environment:"ci",build,extensions:{},drafts:[],
+    evidence:[{format:"typehtml-evidence/3",build,environment:"ci",contract:graph.digest,
+      action:"save",actionDigest:graph.plans.save.digest,extensions:{},kind:"template",html}]};
+  const off=await reviewRelease(req,{...options,verification});
+  assert.equal(off.status,"hold");
+  assert.deepEqual(off.reasons,["edit-off"]);
+  assert.equal(off.preflight.scope,"structural-preflight");
+  const foreign=await reviewRelease(req,{...options,verification:{...verification,build:"old"}});
+  assert.deepEqual(foreign.reasons,["foreign-build"]);
+  await write("batch.json",{...observation,candidates:[steps,[]]});
+  const mixed=await reviewRelease(req,{...options,verification,recovery:{file:"batch.json",kind:"batch"}});
+  assert.equal(mixed.status,"hold");
+  assert.deepEqual(mixed.recovery.map(row=>row.status),["passed","invalid"]);
+  await assert.rejects(reviewRelease(req,{...options,order:"{}"}));
+  await assert.rejects(reviewRelease(req,{...options,current:baseline}));
+  await write("single.json",{...observation,steps,target:state(current.id).slice(0,1),absent:{start:[],target:[post]}});
+  assert.equal((await reviewRelease(req,options)).status,"blocked");
+});

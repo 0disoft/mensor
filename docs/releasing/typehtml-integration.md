@@ -41,3 +41,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 8 reuse Doctor results per graph and bind analysis evidence
 
 07 553e25e. Strict compile and 5 tests passed. Run node packages/typehtml-integration/benchmark.mjs sequential, full and warm separately. Node 24.24 i5-11400F, one 219-byte document, 100% repeated, 3 warmups + 20 samples each. p50/p95 ms and peak RSS KiB respectively 36.21/45.44/146184, 18.37/23.34/134076, 18.31/22.61/134108. All hashes 10072bb2…1192c. Combined p50 improved 49.3%, warm vs sequential 49.4%, warm vs full only 0.35% (40% incremental target NOT established). Memory within 10% here only. Always recheck Mensor inputs. Per graph/environment bounded process cache, no persisted checkpoints. Next validate release context separately.
+
+## 9 combine independent deployment and recovery checks
+
+08 7777e7b. Strict tsc6 declaration build and six tests passed after binding the deployment result type to the public prepared verifier. Single and batch recovery, malformed order, foreign pin, build mismatch, missing verification, disabled recovery and confirmed failure exercised. Preflight runs TypeHTML verify including assessRecovery. Gate always requires both engines. Exceptions denote invalid or unverifiable inputs, never approval. No production authorization or v3 evidence substitution. Next verify installed candidate and handoff.
