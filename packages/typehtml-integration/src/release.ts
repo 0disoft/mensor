@@ -59,7 +59,11 @@ export async function reviewRelease(request:Request, options:ReleaseInputs): Pro
   }
   let preflight;
   if (!verification) reasons.push("missing-verification");
+  else if (verification.format!=="typehtml-verify/8" || !Array.isArray(verification.evidence) ||
+      !Array.isArray(verification.drafts)) throw new TypeError("Invalid TypeHTML verification input.");
   else if (verification.environment!==environment || verification.build!==build) reasons.push("foreign-build");
+  else if (check.link.actions.some(action=>!verification.evidence.some(e=>e.action===action.actionId)))
+    reasons.push("missing-action-evidence");
   else {
     preflight=await verify(graph,verification);
     for (const evidence of verification.evidence) {

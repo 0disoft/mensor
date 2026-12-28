@@ -49,3 +49,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 10a stabilize Firefox native validation and preview handoff
 
 09 1d52984. Original hosted TypeHTML run 52153704887 and local Firefox timed out awaiting Preview after native required-field validation. Reproduced on the exact view. Escape alone was unreliable. Moving focus to Preview before the unchanged click yielded 422 four times. Firefox development and production hydration and accessibility passed. Chrome and WebKit passed independently. Node --check, Bun typecheck and build passed. No assertion or timeout changed. Chromium without JS also exercised the packed v3 purchase starter (390px, 200/422, preserved quantities, keyboard error link, 303/200 and receipt). Next record package boundaries and local release evidence.
+
+## 10b hold incomplete evidence and verify installed integration surfaces
+
+10a 3136a6c. Emit compact link JSON. Explicitly hold missing action evidence and mismatched template digests. Reject wrong verification versions. Strict tsc6 -p packages/typehtml-integration, seven tests on Node 22.24 and 24.24, npm pack and smoke.mjs with freshly installed six archives passed on both versions and Bun. 24 TypeHTML export paths accounted for. Node correctly rejects the two Bun-only SQLite/order imports. Both typehtml and boundary report 4.9.0. Mensor reports 2.14.0. No workspace dependencies or local source paths in package metadata. Connector 0.1.0-alpha.0 is a local preview and its peers are not yet available from npm.

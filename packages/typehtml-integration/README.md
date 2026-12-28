@@ -1,0 +1,29 @@
+# Optional TypeHTML connector
+
+Local preview only. Install the five product archives and the connector archive together. No changes to the existing Mensor CLI or to TypeHTML imports are required.
+
+Create input.json under a project root using the definition already passed to TypeHTML v4 defineForm and a reviewed persistent ID from Mensor. Never include submitted values or credentials.
+
+```json
+{
+  "format":"mensor-typehtml-input/1",
+  "build":"candidate1",
+  "definition":{
+    "format":"typehtml-form/5","id":"purchase","retired":[],
+    "fields":{"f17":{"name":"qty","type":"integer","required":true}},
+    "actions":{"save":{"path":"/save","executionVersion":"1","output":"opaque"}}
+  },
+  "mapping":[{"actionId":"save","persistentId":"act_00000001"}]
+}
+```
+
+```sh
+mensor-typehtml link . input.json > link.json
+mensor-typehtml check . input.json link.json
+```
+
+Use the actual action URL from formProps in both the project and rendered template. The Mensor contract must account for protocol fields such as _bc_csrf. Declare the field name only. Static files do not prove live registration in manifest mode. The CLI accepts strict JSON up to 1 MiB and never imports project code. Exit 0 means the requested static operation completed, 1 blocked, 2 manual review and 3 invalid input or analysis failure. Preserve both source reports. Doctor problem strings do not provide positions for every error.
+
+Use createLink(graph, build, mapping) in a trusted build. verifyLink compares the submitted artifact to the independently reviewed inputs. inspectProject takes {root,graph,build,mapping,artifact} with artifact as JSON text. createInspector(environment) returns an optional per-process cached checker. No conversion between field codecs is asserted. Multipart, collections, patches, custom validators and unsupported codecs require separate TypeHTML review.
+
+changes(before, after, {root,file,baseline,current}) takes two inspection requests and a pinned lineage file. It returns native change evidence and flags name reuse. reviewRelease(request, options) takes a pinned current release, environment, context path, order JSON text, recovery {kind,file} and original TypeHTML verification data. Results are recomputed, not trusted from serialized summaries. Rejection means validation failed. A hold or exception must never authorize deployment. The all-required policy holds even for ordinary forms when edit recovery is off. checks-passed is scoped to these checks and cannot replace manual operational checks. See test/check.test.mjs in the source repository for complete examples.

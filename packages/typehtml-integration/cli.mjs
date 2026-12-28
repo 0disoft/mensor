@@ -16,7 +16,7 @@ if (!root || !file || extra.length || !(command==="link" && !artifact || command
     const graph = await defineForm(definition);
     const result = command==="link" ? createLink(graph,build,mapping)
       : await inspectProject({root,graph,build,mapping,artifact:await readArtifact(root,artifact)});
-    console.log(JSON.stringify(result,null,2));
+    console.log(JSON.stringify(result));
     process.exitCode = command==="link" ? (result.actions.some(a=>a.reasons.length) ? 2 : 0)
       : result.status==="checked" ? 0 : result.status==="blocked" ? 1 : 2;
   } catch {

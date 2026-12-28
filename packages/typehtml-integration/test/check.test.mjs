@@ -99,6 +99,14 @@ test("joint review replays both engines and holds missing, off and mismatched ev
   assert.equal(off.status,"hold");
   assert.deepEqual(off.reasons,["edit-off"]);
   assert.equal(off.preflight.scope,"structural-preflight");
+  const absent=await reviewRelease(req,{...options,verification:{...verification,evidence:[]}});
+  assert.equal(absent.status,"hold");
+  assert.deepEqual(absent.reasons,["missing-action-evidence"]);
+  const different=await reviewRelease(req,{...options,verification:{...verification,
+    evidence:[{...verification.evidence[0],html:html+"<!-- changed -->"}]}});
+  assert.equal(different.status,"hold");
+  assert.ok(different.reasons.includes("foreign-template"));
+  await assert.rejects(reviewRelease(req,{...options,verification:{...verification,format:"typehtml-verify/7"}}),TypeError);
   const foreign=await reviewRelease(req,{...options,verification:{...verification,build:"old"}});
   assert.deepEqual(foreign.reasons,["foreign-build"]);
   await write("batch.json",{...observation,candidates:[steps,[]]});

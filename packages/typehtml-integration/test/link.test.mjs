@@ -32,3 +32,11 @@ test("alias changes preserve reviewed IDs but invalidate stale digests", async (
   assert.equal(revised.actions[0].fields[0].logicalName,"amount");
   assert.throws(()=>verifyLink(JSON.stringify(link),next,"b1",mapping));
 });
+
+test("edit patches require independent review and never generate a storage mapping",async()=>{
+  const edit=await defineForm({...definition,actions:{save:{...definition.actions.save,
+    patch:true,documentScope:"orders",requestKey:true,limits:{maxValueBytes:8192,maxBytes:32768}}}});
+  const result=createLink(edit,"b1",mapping);
+  assert.ok(result.actions[0].reasons.includes("edit-patch"));
+  assert.ok(!JSON.stringify(result).includes("orders"));
+});
