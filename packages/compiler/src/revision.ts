@@ -118,7 +118,7 @@ export function comparisonIndex(index: ImpactIndex, version: string): ImpactInde
   return { ...index, snapshot: { ...snapshot, report: { ...report, producer: { ...report.producer, version } } } };
 }
 
-export function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: string[] | null,
+function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features: string[] | null,
   previous: readonly LedgerEntry[], parent: string | null, inspect?: typeof pageSubmissions) {
   requireProducer(full.producer.version);
   const { runtime, graph } = projectGraph(full, index, true);
@@ -167,11 +167,25 @@ export function assemble(full: RuntimeManifestV3, index: ImpactIndexV2, features
 
 export type Revision = ReturnType<typeof assemble>;
 
-function readHistory(text: string) {
-  return ledgerEntries(strict(text));
+export function releaseMarker(value: unknown) {
+  return object(value, ["schemaVersion","rules","parent","inventoryId","analysisId","scope","features","inclusion","files"]);
 }
 
-export function ledgerEntries(value: unknown) {
+export function assembleStoredRevision(
+  full: RuntimeManifestV3, index: ImpactIndexV2, marker: Record<string, unknown>,
+  ledger: unknown, ancestryError: string, inspect?: typeof pageSubmissions,
+): Revision {
+  const history = ledgerEntries(ledger);
+  const parent = marker["parent"] === null ? null : name(marker["parent"]);
+  if ((parent === null) !== (history.length === 1) || history[0]?.parent !== null ||
+      history.slice(1).some(row => !row.parent || !/^sha256:[a-f0-9]{64}$/u.test(row.parent))) {
+    throw new Error(ancestryError);
+  }
+  const features = marker["features"] === null ? null : list(marker["features"]).map(name);
+  return assemble(full, index, features, history.slice(0, -1), parent, inspect);
+}
+
+function ledgerEntries(value: unknown) {
   return list(value).map(item => {
     const row = object(item, ["parent", "active", "retired"]);
     const active = list(row["active"]).map(item => {
@@ -214,7 +228,7 @@ export async function readRevision(root: string, directory: string, expected: st
   const text = await read("release.json");
   if (digest(text) !== expected) throw new DiagnosticError("Release digest mismatch.",
     "[release.digest]" + safeLocation(directory + "/release.json") + " — Verify the pinned directory and ID together. For a parent, use the matching --parent and --parent-id.");
-  const marker = object(strict(text), ["schemaVersion","rules","parent","inventoryId","analysisId","scope","features","inclusion","files"]);
+  const marker = releaseMarker(strict(text));
   async function retain(file: string) {
     const content = await read(file);
     originals.set(file, content);
@@ -227,12 +241,7 @@ export async function readRevision(root: string, directory: string, expected: st
   requireProducer(full.producer.version, name(marker["rules"]));
   const files = object(marker["files"], ["inventory.json","manifest.json","impact.json","submissions.json","ledger.json"]);
   if (files["ledger.json"] !== digest(ledgerText)) throw new Error("Release component mismatch: ledger.json");
-  const history = readHistory(ledgerText);
-  const parent = marker["parent"] === null ? null : name(marker["parent"]);
-  if ((parent === null) !== (history.length === 1) || history[0]?.parent !== null ||
-      history.slice(1).some(row => !row["parent"] || !/^sha256:[a-f0-9]{64}$/u.test(row["parent"]))) throw new Error("Invalid ledger parent.");
-  const revision = assemble(full, index, marker["features"] === null ? null : list(marker["features"]).map(name),
-    history.slice(0, -1), parent);
+  const revision = assembleStoredRevision(full, index, marker, strict(ledgerText), "Invalid ledger parent.");
   if (encode(revision.marker) !== text) throw new Error("Release inventory, rules or selection mismatch.");
   for (const [file, content] of Object.entries(revision.files)) {
     if ((originals.get(file) ?? await read(file)) !== content) throw new Error("Release component mismatch: " + file);

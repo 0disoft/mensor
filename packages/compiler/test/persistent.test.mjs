@@ -594,6 +594,28 @@ test("partial writes and corrupt staged bytes leave the pack name available for 
   assert.ok((await publish()).bytes > 20);
 });
 
+test("directory and packed reviews reject the same malformed ledger parent with distinct diagnostics", async t => {
+  const { createHash } = await import("node:crypto");
+  const { packReview, preparePackedReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review, read, write } = await setup(t);
+  const a = await create("a", null);
+  const b = await create("b", a);
+  await review(a, b);
+  await packReview(root, "review.json", "review.pack");
+  const rows = (await read("review.pack")).split("\n").map(line => JSON.parse(line));
+  const { ledger, marker } = rows[2];
+  ledger[1].parent = "invalid";
+  const encode = value => JSON.stringify(value, null, 2) + "\n";
+  const digest = value => "sha256:" + createHash("sha256").update(encode(value)).digest("hex");
+  marker.files["ledger.json"] = digest(ledger);
+  await write("b/ledger.json", encode(ledger));
+  await write("b/release.json", encode(marker));
+  await assert.rejects(review(a, { ...b, id: digest(marker) }), { message: "Invalid ledger parent." });
+  rows[0].context = await read("review.json");
+  await write("invalid.pack", rows.map(row => JSON.stringify(row)).join("\n"));
+  await assert.rejects(preparePackedReview(root, "invalid.pack"), { message: "Invalid packed ancestry." });
+});
+
 test("packed reviews preserve historical order, explanation, status and bindings without source files",async t=>{
   const { preparePackedReview, packReview } = await import("@0disoft/mensor-compiler");
   const { root, cli, action, read, write, create, review } = await setup(t);

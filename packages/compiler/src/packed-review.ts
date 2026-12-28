@@ -10,7 +10,7 @@ import { assertRelativePosixPath, fromProjectPath } from "./paths.js";
 import { createContentDigest as digest } from "./form-index.js";
 import { parseContext, reviewInputs } from "./review-context.js";
 import {
-  assemble, encode, ledgerEntries, list, name, object, readRevision, requireValue, rules,
+  assembleStoredRevision, encode, list, name, object, readRevision, releaseMarker, requireValue, rules,
 } from "./revision.js";
 import { pageSubmissions } from "./submission-domain.js";
 import type { PageCause } from "./partial-manifest.js";
@@ -180,7 +180,7 @@ async function unpack(root: string, text: string) {
   let remaining = transportLimit;
   async function load(ref: RevisionRef) {
     const row = object(record(lines.shift()!), ["marker","inventory","index","ledger"]);
-    const marker = object(row["marker"], ["schemaVersion","rules","parent","inventoryId","analysisId","scope","features","inclusion","files"]);
+    const marker = releaseMarker(row["marker"]);
     if (!validateReleaseV1(marker) || digest(bounded(encode(marker))) !== ref.id) throw new Error("Packed release pin mismatch.");
     const inventory = row["inventory"];
     if (!isRuntimeManifestV3Shape(inventory)) throw new Error("Invalid packed inventory.");
@@ -192,14 +192,7 @@ async function unpack(root: string, text: string) {
       pageBytes -= Buffer.byteLength(html);
       return { ...page, html };
     }) };
-    const ledger = ledgerEntries(row["ledger"]);
-    const parent = marker["parent"] === null ? null : name(marker["parent"]);
-    if ((parent === null) !== (ledger.length === 1) || ledger[0]?.parent !== null ||
-        ledger.slice(1).some(entry => !entry.parent || !/^sha256:[a-f0-9]{64}$/u.test(entry.parent))) {
-      throw new Error("Invalid packed ancestry.");
-    }
-    const features = marker["features"] === null ? null : list(marker["features"]).map(name);
-    const revision = assemble(full,index,features,ledger.slice(0,-1),parent,inspect);
+    const revision = assembleStoredRevision(full, index, marker, row["ledger"], "Invalid packed ancestry.", inspect);
     if (revision.id !== ref.id || encode(row["ledger"]) !== revision.files["ledger.json"]) {
       throw new Error("Packed components do not match the release.");
     }
