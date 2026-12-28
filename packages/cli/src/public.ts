@@ -3,8 +3,9 @@ import path from "node:path";
 import { describeInputFailure, checkRecovery, packReview, preparePackedReview, composeRevisions, analyzeHistory, checkProject, snapshotProject, indexProjectImpact, buildRevision, prepareReview,
   readArtifact, compareEvidence, traceImpact } from "@0disoft/mensor-compiler";
 import { cliVersion, runCli as migration } from "./cli.js";
+import { formatDiagnosticReportSarif } from "./sarif.js";
 import type { RunCliOptions } from "./types.js";
-export { cliVersion, type RunCliOptions };
+export { cliVersion, formatDiagnosticReportSarif, type RunCliOptions };
 
 const help = `Mensor ${cliVersion}
   --diagnose   Explain input errors on 2.x checks, builds and reviews. Combine with --json for CI.
@@ -13,7 +14,8 @@ const help = `Mensor ${cliVersion}
   Use --pack review.pack instead of --context for rollout, retention-check and release-review.
   compose [root] --parts parts.json [--out directory] [--json]
   history [root] --lineage lineage.json [--json]
-  check|snapshot|impact-index [root] [--config file] [--json]
+  check [root] [--config file] [--json | --sarif]
+  snapshot|impact-index [root] [--config file] [--json]
   compile|bundle [root] --out directory (--genesis | --parent dir --parent-id digest) [--feature id ...]
   compare|impact [root] --baseline file --current file
   rollout [root] --context review.json [--template | --verify-order file ...]
@@ -35,12 +37,16 @@ export async function runCli(io: RunCliOptions): Promise<number> {
   let diagnose = args.includes("--diagnose");
   try {
     const { values, positionals, tokens } = parseArgs({ args, tokens: true, allowPositionals: true, options: {
-      diagnose: { type: "boolean" }, recovery: { type: "string" }, pack: { type: "string" }, parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
+      sarif: { type: "boolean" }, diagnose: { type: "boolean" }, recovery: { type: "string" }, pack: { type: "string" }, parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
       genesis: { type: "boolean" }, parent: { type: "string" }, "parent-id": { type: "string" },
       feature: { type: "string", multiple: true }, context: { type: "string" }, template: { type: "boolean" },
       "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
     } });
     diagnose = values.diagnose === true;
+    if (values.sarif && (values.json || command !== "check")) {
+      io.stderr("--sarif is only available for check and cannot be combined with --json.\n");
+      return 2;
+    }
     const seen = new Set<string>();
     for (const token of tokens) {
       if (token.kind !== "option" || ["verify-order","feature"].includes(token.name)) continue;
@@ -77,11 +83,19 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       const report = await analyzeHistory(root, values.lineage);
       return output(report, report.status === "passed" ? 0 : report.status === "failed" ? 1 : 2);
     }
-    if (command === "check" || command === "snapshot" || command === "impact-index") {
+    if (command === "check") {
+      only("config", "sarif");
+      const report = await checkProject(options);
+      const code = report.status === "passed" ? 0 : report.status === "failed" ? 1 : 2;
+      if (!values.sarif) return output(report, code);
+      io.stdout(formatDiagnosticReportSarif(report));
+      return code;
+    }
+    if (command === "snapshot" || command === "impact-index") {
       only("config");
       if (command === "impact-index") return output(await indexProjectImpact(options));
-      const result = await (command === "check" ? checkProject(options) : snapshotProject(options));
-      const status = "report" in result ? result.report.status : result.status;
+      const result = await snapshotProject(options);
+      const status = result.report.status;
       return output(result, status === "passed" ? 0 : status === "failed" ? 1 : 2);
     }
     if (command === "compare" || command === "impact") {
@@ -129,7 +143,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
   } catch (error) {
     const message = diagnose ? describeInputFailure(error)
       : error instanceof Error && !("code" in error) ? error.message : "Invalid options or unreadable artifact. Check paths and use --help.";
-    if (args.includes("--json")) return output({ schemaVersion: 4, status: "error",
+    if (args.includes("--json") && !args.includes("--sarif")) return output({ schemaVersion: 4, status: "error",
       producer: { name: "mensor", version: cliVersion }, failure: { kind: "configuration", code: "input.invalid", message } }, 2);
     io.stderr(message + "\n");
     return 2;

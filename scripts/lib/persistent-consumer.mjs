@@ -25,6 +25,10 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
   const unknown = await capture(process.execPath, [official, "unknown", "--json"], consumerRoot);
   assert.equal(unknown.code, 2);
   assert.match(JSON.parse(unknown.stdout).failure.message, /Unknown command/);
+  const sarif = await capture(process.execPath, [official, "check", "persistent", "--sarif"], consumerRoot);
+  assert.equal(sarif.code, 0, sarif.stderr);
+  assert.equal(sarif.stderr, "");
+  assert.deepEqual(JSON.parse(sarif.stdout).runs[0].results, []);
   const published = await capture(process.execPath, [official, "bundle", "persistent", "--genesis", "--out", "first", "--json"], consumerRoot);
   assert.equal(published.code, 0, published.stdout || published.stderr);
   assert.equal(JSON.parse(published.stdout).scope, "full");
@@ -32,9 +36,12 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
+import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
 import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
-assert.equal((await checkProject({root:"persistent"})).schemaVersion, 4);
+const checkReport = await checkProject({root:"persistent"});
+assert.equal(checkReport.schemaVersion, 4);
+assert.equal(JSON.parse(formatDiagnosticReportSarif(checkReport)).version, "2.1.0");
 const manifest = parseRuntimeManifestV3(await readFile("persistent/first/manifest.json","utf8")).value;
 const runtime = createReferenceRuntime({manifest, handlers:{act_consumer1: () => ({kind:"html",body:"ok"})},
   guards:{act_consumer1: () => ({allowed:true})}});

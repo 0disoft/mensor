@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.7 SARIF output
+
+Teams can review completed 2.x checks through an existing SARIF consumer. One result per diagnostic points to the primary file and ordered related locations. Unverified checks still block approval. Mensor does not upload results or change repository permissions.
+
 ## 2.6 input diagnostics
 
 When an input blocks a 2.x check or build, --diagnose identifies the first actionable problem. It can distinguish a missing file, JSONC error, contract field, migration requirement or pinned release mismatch. A successful diagnosis does not override the verdict. See the [2.6 guide](../releasing/2.6.0.md).

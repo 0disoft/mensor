@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.7 SARIF output
+
+Use [SARIF for PR review](releasing/2.7.0.md) to project completed 2.x checks for your code-scanning consumer.
+
 ## 2.6 input diagnostics
 
 See [first input failure guidance](releasing/2.6.0.md) for project setup, feature contracts and release pin errors.

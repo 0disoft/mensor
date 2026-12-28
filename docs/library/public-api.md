@@ -1,5 +1,9 @@
 # Public API
 
+## 2.7 SARIF output
+
+The default @0disoft/mensor-cli export formatDiagnosticReportSarif now accepts a completed DiagnosticReportV4. An input failure envelope is not a diagnostic report. v4 artifact URIs encode each path segment, including related files. Retain the original JSON report for analysis identity and inspection coverage.
+
 ## 2.6 input diagnostics
 
 The compiler exports describeInputFailure(error: unknown): string. Pass an exception from the same installed compiler to get human guidance. Unknown errors receive a fixed fallback. The original exception message remains available to existing consumers. Avoid logging raw exceptions or treating guidance text as a stable machine identifier.
@@ -214,7 +218,7 @@ HTML fragment is embedded in another language.
 
 `@0disoft/mensor-cli` exports `runCli`, `cliVersion`, and
 `formatDiagnosticReportSarif(report)`. The formatter accepts DiagnosticReport
-v1, v2 or v3 and returns deterministic SARIF 2.1.0 Plus Errata 01
+v1, v2, v3 or v4 and returns deterministic SARIF 2.1.0 Plus Errata 01
 JSON. It performs no filesystem or environment access and adds no host path,
 time, source snippet, or process metadata.
 

@@ -1,5 +1,9 @@
 # Validation
 
+## 2.7 SARIF output
+
+packages/cli/test/sarif-v4.test.mjs compares real v4 checks and SARIF including repeated rules, Korean paths, UTF-16 columns, multiple related locations, clean, unverified and pre-report failures. scripts/lib/persistent-consumer.mjs exercises the packaged CLI and SDK through the existing CI gate. Run node scripts/smoke-sarif.mjs <2.6> <2.7> with trusted installations on Node 22 and 24. Repeat producer and recovery replay checks with 2.7 as candidate. See the [CI guide](docs/releasing/2.7.0.md).
+
 ## 2.6 input diagnostics
 
 packages/cli/test/input-diagnostic.test.mjs checks first failures, output channels, redaction, v4 parsing and default behavior. Run node scripts/smoke-input-diagnostics.mjs <2.5> <2.6> on trusted installation directories under Node 22 and 24. The comparison allows only the producer version to change in default JSON. Run the existing producer and recovery replay checks with 2.6 as candidate. Record the independent first-use trial separately as described in the [2.6 guide](docs/releasing/2.6.0.md).

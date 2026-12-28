@@ -1,5 +1,9 @@
 # @0disoft/mensor-cli
 
+## 2.7 SARIF output
+
+Run `mensor check . --sarif` for a completed v4 report, or import `formatDiagnosticReportSarif` from this package. Keep the exit status when processing the output. See the [PR review guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.7.0.md).
+
 ## 2.6 input diagnostics
 
 Try `mensor check . --diagnose` to locate the first setup error. Add --json for the same guidance in failure.message. See the [2.6 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.6.0.md).

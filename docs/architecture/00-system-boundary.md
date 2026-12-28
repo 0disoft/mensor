@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.7 SARIF output
+
+The default CLI passes the completed v4 report to packages/cli/src/sarif.ts after a single checkProject call. Only diagnostic content and producer version enter the projection. No additional filesystem read or source analysis occurs. Pre-report errors stay outside SARIF. See [SARIF output](sarif-output-v1.md).
+
 ## 2.6 input diagnostics
 
 The compiler carries contract stage and the first issue to the 2.x error boundary. input-diagnostic.ts formats fixed guidance with a restricted relative path and known field segments. Raw issue messages and source text are never interpolated into guidance. The CLI decides whether to select guidance or preserve the original message. Version 2.6.0 joins the approved producer list under the existing rules.

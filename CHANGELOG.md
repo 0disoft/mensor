@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.7.0] - Local release candidate
+
+[Opt-in SARIF](docs/releasing/2.7.0.md) projects completed v4 checks into one SARIF 2.1.0 run, including related locations and project-relative encoded URIs.
+
 ## [2.6.0] - Local release candidate
 
 [Opt-in input diagnostics](docs/releasing/2.6.0.md) identify common setup failures and the next corrective action. Default CLI errors and status codes are retained.
