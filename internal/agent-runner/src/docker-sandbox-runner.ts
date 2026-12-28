@@ -120,11 +120,17 @@ export async function runDockerSandbox(
   let primaryFailure: DockerSandboxFailureDetails | null = null;
 
   try {
-    const createdHandle = await runExecutionStage(
-      "create",
-      options.port.create(options.plan, workspaceRoot, executionController.signal),
-      executionController.signal,
-    );
+    const signal = executionController.signal;
+    const creation = options.port.create(options.plan, workspaceRoot, signal).then(async (created) => {
+      // Once the timeout wins, the outer finally never receives this handle.
+      // Keep cleanup on the observed creation promise with its own deadline.
+      if (signal.aborted && typeof created === "string") {
+        await removeWithTimeout(options.port, created, cleanupTimeoutMs);
+        throw new Error("Docker sandbox creation completed after cancellation.");
+      }
+      return created;
+    });
+    const createdHandle = await runExecutionStage("create", creation, signal);
     if (typeof createdHandle !== "string") {
       throw stageError(
         "create",
