@@ -59,3 +59,29 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 10b 88ee449. Root TypeHTML CI preserves seven consumer jobs and checks the independent typehtml-vX.Y.Z tag. A second read-only workflow exercises packed integration consumers under Node 22/24. No publish step. Both YAML files parsed with Bun. TypeHTML metadata, docs, API guide, changelog and acceptance notes updated. New paths target a future approved merge. The existing Mensor release workflow, schemas, databases, version policies, product CLIs and both lockfiles remain unchanged.
 
 Final pnpm run check passed, including 671 tests, lint, package install, release readiness, docs, performance smoke and adoption. Also ran contract, migration-check, smoke, release-check -- --version 2.14.0 --tag next and release:pack -- --version 2.14.0. Local pnpm lock normalization was removed after verifying its expected blob. TypeHTML Bun install --frozen-lockfile, typecheck, generate:check, build, test --timeout 60000 (1191), pack, package:smoke, v4:smoke passed. Fetch/workerd (rerun after local output path error), Next production and SvelteKit production passed. Browser versions installed into temporary storage for Firefox and WebKit. See packages/typehtml/docs/acceptance/MENSOR_INTEGRATION.md for browser details. Strict TypeScript consumer of the final installed connector passed. No remote jobs triggered.
+
+## Release decision after 59fcfea
+
+Local candidate only. No GitHub branch, tag, npm release, dist-tag, trusted publisher change, deprecation or archive operation was made. Keep both upstream products maintained. Do not reuse any published version. Release decision pending for the separate original TypeHTML 4.9.0 tag versus an independently versioned relocation build. The original artifact starts 26f9ca7aa250 and the local rebuilt candidate starts d96787e054d3. These are different artifacts.
+
+### Reproduction and outputs
+
+Run the steps in .github/workflows/typehtml-integration.yml from the workspace root. The optional package requires the four Mensor archives and the TypeHTML archive for the complete installation test. Its direct peers are compiler, contract and TypeHTML. For the optional module use node_modules/.bin/tsc6 -p packages/typehtml-integration followed by node --test packages/typehtml-integration/test/*.test.mjs. This performs strict type checking and declaration emit. Run npm pack ./packages/typehtml-integration --pack-destination dist/integration --ignore-scripts after creating the output directory. Never publish these tarballs automatically.
+
+| Local tarball | Bytes | SHA-256 prefix |
+|---|---:|---|
+| dist/release/0disoft-mensor-cli-2.14.0.tgz | 69444 | 1b652670b3d5 |
+| dist/release/0disoft-mensor-compiler-2.14.0.tgz | 217449 | 578a146b8267 |
+| dist/release/0disoft-mensor-contract-2.14.0.tgz | 65296 | 16210241b077 |
+| dist/release/0disoft-mensor-reference-runtime-2.14.0.tgz | 16283 | b81677a6b99c |
+| packages/typehtml/artifacts/0disoft-typehtml-4.9.0.tgz | 606513 | d96787e054d3 |
+| dist/integration/0disoft-mensor-typehtml-0.1.0-alpha.0.tgz | 12784 | ff796e4b5b08 |
+
+These are local, ignored build outputs. Re-run packaging after any version or metadata change. Test logs were summarized here before removing disposable consumers. Reproduction uses no global checkout links. No schema migration, data conversion, application execution during static analysis or changes to the agent runner. Code for raw DOM facts is maintained once and copied into each product with a byte check. Product-specific analysis and both recovery engines remain separate. The static checker does not infer equivalent decoding or prove registration in manifest mode. Unsupported edits remain manual. A required recovery gate that is off cannot produce a joint approval. A real positive combined release has not been established. Do not infer it from a successful local test run.
+
+### External gates and rollback
+
+1. Recheck source main and outstanding changes before any authorized push. TypeHTML had zero open PRs and issue #1 open, Mensor four open PRs. Original TypeHTML main CI 52153704887 failed on Firefox. Mensor remote main CI 43867122902 passed for d3d0631 only. Neither run validates this branch. A push includes 95 previously local Mensor commits and TypeHTML ancestry.
+2. Review the independent version, license notices, permissions and provenance. Only Mensor's existing npm-release environment was observed. No TypeHTML-specific publisher authorization was established. No typehtml-v* tag collision was observed. Confirm the original npm owner and fallback build before a separate publishing approval. Public registry smoke for these exact candidates is unavailable. The Docker Desktop Linux engine was unreachable. Historical multi-version replay matrices and physical devices were not run.
+3. After approval, verify hosted CI and publish only approved versions and tags. The private source component needs no registry entry. Keep Mensor's four-package publisher separate. Publish the optional connector only after all peers are available. Compare integrity and test clean installs from npm before announcing migration. If a release fails, leave published versions intact, halt downstream publication and use the approved prior channel or a separately approved patch.
+4. Keep the original repository active until the final SHA is included in main, the new path has actually published, consumers and recovery are proven, and issue, documentation and support handoff is complete. Archive requires separate explicit approval. If local rollout is abandoned, main remains at 85c1d99 and the TypeHTML checkout remains at 6489cab. No branch deletion is needed.
