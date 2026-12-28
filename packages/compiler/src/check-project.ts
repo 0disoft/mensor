@@ -36,7 +36,7 @@ import {
   type CompilerPerformanceMetrics,
   type CompilerPhase,
 } from "./compiler-timing.js";
-import { selectManifest, type PartialCompileResult } from "./partial-manifest.js";
+import { selectManifest, type PartialCompileResult, type PartialInclusion } from "./partial-manifest.js";
 import { planFeatures, runShards } from "./feature-shards.js";
 import type { IncrementalPass } from "./incremental-state.js";
 import { buildImpactIndex } from "./impact-index.js";
@@ -62,6 +62,7 @@ import type {
   CheckProjectOptions,
   CheckProjectResult,
   CompileProjectOptions,
+  CompileProjectSuccess,
   CompileProjectResult,
   CompilerFailure,
 } from "./types.js";
@@ -71,7 +72,7 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.9.0";
+const defaultProducerVersion = "1.10.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;
@@ -104,9 +105,14 @@ export async function indexProjectImpact(options: CheckProjectOptions): Promise<
   { readonly ok: true; readonly index: ImpactIndex } | CheckProjectFailure
 > {
   const result = await checkProjectInternal(options);
-  if (!result.ok) return result;
+  return result.ok ? impactFromAnalysis(result) : result;
+}
+
+async function impactFromAnalysis(analysis: ProjectAnalysisSuccess, snapshot?: EvidenceSnapshot): Promise<
+  { readonly ok: true; readonly index: ImpactIndex } | CheckProjectFailure
+> {
   try {
-    return { ok: true, index: await result.impact(result.snapshot()) };
+    return { ok: true, index: await analysis.impact(snapshot ?? analysis.snapshot()) };
   } catch (error) {
     if (error instanceof InputFailure) {
       return failure({ kind: error.kind, code: error.code, message: error.message,
@@ -132,6 +138,27 @@ export async function checkProjectWithMetrics(
 
 export async function compileProject(options: CompileProjectOptions): Promise<CompileProjectResult> {
   return compilation(await checkProjectInternal(options));
+}
+
+export type DeploymentArtifactsResult =
+  | Exclude<CompileProjectResult, CompileProjectSuccess>
+  | (CompileProjectSuccess & { readonly index: ImpactIndex; readonly inclusion?: PartialInclusion });
+
+export async function compileDeploymentArtifacts(
+  options: CompileProjectOptions, features?: readonly string[],
+): Promise<DeploymentArtifactsResult> {
+  const analysis = await checkProjectInternal(options);
+  if (!analysis.ok) return { ok: false, kind: "failure", failure: analysis.failure };
+  const full = compilation(analysis);
+  if (!full.ok) return full;
+
+  // Selection only narrows publication. Impact traversal needs the full project.
+  const snapshot = analysis.snapshot();
+  const selected = features === undefined ? full : selectManifest(full, snapshot, features);
+  if (!selected.ok) return selected;
+  const impact = await impactFromAnalysis(analysis, snapshot);
+  if (!impact.ok) return { ok: false, kind: "failure", failure: impact.failure };
+  return { ...selected, index: impact.index, inputFiles: analysis.inputFiles() };
 }
 
 export interface PartialDeploymentSelection {

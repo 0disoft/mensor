@@ -51,21 +51,35 @@ export async function writeCanonicalArtifactAtomic(
   }
 }
 
-// Reserve an unused directory exclusively. The manifest is the commit marker
-// and becomes visible only after the matching inclusion record is complete.
 export async function writePartialBundle(root: string, directory: string, manifest: string, inclusion: string) {
+  await writeBundle(root, directory, { manifest, inclusion });
+}
+
+// Reserve a fresh directory. Only the last rename publishes the completion marker.
+export async function writeBundle(
+  root: string,
+  directory: string,
+  files: { readonly manifest: string; readonly impact?: string; readonly inclusion?: string },
+): Promise<void> {
   const base = await realpath(root);
   const target = path.resolve(base, directory);
-  if (!isWithin(base, target) || target === base) throw new Error("Invalid partial output directory.");
+  if (!isWithin(base, target) || target === base) throw new Error("Invalid bundle output directory.");
   await ensureSafeParent(base, path.dirname(target));
   await mkdir(target, { mode: 0o700 });
-  let recorded = false;
+  const recorded: string[] = [];
   try {
-    await writeCanonicalArtifactAtomic(target, "inclusion.json", inclusion);
-    recorded = true;
-    await writeCanonicalArtifactAtomic(target, "manifest.json", manifest);
+    for (const key of ["impact", "inclusion"] as const) {
+      const text = files[key];
+      if (text === undefined) continue;
+      const file = key + ".json";
+      await writeCanonicalArtifactAtomic(target, file, text);
+      recorded.push(file);
+    }
+    await writeCanonicalArtifactAtomic(target, "manifest.json", files.manifest);
   } catch (error) {
-    if (recorded) await unlink(path.join(target, "inclusion.json")).catch(() => undefined);
+    for (const file of recorded.reverse()) {
+      await unlink(path.join(target, file)).catch(() => undefined);
+    }
     await rmdir(target).catch(() => undefined);
     throw error;
   }

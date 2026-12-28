@@ -26,6 +26,7 @@ mensor compatibility [root] --baseline <manifest> --current <manifest> [--rename
 mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--json]
 mensor migrate [root] [--config <path>] [--json]
 mensor index-node-routes [root] --source <path> --receiver request [--out <path>] [--json]
+mensor bundle [root] [--config <path>] [--feature <id> ...] --out <new-directory> [--json]
 mensor compile [root] [--config <path>] [--out <path>] [--json]
 mensor compile [root] [--config <path>] --feature <id> [--feature <id> ...] --out <new-directory> [--json]
 mensor index-hono-routes [root] --source <path> --receiver <name> [--out <path>] [--json]
@@ -39,6 +40,9 @@ mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-c
 - The read-only compatibility command returns 0 for compatible, 1 for
   incompatible, 2 for unknown or invalid input, and 3 for filesystem or
   internal failure. See [matrix scope](../releasing/1.7.0.md).
+- [bundle](../releasing/1.10.0.md) requires a fresh --out directory. It writes
+  impact.json, optional inclusion.json and finally manifest.json. JSON stdout
+  contains the manifest alone. A directory without manifest.json is incomplete.
 - With --feature, compile requires a new directory for inclusion.json and
   manifest.json. JSON stdout contains just the v2 manifest. See
   [partial compilation](../releasing/1.6.0.md).
@@ -91,7 +95,7 @@ do not receive this hint. These hints use existing schema issues, without
 rereading input files. JSON failure envelopes, error codes and exit codes are
 unchanged.
 
-When `check` or `compile` cannot find the selected project contract or one of
+When `check`, `compile` or `bundle` cannot find the selected project contract or one of
 its parent directories, human mode adds the root-relative contract path and
 suggests checking the selected root, `--config`, or creating the project and
 referenced feature contracts. Installation does not create these files. The
@@ -185,7 +189,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.9.0"
+    "version": "1.10.0"
   },
   "status": "error",
   "failure": {

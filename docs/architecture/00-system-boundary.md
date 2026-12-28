@@ -1,5 +1,7 @@
 # System Boundary
 
+[Bundle generation](../releasing/1.10.0.md) keeps analysis and selection in the compiler. The CLI reserves a fresh directory and publishes the manifest last.
+
 [Form inspection](../releasing/1.9.0.md) reads one static document through the compiler filesystem boundary. Only the CLI formats human output.
 
 ## 1.8 rollout plans

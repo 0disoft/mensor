@@ -3,7 +3,7 @@ export { planRollout, type RolloutInputs, type RolloutPlan, type RolloutUnit, ty
 export { compareDeployments, type CompatibilityReport, type CompatibilityPair, type FormCompatibility } from "./compatibility.js";
 export type { SubmissionIssue } from "./submission-domain.js";
 export type { PartialCompileResult, PartialInclusion } from "./partial-manifest.js";
-export { type PartialDeploymentSelection, checkProject, checkProjectSplit, compileProject, compilePartialProject, snapshotProject, indexProjectImpact } from "./check-project.js";
+export { compileDeploymentArtifacts, type DeploymentArtifactsResult, type PartialDeploymentSelection, checkProject, checkProjectSplit, compileProject, compilePartialProject, snapshotProject, indexProjectImpact } from "./check-project.js";
 export { extractStaticHtmlFormDocument } from "./html-forms.js";
 export type {
   CheckProjectFailure,

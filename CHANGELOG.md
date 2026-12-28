@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.10.0] - Release candidate
+
+Create matching deployment artifacts in one analysis with the compiler's
+compileDeploymentArtifacts API or the [bundle command](docs/releasing/1.10.0.md).
+Existing compile, impact-index and rollout commands remain available.
+
 ## [1.9.0] - Release candidate
 
 Inspect a static HTML form before writing contracts. Human diagnostics now point

@@ -1,5 +1,7 @@
 # Documentation
 
+See [1.10 deployment bundles](releasing/1.10.0.md) for paired manifest and impact generation.
+
 See the [1.9 inspection guide](releasing/1.9.0.md) for the contract-free first step.
 
 - Status: Active

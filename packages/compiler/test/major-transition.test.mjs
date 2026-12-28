@@ -117,6 +117,10 @@ for (const [fixture, method, receiver, source, original] of [
     const generate = () => cli("index-" + method + "-routes", "--source", source, "--receiver", receiver);
     const baseline = await cli("check");
     assert.equal(baseline.code, 0);
+    const external = await cli("bundle", "--out", "external-release");
+    assert.equal(external.code, 2);
+    assert.equal(external.data.failure.code, "runtime_manifest.external");
+    await assert.rejects(read("external-release"), { code: "ENOENT" });
     assert.equal(baseline.data.actions[0].state, "verified");
     assert.ok(baseline.data.actions[0].call);
     const text = await read(source);
@@ -133,6 +137,8 @@ for (const [fixture, method, receiver, source, original] of [
     const unknown = await cli("check");
     assert.equal(unknown.code, 2);
     assert.equal(unknown.data.status, "unverified");
+    assert.deepEqual(await cli("bundle", "--out", "unknown-release"), unknown);
+    await assert.rejects(read("unknown-release"), { code: "ENOENT" });
     assert.ok(parseCheckOutputV3(JSON.stringify(unknown.data)).ok);
     assert.equal(parseCheckOutputV3(JSON.stringify({ ...unknown.data, status: "passed" })).ok, false);
     fresh.data.routes[1].target = { specifier: "./forged", name: original, range: fresh.data.routes[1].source.range };

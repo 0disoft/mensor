@@ -10,6 +10,7 @@ import {
   type CheckProjectSuccess,
   createIncrementalChecker,
   compileProject,
+  compileDeploymentArtifacts,
   compilePartialProject,
   planMigration,
   snapshotProject,
@@ -33,6 +34,7 @@ import {
   writeCanonicalArtifactAtomic,
   writeManifestAtomic,
   writePartialBundle,
+  writeBundle,
 } from "./manifest-output.js";
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
@@ -70,9 +72,10 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|rollout|inspect-form> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|rollout|inspect-form|bundle> [root] [options]
 
 Commands:
+  bundle             Write manifest and full impact index together to a new --out directory.
   inspect-form       List static forms before writing contracts. Requires one --source.
   rollout            Plan route groups and reverse order without deploying.
   compatibility      Compare old and new manifest pages against both servers.
@@ -101,7 +104,7 @@ Options:
   --config <path>    Root-relative project contract path.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
-  --feature <id>     Compile selected features. Repeatable. --out must name a new directory.
+  --feature <id>     Select features for compile or bundle. Repeatable. --out must name a new directory.
   --out <path>       Root-relative output path.
   --source <path>    One path for inspect-form; repeat for index commands.
   --receiver <name>  Router receiver identifier; repeat for multiple receivers.
@@ -229,21 +232,25 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     (
       command !== "check" && command !== "migrate" && command !== "snapshot" && command !== "compare" &&
       command !== "rollout" && command !== "compatibility" && command !== "impact" && command !== "impact-index" &&
-      command !== "compile" &&
+      command !== "compile" && command !== "bundle" &&
       !indexCommand
     ) ||
     parsed.positionals.length > 2
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, inspect-form, compile, migrate, snapshot, compare, compatibility, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, inspect-form, compile, bundle, migrate, snapshot, compare, compatibility, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
   }
 
   const features = stringArray(parsed.values["feature"]) ?? [];
-  if (features.length && (command !== "compile" || parsed.values["out"] === undefined)) {
+  const bundle = command === "bundle";
+  if (bundle && parsed.values["out"] === undefined) {
+    return writeUsageFailure(options, "Use bundle --out <new directory> [--feature <id>].", json, reportVersion);
+  }
+  if (features.length && !bundle && (command !== "compile" || parsed.values["out"] === undefined)) {
     return writeUsageFailure(options, "Use compile --feature <id> --out <new directory>.", json, reportVersion);
   }
   const cachePaths = stringArray(parsed.values["cache-dir"]) ?? [];
@@ -290,7 +297,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare" || command === "impact-index" || command === "impact" || command === "rollout" || command === "compatibility") && parsed.values["out"] !== undefined) {
     return writeUsageFailure(
       options,
-      "--out is available only for compile and index commands.",
+      "--out is available only for compile, bundle and index commands.",
       json,
       reportVersion,
     );
@@ -548,7 +555,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     const status = ("index" in result ? result.index.snapshot : result.snapshot).report.status;
     return status === "passed" ? 0 : status === "failed" ? 1 : 2;
   }
-  if (command === "compile") {
+  if (command === "compile" || bundle) {
     const outputValue = parsed.values["out"];
     const output = typeof outputValue === "string"
       ? normalizeRelativeOutput(outputValue)
@@ -561,13 +568,15 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         reportVersion,
       );
     }
-    if (features.length && (output.toLowerCase() === ".mensor/manifest.json" ||
+    if ((bundle || features.length) && (output.toLowerCase() === ".mensor/manifest.json" ||
         output.toLowerCase().startsWith(".mensor/manifest.json/") || output.includes(":"))) {
-      return writeUsageFailure(options, "Choose a separate partial output directory.", json, reportVersion);
+      return writeUsageFailure(options, bundle ? "Choose a separate bundle directory." : "Choose a separate partial output directory.", json, reportVersion);
     }
-    const compiled = features.length
-      ? await compilePartialProject(checkOptions, features)
-      : await compileProject(checkOptions);
+    const compiled = bundle
+      ? await compileDeploymentArtifacts(checkOptions, features.length ? features : undefined)
+      : features.length
+        ? await compilePartialProject(checkOptions, features)
+        : await compileProject(checkOptions);
     if (!compiled.ok) {
       if (compiled.kind === "diagnostics") {
         writeReport(options, compiled.report, json);
@@ -582,7 +591,13 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       if (await outputOverlapsInputs(root, output, compiled.inputFiles)) {
         return writeUsageFailure(options, "--out must not replace a compilation input. Choose a separate artifact path.", json, reportVersion);
       }
-      if ("inclusion" in compiled) {
+      if ("index" in compiled) {
+        await writeBundle(root, output, {
+          manifest: manifestText,
+          impact: JSON.stringify(compiled.index, null, 2) + "\n",
+          ...("inclusion" in compiled ? { inclusion: JSON.stringify(compiled.inclusion, null, 2) + "\n" } : {}),
+        });
+      } else if ("inclusion" in compiled) {
         await writePartialBundle(root, output, manifestText, JSON.stringify(compiled.inclusion, null, 2) + "\n");
       } else {
         await writeManifestAtomic(root, output, manifestText);
@@ -592,8 +607,9 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         options,
         {
           kind: "filesystem",
-          code: "cli.manifest_write_failed",
-          message: features.length ? "Partial output needs a new, unused directory under the project root. Check --out and write permissions."
+          code: bundle ? "cli.bundle_write_failed" : "cli.manifest_write_failed",
+          message: bundle ? "Bundle output needs a new, unused directory under the project root. Check --out and write permissions."
+            : features.length ? "Partial output needs a new, unused directory under the project root. Check --out and write permissions."
             : "The runtime manifest could not be written atomically.",
           file: output,
         },
@@ -603,7 +619,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       return 3;
     }
     const destination = features.length ? output + "/manifest.json" : output;
-    options.stdout(json ? manifestText : "Wrote runtime manifest to " + destination + ".\n");
+    options.stdout(json ? manifestText : bundle ? "Wrote deployment bundle to " + output + ".\n"
+      : "Wrote runtime manifest to " + destination + ".\n");
     return 0;
   }
   const incremental = cacheDirectory

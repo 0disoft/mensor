@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { compilePartialProject, compileProject } from "@0disoft/mensor-compiler";
+import { compileDeploymentArtifacts, compilePartialProject, compileProject, indexProjectImpact, planRollout } from "@0disoft/mensor-compiler";
 import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -129,4 +129,67 @@ test("CLI reserves a fresh output directory and keeps full and partial artifacts
   assert.ok(!(await readdir(path.join(root, ".mensor"))).includes("unsafe"));
   assert.equal(await read("manifest.json"), full.stdout);
   assert.equal(await read("trial/manifest.json"), result.stdout);
+});
+
+test("bundle emits the exact individual CLI artifacts and retains the complete graph for partial releases", async t => {
+  const { root, cli } = await workspace(t);
+  const read = file => readFile(path.join(root, file), "utf8");
+  const full = await cli("compile", "--json");
+  const partial = await cli("compile", "--feature", ...selected, "--out", ".mensor/reference", "--json");
+  const impact = await cli("impact-index", "--json");
+  for (const result of [full, partial, impact]) assert.equal(result.code, 0, result.stdout);
+  const expectedIndex = await indexProjectImpact({ root });
+  assert.ok(expectedIndex.ok);
+  const artifact = await compileDeploymentArtifacts({ root }, selected);
+  assert.ok(artifact.ok);
+  assert.deepEqual(artifact.index, expectedIndex.index);
+  assert.equal(artifact.index.snapshot.report.actions.length, 3);
+  assert.equal(artifact.manifest.actions.length, 2);
+  assert.equal(artifact.manifest.analysisId, artifact.index.snapshot.report.analysisId);
+  assert.equal((await compileDeploymentArtifacts({ root }, [])).failure.code, "partial.selection_invalid");
+
+  for (const [dir, flags, expected] of [
+    [".mensor/all", [], full], [".mensor/subset", ["--feature", ...selected], partial],
+  ]) {
+    const args = ["bundle", "--out", dir, "--json", ...flags];
+    const result = await cli(...args);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(result.stdout, expected.stdout);
+    const again = await cli(...args);
+    assert.equal(again.code, 3);
+    assert.equal(JSON.parse(again.stdout).failure.code, "cli.bundle_write_failed");
+    assert.equal(await read(dir + "/manifest.json"), expected.stdout);
+    assert.equal(await read(dir + "/impact.json"), impact.stdout);
+    const names = ["impact.json", "manifest.json"];
+    if (flags.length) {
+      names.push("inclusion.json");
+      assert.equal(await read(dir + "/inclusion.json"), await read(".mensor/reference/inclusion.json"));
+    }
+    assert.deepEqual((await readdir(path.join(root, dir))).sort(), names.sort());
+    const rollout = await cli("rollout", "--baseline", dir + "/manifest.json", "--current", dir + "/manifest.json",
+      "--baseline-index", dir + "/impact.json", "--current-index", dir + "/impact.json", "--json");
+    const report = JSON.parse(rollout.stdout);
+    const reference = planRollout({
+      baseline: expected.stdout, current: expected.stdout,
+      baselineIndex: impact.stdout, currentIndex: impact.stdout,
+    });
+    assert.ok(reference.ok);
+    assert.deepEqual(report, reference.value);
+    assert.equal(rollout.code, report.status === "planned" ? 0 : report.status === "blocked" ? 1 : 2);
+    assert.deepEqual(report.units, []);
+    assert.equal(report.baselineIndex, report.currentIndex);
+  }
+});
+
+test("bundle never publishes invalid selections, unsafe destinations or failing projects", async t => {
+  const { root, cli, view } = await workspace(t);
+  for (const args of [[], ["--out", "../escape"], ["--out", ".mensor/manifest.json"],
+    ["--out", "bad", "--feature", "missing"], ["--out", "bad", "--feature", ...selected, "--feature", ...selected]]) {
+    assert.equal((await cli("bundle", ...args, "--json")).code, 2);
+  }
+  await writeFile(view(2), (await readFile(view(2), "utf8")).replace('name="title"', 'name="unexpected"'));
+  const result = await cli("bundle", "--out", "bad", "--feature", ...selected, "--json");
+  assert.equal(result.code, 1);
+  assert.equal(JSON.parse(result.stdout).status, "failed");
+  assert.ok(!(await readdir(root)).includes("bad"));
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import fs, { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -53,4 +54,54 @@ test("concurrent partial bundles still reserve their final directory exclusively
   for (const name of ["manifest", "inclusion"]) {
     assert.equal(await readFile(path.join(root, "new", "bundle", name + ".json"), "utf8"), name + winner);
   }
+});
+
+test("bundle publishes the manifest last and compensates only completed writes", async t => {
+  const { writeBundle } = await import("../dist/src/manifest-output.js");
+  const root = await workspace(t);
+  const rename = fs.rename;
+  let attempts = [];
+  let failAt;
+  const mock = t.mock.method(fs, "rename", async (from, to) => {
+    attempts.push(path.basename(to));
+    if (attempts.length === failAt) {
+      await writeFile(path.join(path.dirname(to), "unrelated.txt"), "keep");
+      throw new Error("injected rename failure");
+    }
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    const files = { impact: "graph", inclusion: "selection", manifest: "runtime" };
+    for (const position of [2, 3, undefined]) {
+      attempts = [];
+      failAt = position;
+      const dir = "release-" + position;
+      const operation = writeBundle(root, dir, files);
+      if (position) {
+        await assert.rejects(operation, /injected rename failure/);
+        assert.deepEqual(await readdir(path.join(root, dir)), ["unrelated.txt"]);
+        assert.equal(await readFile(path.join(root, dir, "unrelated.txt"), "utf8"), "keep");
+      } else {
+        await operation;
+      }
+      assert.deepEqual(attempts, ["impact.json", "inclusion.json", "manifest.json"].slice(0, position));
+    }
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("competing bundle writers cannot mix impact and manifest files", async t => {
+  const { writeBundle } = await import("../dist/src/manifest-output.js");
+  const root = await workspace(t);
+  const results = await Promise.allSettled([0, 1].map(id =>
+    writeBundle(root, "release", { impact: "index" + id, manifest: "manifest" + id })
+  ));
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.notEqual(winner, -1);
+  assert.equal(results[1 - winner].reason.code, "EEXIST");
+  assert.equal(await readFile(path.join(root, "release/impact.json"), "utf8"), "index" + winner);
+  assert.equal(await readFile(path.join(root, "release/manifest.json"), "utf8"), "manifest" + winner);
 });
