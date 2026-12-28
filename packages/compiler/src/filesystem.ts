@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import * as path from "node:path";
 
@@ -48,7 +49,8 @@ export interface ProjectSnapshot {
 const nodeProjectFileOperations: ProjectFileOperations = {
   lstat: (file) => lstat(file, { bigint: true }),
   async open(file) {
-    const handle = await open(file, "r");
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+    const handle = await open(file, flags);
     return {
       close: () => handle.close(),
       read: (buffer, offset, length, position) =>
@@ -162,6 +164,8 @@ async function readOpenedProjectFile(
   let primaryError: unknown;
   try {
     const absolutePath = fromProjectPath(root, safePath);
+    const entry = await operations.lstat(absolutePath);
+    assertRegularFile(entry, safePath);
     handle = await operations.open(absolutePath);
     const before = await handle.stat();
     assertRegularFile(before, safePath);
@@ -170,6 +174,14 @@ async function readOpenedProjectFile(
         "filesystem",
         "file.changed_since_discovery",
         `Project file ${JSON.stringify(safePath)} changed after source discovery.`,
+        safePath,
+      );
+    }
+    if (!sameIdentity(entry, before)) {
+      throw new InputFailure(
+        "filesystem",
+        "file.changed_during_read",
+        `Project file ${JSON.stringify(safePath)} changed while it was being opened.`,
         safePath,
       );
     }

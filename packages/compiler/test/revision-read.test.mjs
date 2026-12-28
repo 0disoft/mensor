@@ -60,7 +60,8 @@ test("one verified revision reads six bodies and charges exactly five components
   const revision = await load(limit);
   assert.equal(limit.remaining, 0);
   assert.deepEqual(bodies.sort(), ["release.json", ...sizes.keys()].sort());
-  for (const name of bodies) assert.equal(stats.filter(file => file === name).length, 2);
+  // Pre-open, post-read and final revision identity checks.
+  for (const name of bodies) assert.equal(stats.filter(file => file === name).length, 3);
   assert.equal(Object.values(revision.files).reduce((sum, text) => sum + Buffer.byteLength(text), 0), total);
 });
 
@@ -108,7 +109,7 @@ for (const altered of [false, true]) {
     const { load, file, budget, total } = await fixture(t);
     const limit = budget(total);
     const { bodies } = observe(t, { beforeStat: async (name, count) => {
-      if (name !== "ledger.json" || count !== 2) return;
+      if (name !== "ledger.json" || count !== 3) return;
       if (altered) {
         const text = await readFile(file(name), "utf8");
         await writeFile(file(name), text.replace("consumer0", "consumer1"));
