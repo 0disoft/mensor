@@ -1073,3 +1073,20 @@ function legacyFields(report) {
   const { producer, status, diagnostics, summary } = report;
   return { schemaVersion: 1, producer, status, diagnostics, summary };
 }
+
+test("checks and compilation retain the selected config while resolving the root", async () => {
+  const root = path.join(fixtureRoot, "valid/tiny-tasks");
+  for (const operation of [checkProject, compileProject]) {
+    const input = { root };
+    const valid = operation(input);
+    input.configFile = "missing.json";
+    const missing = operation(input);
+    input.configFile = "mensor.project.jsonc";
+    const result = await valid;
+    assert.equal(result.ok, true);
+    assert.deepEqual(result, await operation({root}));
+    const failure = await missing;
+    assert.equal(failure.ok, false);
+    assert.deepEqual(failure, await operation({root,configFile:"missing.json"}));
+  }
+});

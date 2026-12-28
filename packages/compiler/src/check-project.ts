@@ -273,11 +273,9 @@ async function checkProjectInternal(
         message: "limits.maxDepth must be a non-negative safe integer.",
       });
     }
+    const requestedConfig = options.configFile ?? defaultConfigFile;
     const root = await assertProjectRoot(options.root);
-    const configFile = assertRelativePosixPath(
-      options.configFile ?? defaultConfigFile,
-      "configFile",
-    );
+    const configFile = assertRelativePosixPath(requestedConfig, "configFile");
     const readExplicit = (file: string) => readProjectFile(root, file, maxFileBytes, undefined, undefined, tracking);
     const projectText = await readExplicit(configFile);
     const inputs = new Map([[configFile, createContentDigest(projectText)]]);
