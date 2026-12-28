@@ -393,3 +393,33 @@ test("inherited names count only when submitted as form fields", async () => {
     assert.deepEqual(observed.tags, ["runtime", "tests"]);
   }
 });
+
+test("denied, rejected and malformed async guards never dispatch the action", async () => {
+  const body = "title=Ship&count=2&ratio=0.5&priority=low&tag=x&_csrf=token";
+  for (const [guard, status, message] of [
+    [async () => ({ allowed: false, status: 401 }), 401, "Unauthorized.\n"],
+    [async () => ({ allowed: false, status: 403 }), 403, "Forbidden.\n"],
+    [async () => { throw new Error("private guard detail"); }, 500, "Internal server error.\n"],
+    [async () => ({ allowed: "yes" }), 500, "Internal server error.\n"],
+    [async () => ({ allowed: false, status: 200 }), 500, "Internal server error.\n"],
+  ]) {
+    const events = [];
+    const runtime = createReferenceRuntime({
+      manifest: manifest(),
+      actionGuard: () => {
+        events.push("guard");
+        return guard();
+      },
+      handlers: {
+        '["tasks","create"]': () => {
+          events.push("handler");
+          return { kind: "html", body: "created" };
+        },
+      },
+    });
+    const response = await runtime.handle(request(body));
+    assert.deepEqual(events, ["guard"]);
+    assert.equal(response.status, status);
+    assert.equal(await response.text(), message);
+  }
+});
