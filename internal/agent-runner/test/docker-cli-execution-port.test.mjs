@@ -386,3 +386,24 @@ test("a successful CLI attachment cannot turn a failed container into sandbox ev
   ]);
   assert.deepEqual(fake.calls.at(-1).args, ["container", "rm", "--force", handle]);
 });
+
+test("uncertain create cleanup requires all three ownership labels before removing by name", async () => {
+  const plan = sandboxPlan();
+  for (const [key, replacement] of [
+    [ownerLabel, "foreign"],
+    [nonceLabel, "e".repeat(32)],
+    [planLabel, "sha256:" + "e".repeat(64)],
+  ]) {
+    const fake = fakeDocker(plan, {
+      createFails: true,
+      changeInspection(snapshot) { snapshot.Config.Labels[key] = replacement; },
+    });
+    const port = createDockerCliExecutionPort({ processRunner: fake.runner, nonceFactory: () => nonce });
+    await assert.rejects(
+      port.create(plan, path.resolve("workspace"), new AbortController().signal),
+      /create failed/,
+    );
+    assert.deepEqual(fake.events, ["create", "inspect"], key);
+    assert.equal(fake.calls.at(-1).args.at(-1), "mensor-" + nonce);
+  }
+});

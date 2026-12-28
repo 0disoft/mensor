@@ -263,6 +263,16 @@ function createCommand(
   ];
 }
 
+function matchesOwnershipLabels(
+  labels: ContainerSnapshot["labels"],
+  nonce: string,
+  planDigest: string,
+): boolean {
+  return labels[ownerLabel] === ownerValue &&
+    labels[nonceLabel] === nonce &&
+    labels[planLabel] === planDigest;
+}
+
 async function inspectOwned(
   runner: DockerCliProcessRunner,
   environment: Readonly<Record<string, string>>,
@@ -280,9 +290,7 @@ async function inspectOwned(
   const snapshot = parseSnapshot(result.stdout);
   if (
     snapshot.id !== handle ||
-    snapshot.labels[ownerLabel] !== ownerValue ||
-    snapshot.labels[nonceLabel] !== container.nonce ||
-    snapshot.labels[planLabel] !== container.planDigest
+    !matchesOwnershipLabels(snapshot.labels, container.nonce, container.planDigest)
   ) {
     throw new Error("Docker CLI container ownership did not match the execution port.");
   }
@@ -360,11 +368,7 @@ async function bestEffortRemoveUnknown(
       return;
     }
     const snapshot = parseSnapshot(inspected.stdout);
-    if (
-      snapshot.labels[ownerLabel] !== ownerValue ||
-      snapshot.labels[nonceLabel] !== nonce ||
-      snapshot.labels[planLabel] !== planDigest
-    ) {
+    if (!matchesOwnershipLabels(snapshot.labels, nonce, planDigest)) {
       return;
     }
     await runner({
