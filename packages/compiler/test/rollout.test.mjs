@@ -928,3 +928,31 @@ test("recovery derives a registration swap group and still checks previous page 
   assert.equal(together.conflict.provider,id);
   assert.notEqual(together.conflict.actual,together.conflict.expected);
 });
+
+test("file-based rollout keeps the selected order, artifacts and symbol across awaits", async t => {
+  const { verifyRolloutOrderFiles, traceImpactFiles, compareDeploymentFiles } =
+    await import("@0disoft/mensor-compiler/migration-v1");
+  const {release,root} = await setup(t);
+  const a = await release(["red","blue"]), b = await release(["red"]);
+  for (const [name,data] of Object.entries(inputs(a,b))) await writeFile(path.join(root,name),data);
+  const order = orderOf(plan(a,b));
+  await writeFile(path.join(root,"safe"), JSON.stringify(order));
+  await writeFile(path.join(root,"unsafe"), JSON.stringify({...order,forward:order.rollback}));
+  const files = {root,baseline:"baseline",current:"current",baselineIndex:"baselineIndex",currentIndex:"currentIndex",order:"unsafe"};
+  const unsafe = verifyRolloutOrderFiles(files);
+  files.order = "safe";
+  const safe = verifyRolloutOrderFiles(files);
+  const pair = compareDeploymentFiles(files);
+  Object.assign(files,{baseline:"missing",current:"missing",baselineIndex:"missing",currentIndex:"missing",renames:"missing"});
+  assert.equal((await unsafe).report.status,"conflict");
+  assert.equal((await safe).report.status,"verified");
+  assert.equal((await pair).ok,true);
+
+  const {file,name} = JSON.parse(a.index).symbols[0];
+  const options = {root,baseline:"baselineIndex",current:"currentIndex",symbol:{file,name}};
+  const expected = await traceImpactFiles(options);
+  assert.equal(expected.ok,true);
+  const pending = traceImpactFiles(options);
+  options.symbol.name = "missing-symbol";
+  assert.deepEqual(await pending,expected);
+});

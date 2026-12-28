@@ -42,7 +42,8 @@ export function planRolloutFiles(options: RolloutSource, notes?: DeploymentExpla
 }
 
 export function verifyRolloutOrderFiles(options: RolloutSource & { readonly order: string }, notes?: DeploymentExplanation[]) {
-  return readRollout(options, async (inputs, read) => verifyRolloutOrder(inputs, await read(options.order, artifactLimit), notes));
+  const { order } = options;
+  return readRollout(options, async (inputs, read) => verifyRolloutOrder(inputs, await read(order, artifactLimit), notes));
 }
 
 export async function verifyRolloutOrdersFiles(options: RolloutSource & { readonly orders: readonly string[] }): Promise<
@@ -85,7 +86,7 @@ async function readRollout<T>(options: RolloutSource,
     files = { ...options, baseline: left.manifest, current: right.manifest,
       baselineIndex: left.impact, currentIndex: right.impact };
     inclusion = { baseline: left.inclusion, current: right.inclusion };
-  } else files = options;
+  } else files = { ...options };
   const result = await readPair(files, async (baseline, current, renames, read, root) => {
     const baselineIndex = await read(files.baselineIndex, artifactLimit);
     const currentIndex = await read(files.currentIndex, artifactLimit);
@@ -183,8 +184,9 @@ export async function compareEvidenceFiles(options: Inputs): Promise<
 export async function traceImpactFiles(options: Inputs & { readonly symbol?: SymbolRef }): Promise<
   { readonly ok: true; readonly report: ImpactReport } | CheckProjectFailure
 > {
+  const symbol = options.symbol && { ...options.symbol };
   const result = await readPair(options, (a, b, renames) => traceImpact(a, b, {
-    ...(options.symbol ? { symbol: options.symbol } : {}),
+    ...(symbol ? { symbol } : {}),
     ...(renames === undefined ? {} : { renames }),
   }));
   return result.ok ? { ok: true, report: result.value } : result;
@@ -196,13 +198,14 @@ async function readPair<T>(options: Inputs,
   snapshot?: ReviewFiles,
 ): Promise<{ readonly ok: true; readonly value: T } | CheckProjectFailure> {
   try {
+    const { baseline, current, renames } = options;
     const root = await assertProjectRoot(options.root);
     const read: ArtifactReader = (file, limit, reserveBytes) => snapshot ? snapshot.read(root, file, limit)
       : readProjectFile(root, file.replaceAll("\\", "/"), limit, undefined, reserveBytes);
     const result = await compare(
-      await read(options.baseline, artifactLimit),
-      await read(options.current, artifactLimit),
-      options.renames === undefined ? undefined : await read(options.renames, 1024 * 1024),
+      await read(baseline, artifactLimit),
+      await read(current, artifactLimit),
+      renames === undefined ? undefined : await read(renames, 1024 * 1024),
       read, root,
     );
     if (!result.ok) return { ok: false, failure: {
