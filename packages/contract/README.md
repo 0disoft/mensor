@@ -96,3 +96,7 @@ affected forms. The compiler exports indexProjectImpact, traceImpact and
 traceImpactFiles. The contract exports parseImpactIndex and parseImpactReport
 with impact-index-v1.schema.json and impact-report-v1.schema.json. A trace
 is advisory and cannot replace the full check.
+
+## History explanations (2.11)
+
+Use validateHistoryExplanationV1 and HistoryExplanationV1 to read history-explanation-v1.schema.json output. Only verified lineage analysis establishes evidence.

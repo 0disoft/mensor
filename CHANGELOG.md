@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.11.0] - Local release candidate
+
+[History explanations](docs/releasing/2.11.0.md) expose verified intervals, missing pins and per-branch checks through explainHistory and HistoryExplanationV1. Advisory conflicts stay outside the existing history verdict.
+
 ## [2.10.0] - Local release candidate
 
 [Composition explanations](docs/releasing/2.10.0.md) list feature candidates and accompanying routes for verified partial release gaps. The existing compose report and release bytes are unchanged for the same inputs.

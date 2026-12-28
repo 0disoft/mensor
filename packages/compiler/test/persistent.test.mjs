@@ -3,11 +3,11 @@ import { cp, mkdtemp, readFile, rm, writeFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { buildRevision, checkProject, prepareReview, rules, traceImpact, compareEvidence,
+import { explainHistory, buildRevision, checkProject, prepareReview, rules, traceImpact, compareEvidence,
   migrateFeature, draftIdentityMap } from "@0disoft/mensor-compiler";
 import { createReferenceRuntime, ReferenceRuntimeConfigurationError } from "../../reference-runtime/dist/src/public.js";
 import { runCli } from "../../cli/dist/src/public.js";
-import { parseCheckOutputV4, parseImpactIndexV2, parseRuntimeManifestV3, parseEvidenceSnapshotV2,
+import { validateHistoryExplanationV1, parseCheckOutputV4, parseImpactIndexV2, parseRuntimeManifestV3, parseEvidenceSnapshotV2,
   serializeRuntimeManifestV2, actionRegistryKey } from "@0disoft/mensor-contract";
 
 const id = "act_00000001";
@@ -246,11 +246,16 @@ async function lineage(t) {
     await app.write("lineage.json", { schemaVersion: 1, chain, merges });
     return analyzeHistory(app.root, "lineage.json");
   }
-  return { ...app, check };
+  async function explain() {
+    const result = await explainHistory(app.root, "lineage.json");
+    assert.equal(validateHistoryExplanationV1(result), true);
+    return result;
+  }
+  return { ...app, check, explain };
 }
 
 test("history distinguishes a return to the original label from ownership reuse", async t => {
-  const { action, create, check, cli } = await lineage(t);
+  const { action, create, check, cli, explain } = await lineage(t);
   const original = action.id;
   const a = await create("a",null);
   action.id = "moved";
@@ -268,6 +273,11 @@ test("history distinguishes a return to the original label from ownership reuse"
   assert.deepEqual(report.events.filter(e=>e.kind==="name-reuse"),
     [{kind:"name-reuse",revision:replacement.id,previous:id,id:action.persistentId,key:["tasks",original]}]);
   assert.ok(report.submissions.every(s=>s.issues.includes("wrong-action")));
+  assert.equal((await explain()).status,"failed");
+  const separated = await check([a,replacement]);
+  assert.deepEqual(separated.events,[]);
+  assert.deepEqual((await explain()).main.segments,[[a.id],[replacement.id]]);
+  await check([a,b,replacement]);
   assert.equal((await cli("history","--lineage","lineage.json")).code,1);
   const direct = await create("direct",a);
   assert.equal((await check([a,direct])).status,"failed");
@@ -344,7 +354,7 @@ test("history compares fork ownership, tombstones and independent label claims a
 
 test("history rejects a reactivated identity even with a newly pinned ledger digest", async t => {
   const { createHash } = await import("node:crypto");
-  const { action, create, check, read, write } = await lineage(t);
+  const { action, create, check, read, write, explain } = await lineage(t);
   const a = await create("a",null);
   action.persistentId = "act_00000002";
   const b = await create("b",a);
@@ -362,6 +372,10 @@ test("history rejects a reactivated identity even with a newly pinned ledger dig
   const report = await check([a,b,{directory:"c",id:hash(encode(marker))}]);
   assert.equal(report.status,"failed");
   assert.equal(report.findings[0].kind,"retired-id");
+  const evidence = await explain();
+  assert.equal(evidence.status,"failed");
+  assert.deepEqual(evidence.main.breaks,[{revision:report.candidate,reason:"retired-id",required:[report.candidate]}]);
+  assert.deepEqual(evidence.main.segments,[[a.id,b.id]]);
 });
 
 test("a side-branch retirement remains binding after a clean join", async t => {
@@ -458,4 +472,78 @@ test("packed HTML is shared by content but analyzed separately by path and bound
   lines[0]=JSON.stringify(header);
   await write("oversized",lines.join("\n"));
   await assert.rejects(preparePackedReview(root,"oversized"),/expanded byte limit/);
+});
+
+test("history separates authoritative, prefix-only and blocked merge checks", async t => {
+  const { action, create, check, explain, cli, root } = await lineage(t);
+  const a = await create("first",null);
+  action.id = "main";
+  const b = await create("main",a);
+  const join = await create("join",b);
+  const d = await create("later",join);
+  const e = await create("last",d);
+  action.id = "other";
+  const side = await create("side",a);
+  const merges = [{at:join.id,branch:[a,side]}];
+  const full = await check([a,b,join],merges);
+  assert.equal(full.status,"failed");
+  const checked = await explain();
+  assert.equal(checked.branches[0].check,"checked");
+  assert.deepEqual(checked.branches[0].conflicts,["branch-identity","branch-owner"]);
+  const report = await check([a,b,join,e],merges);
+  assert.equal(report.status,"manual");
+  assert.deepEqual(report.findings,[{kind:"gap",revision:e.id}]);
+  const advisory = await explain();
+  assert.equal(advisory.status,"manual");
+  assert.equal(advisory.lineageId,report.lineageId);
+  assert.deepEqual(advisory.main.segments,[[a.id,b.id,join.id],[e.id]]);
+  assert.deepEqual(advisory.main.breaks,[{revision:e.id,reason:"gap",required:[d.id]}]);
+  assert.deepEqual(advisory.branches,[{...checked.branches[0],check:"advisory",mainBlockers:[e.id]}]);
+  assert.deepEqual(await explain(),advisory);
+  assert.deepEqual(await cli("history","--lineage","lineage.json"),{code:2,data:report});
+  assert.equal(validateHistoryExplanationV1({...advisory,approved:true}),false);
+  assert.equal(validateHistoryExplanationV1({...advisory,branches:[{...advisory.branches[0],check:"passed"}]}),false);
+  await check([a,join,d],merges);
+  const before = await explain();
+  assert.deepEqual(before.main.breaks,[{revision:join.id,reason:"gap",required:[b.id]}]);
+  assert.deepEqual(before.branches,[{...checked.branches[0],check:"skipped",conflicts:[],mainBlockers:[join.id]}]);
+  await unlink(path.join(root,"side/release.json"));
+  await check([a,b,join],merges);
+  const missing = await explain();
+  assert.equal(missing.status,"manual");
+  assert.deepEqual(missing.main.breaks,[]);
+  assert.equal(missing.branches[0].check,"skipped");
+  assert.deepEqual(missing.branches[0].side.breaks,[{reason:"missing",revision:side.id,required:[side.id]}]);
+  assert.deepEqual(missing.branches[0].side.segments,[[a.id]]);
+  await assert.rejects(check([a,{...b,id:"sha256:"+"1".repeat(64)}]),/digest mismatch/);
+  await assert.rejects(explain(),/digest mismatch/);
+});
+
+test("history keeps partial scope separate from parent and ledger continuity", async t => {
+  const { action, create, check, explain, read, write } = await lineage(t);
+  const a = await create("first",null);
+  action.id = "next";
+  const b = await create("main",a);
+  const side = await create("side",a,["red"],["tasks"]);
+  await check([a,b],[{at:b.id,branch:[a,side]}]);
+  const partial = await explain();
+  assert.equal(partial.status,"manual");
+  assert.equal(partial.branches[0].check,"checked");
+  assert.deepEqual(partial.branches[0].conflicts,[]);
+  assert.deepEqual(partial.branches[0].side.partial,[side.id]);
+  const { createHash } = await import("node:crypto");
+  const hash = text => "sha256:"+createHash("sha256").update(text).digest("hex");
+  const encode = data => JSON.stringify(data,null,2)+"\n";
+  const ledger = JSON.parse(await read("main/ledger.json"));
+  ledger[0].active[0].key[1] = "different";
+  const marker = JSON.parse(await read("main/release.json"));
+  marker.files["ledger.json"] = hash(encode(ledger));
+  await write("main/ledger.json",encode(ledger));
+  await write("main/release.json",encode(marker));
+  const revision = hash(encode(marker));
+  await check([a,{...b,id:revision}],[{at:revision,branch:[a,side]}]);
+  const conflict = await explain();
+  assert.equal(conflict.status,"failed");
+  assert.deepEqual(conflict.main.breaks,[{revision,reason:"ledger-conflict",required:[a.id,revision]}]);
+  assert.equal(conflict.branches[0].check,"skipped");
 });

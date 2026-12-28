@@ -1,4 +1,4 @@
-import { actionRegistryKey, validateActionLineageV1, type ActionKey, type RevisionRef } from "@0disoft/mensor-contract";
+import { actionRegistryKey, validateActionLineageV1, type ActionKey, type HistoryExplanationV1, type RevisionRef } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
 import { activeOwners, fingerprint, projectGraph, readRevision, RetiredIdentity, strict, type Revision } from "./revision.js";
 import { comparePair, prepareRevision, prepareServer } from "./compatibility.js";
@@ -26,20 +26,29 @@ function summarize(revision: Revision) {
 }
 type Point = ReturnType<typeof summarize>;
 
-function transitions(chain: readonly RevisionRef[], points: Map<string, Point>, findings: Finding[]) {
+type Unavailable = Map<string, "missing" | "retired-id">;
+
+function transitions(chain: readonly RevisionRef[], points: Map<string, Point>, unavailable: Unavailable, findings: Finding[]) {
+  const segments: string[][] = [], partial: string[] = [];
+  const breaks: HistoryExplanationV1["main"]["breaks"][number][] = [];
   let prior: Point | undefined;
   const events: Event[] = [];
   const owners = new Map<string, string>();
-  let complete = true;
   for (const { id: revision } of chain) {
     const next = points.get(revision);
-    if (!next) complete = false;
+    if (!next) breaks.push({ revision, reason: unavailable.get(revision)!, required: [revision] });
     if (prior && next && (next.parent !== prior.id || next.prefix !== prior.ledger)) {
-      findings.push({ kind: next.parent === prior.id ? "ledger-conflict" : "gap", revision });
-      complete = false;
+      const reason = next.parent === prior.id ? "ledger-conflict" : "gap";
+      findings.push({ kind: reason, revision });
+      breaks.push({ revision, reason, required: reason === "gap" && next.parent ? [next.parent] : [prior.id, revision] });
       prior = undefined;
     }
     if (!next || !prior) owners.clear();
+    if (next) {
+      if (!prior) segments.push([]);
+      segments.at(-1)!.push(revision);
+      if (next.partial) partial.push(revision);
+    }
     if (next && prior) {
       for (const [id, key] of prior.keys) {
         if (!next.keys.has(id)) events.push({ kind: "retirement", revision, id, key });
@@ -57,12 +66,13 @@ function transitions(chain: readonly RevisionRef[], points: Map<string, Point>, 
     if (next) for (const [key, id] of next.owners) owners.set(key, id);
     prior = next;
   }
-  return { complete, events };
+  return { complete: breaks.length === 0, events, evidence: { segments, partial, breaks } };
 }
 
 // The v2 ledger has one parent. A declared merge must agree with both
 // independently verified tips, including retirements on the side branch.
-function checkMerge(base: Point, main: Point, side: Point, joined: Point, findings: Finding[]) {
+type MergeFinding = Extract<Finding, { id: string } | { key: ActionKey }>;
+function checkMerge(base: Point, main: Point, side: Point, joined: Point, findings: MergeFinding[]) {
   const revision = joined.id;
   const label = (point: Point, id: string) => {
     const key = point.keys.get(id);
@@ -96,7 +106,8 @@ function historicalForms(source: Point, target: Point) {
   });
 }
 
-export async function analyzeHistory(rootPath: string, file: string) {
+async function inspectHistory(rootPath: string, file: string, explain: boolean) {
+  const unavailable: Unavailable = new Map();
   const root = await assertProjectRoot(rootPath);
   const data = strict(await readProjectFile(root, file, 1024 * 1024));
   if (!validateActionLineageV1(data)) throw new Error("Expected action lineage v1 with a chain and explicit merges.");
@@ -135,15 +146,27 @@ export async function analyzeHistory(rootPath: string, file: string) {
       if (error instanceof RetiredIdentity) findings.push({ kind: "retired-id", revision, id: error.id });
       else if (error instanceof InputFailure && error.code === "path.missing") findings.push({ kind: "missing", revision });
       else throw error;
+      unavailable.set(revision, error instanceof RetiredIdentity ? "retired-id" : "missing");
     }
   }
-  const history = transitions(chain, points, findings);
+  const history = transitions(chain, points, unavailable, findings);
+  const evidence: HistoryExplanationV1["branches"][number][] = [];
+  const mainBlockers = history.evidence.breaks.map(b => b.revision);
   const branches = merges.map(({ at, branch }) => {
-    const side = transitions(branch, points, findings);
+    const side = transitions(branch, points, unavailable, findings);
     const fork = branch[0]!.id, tip = branch.at(-1)!.id;
-    if (side.complete && history.complete) {
-      checkMerge(points.get(fork)!, points.get(main[main.indexOf(at) - 1]!)!, points.get(tip)!, points.get(at)!, findings);
+    const checked = side.complete && history.complete;
+    // Only a break strictly after the join permits a separate prefix comparison.
+    const join = main.indexOf(at);
+    const advisory = explain && !checked && side.complete && history.evidence.segments[0]?.[join] === at;
+    const conflicts: MergeFinding[] = [];
+    if (checked || advisory) {
+      checkMerge(points.get(fork)!, points.get(main[join - 1]!)!, points.get(tip)!, points.get(at)!, conflicts);
+      if (checked) for (const conflict of conflicts) findings.push(conflict);
     }
+    if (explain) evidence.push({ fork, tip, at, side: side.evidence, mainBlockers,
+      check: checked ? "checked" : advisory ? "advisory" : "skipped",
+      conflicts: [...new Set(conflicts.map(f => f.kind))] });
     return { fork, tip, at, events: side.events };
   });
   // A single-parent ledger cannot carry tombstones created only on a
@@ -164,9 +187,19 @@ export async function analyzeHistory(rootPath: string, file: string) {
   const failed = findings.some(f => !["missing","gap","partial"].includes(f.kind)) ||
     submissions.some(s => s.status === "incompatible");
   const manual = findings.length > 0 || submissions.some(s => s.status === "unknown");
-  return { schemaVersion: 1 as const, kind: "action-history" as const, lineageId: fingerprint(data),
+  const report = { schemaVersion: 1 as const, kind: "action-history" as const, lineageId: fingerprint(data),
     ancestor: main[0]!, candidate, status: failed ? "failed" as const : manual ? "manual" as const : "passed" as const,
     events: history.events, branches, findings, submissions };
+  return { report, main: history.evidence, branches: evidence };
+}
+
+export async function analyzeHistory(rootPath: string, file: string) {
+  return (await inspectHistory(rootPath, file, false)).report;
+}
+
+export async function explainHistory(rootPath: string, file: string): Promise<HistoryExplanationV1> {
+  const { report, main, branches } = await inspectHistory(rootPath, file, true);
+  return { schemaVersion: 1, kind: "history-explanation", lineageId: report.lineageId, status: report.status, main, branches };
 }
 
 export type HistoryReport = Awaited<ReturnType<typeof analyzeHistory>>;

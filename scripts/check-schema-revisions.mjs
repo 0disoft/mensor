@@ -89,6 +89,7 @@ for (const file of [
   "action-lineage-v1.schema.json",
   "composition-v1.schema.json",
   "composition-explanation-v1.schema.json",
+  "history-explanation-v1.schema.json",
   "recovery-v1.schema.json",
   "release-v1.schema.json",
   "review-context-v1.schema.json",

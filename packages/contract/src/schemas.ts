@@ -1,3 +1,4 @@
+import historyExplanation from "../spec/history-explanation-v1.schema.json" with { type: "json" };
 import explanation from "../spec/composition-explanation-v1.schema.json" with { type: "json" };
 import recovery from "../spec/recovery-v1.schema.json" with { type: "json" };
 import composition from "../spec/composition-v1.schema.json" with { type: "json" };
@@ -179,3 +180,32 @@ export interface RecoveryV1 {
 }
 
 export const validateRecoveryV1 = ajv.compile<RecoveryV1>(recovery);
+
+interface HistoryChain {
+  readonly segments: readonly (readonly string[])[];
+  readonly partial: readonly string[];
+  readonly breaks: readonly {
+    readonly revision: string;
+    readonly reason: "gap" | "missing" | "ledger-conflict" | "retired-id";
+    readonly required: readonly string[];
+  }[];
+}
+
+export interface HistoryExplanationV1 {
+  readonly schemaVersion: 1;
+  readonly kind: "history-explanation";
+  readonly lineageId: string;
+  readonly status: "passed" | "manual" | "failed";
+  readonly main: HistoryChain;
+  readonly branches: readonly {
+    readonly fork: string;
+    readonly tip: string;
+    readonly at: string;
+    readonly side: HistoryChain;
+    readonly check: "checked" | "advisory" | "skipped";
+    readonly mainBlockers: readonly string[];
+    readonly conflicts: readonly ("branch-identity" | "branch-owner" | "retired-id")[];
+  }[];
+}
+
+export const validateHistoryExplanationV1 = ajv.compile<HistoryExplanationV1>(historyExplanation);

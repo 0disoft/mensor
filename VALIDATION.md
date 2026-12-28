@@ -313,3 +313,7 @@ general validation routes must stay stack-neutral unless a runner file explicitl
 ## Repository Shape
 
 monorepo, cli-tool, library validation must stay repository-shape focused and must not imply generated application source code.
+
+## History explanations (2.11)
+
+Run node scripts/smoke-history-explanation.mjs <installed-2.10> <installed-2.11> on Node 22 and 24. Compare history reports for identical pins and verify installed explanation output. Persistent tests cover gaps, scope, ledger mismatches and retired identities.

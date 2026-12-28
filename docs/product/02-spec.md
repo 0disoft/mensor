@@ -640,3 +640,7 @@ and cannot stand in for throughput evidence.
   output is implemented as a bounded projection only.
 - Public diagnostic compatibility: begins with the first published preview,
   not with private pre-implementation drafts.
+
+## History explanations (2.11)
+
+Reviewers can locate breaks in main and side histories. A comparison before a later main break is advisory and leaves the release decision unchanged.

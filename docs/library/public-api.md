@@ -363,3 +363,7 @@ local tarballs into an isolated consumer. Public third-party dependencies use
 normal package-manager resolution. The consumer must execute the installed
 `mensor` binary successfully for a valid fixture and return the documented
 diagnostic exit status for an invalid fixture.
+
+## History explanations (2.11)
+
+The compiler exports explainHistory(rootPath: string, file: string) returning Promise<HistoryExplanationV1>. The contract exports HistoryExplanationV1 and validateHistoryExplanationV1. See [merge evidence](../releasing/2.11.0.md) for the read-only semantics and rollback.

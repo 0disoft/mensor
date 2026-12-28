@@ -160,3 +160,7 @@ Inspect all four page/server combinations. Free input values can leave a result 
 
 Pass manifest and impact index strings to `planRollout({ baseline, current, baselineIndex, currentIndex })`.
 Review grouped routes and reverse order manually before switching deployments.
+
+## History explanations (2.11)
+
+Call explainHistory(rootPath, file) on an action lineage to inspect gaps and merge coverage. Keep analyzeHistory for the authoritative report.

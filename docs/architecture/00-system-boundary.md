@@ -267,3 +267,7 @@ sessions, persistence, or deployment.
 - Filesystem and internal failures remain distinct from contract violations.
 - Unsupported dynamic behavior produces an explicit diagnostic instead of a
   false claim that the project is valid.
+
+## History explanations (2.11)
+
+explainHistory shares the history reader, transition boundaries and merge comparator. Prefix-only conflicts stay isolated from authoritative findings and historical form replay.

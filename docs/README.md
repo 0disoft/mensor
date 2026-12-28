@@ -189,3 +189,7 @@ See the [1.8 release review](releasing/1.8.0-review.md) for current acceptance e
 Summary pages may link to these contracts but must not redefine them. When two
 documents disagree, update the owning source first and then synchronize its
 summaries.
+
+## History explanations (2.11)
+
+[2.11 history explanations](releasing/2.11.0.md) cover missing release evidence and merge checks.

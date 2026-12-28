@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "history-explanation-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "kind",
+    "lineageId",
+    "status",
+    "main",
+    "branches"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "kind": {
+      "const": "history-explanation"
+    },
+    "lineageId": {
+      "$ref": "#/$defs/id"
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "manual",
+        "failed"
+      ]
+    },
+    "main": {
+      "$ref": "#/$defs/chain"
+    },
+    "branches": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fork",
+          "tip",
+          "at",
+          "side",
+          "check",
+          "mainBlockers",
+          "conflicts"
+        ],
+        "properties": {
+          "fork": {
+            "$ref": "#/$defs/id"
+          },
+          "tip": {
+            "$ref": "#/$defs/id"
+          },
+          "at": {
+            "$ref": "#/$defs/id"
+          },
+          "side": {
+            "$ref": "#/$defs/chain"
+          },
+          "check": {
+            "enum": [
+              "checked",
+              "advisory",
+              "skipped"
+            ]
+          },
+          "mainBlockers": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 3,
+            "items": {
+              "enum": [
+                "branch-identity",
+                "branch-owner",
+                "retired-id"
+              ]
+            },
+            "uniqueItems": true
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "chain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "segments",
+        "partial",
+        "breaks"
+      ],
+      "properties": {
+        "segments": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 64,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        "partial": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "breaks": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "revision",
+              "reason",
+              "required"
+            ],
+            "properties": {
+              "revision": {
+                "$ref": "#/$defs/id"
+              },
+              "reason": {
+                "enum": [
+                  "gap",
+                  "missing",
+                  "ledger-conflict",
+                  "retired-id"
+                ]
+              },
+              "required": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/$defs/id"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

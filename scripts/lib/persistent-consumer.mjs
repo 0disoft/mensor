@@ -35,9 +35,9 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { analyzeProject, checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, explainComposition, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
+import { analyzeProject, checkRecovery, analyzeHistory, explainHistory, buildRevision, checkProject, composeRevisions, explainComposition, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
 import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { parseRuntimeManifestV3, validateCompositionExplanationV1 } from "@0disoft/mensor-contract";
+import { parseRuntimeManifestV3, validateHistoryExplanationV1, validateCompositionExplanationV1 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 const checkReport = await checkProject({root:"persistent"});
 assert.equal(checkReport.schemaVersion, 4);
@@ -58,6 +58,11 @@ const second = await buildRevision({root:"persistent",output:"next",parent:first
 await writeFile("persistent/lineage.json",JSON.stringify({schemaVersion:1,chain:[first,{directory:"next",id:second.id}],merges:[]}));
 const report = await analyzeHistory("persistent","lineage.json");
 assert.equal(report.kind,"action-history");
+const coverage = await explainHistory("persistent","lineage.json");
+assert.equal(validateHistoryExplanationV1(coverage),true);
+assert.equal(coverage.status,report.status);
+assert.deepEqual(coverage.main.segments,[[first.id,second.id]]);
+assert.equal((await import("@0disoft/mensor-contract/schemas/history-explanation-v1.schema.json",{with:{type:"json"}})).default.$id,"history-explanation-v1.schema.json");
 assert.deepEqual(report.findings,[]);
 const part = await buildRevision({root:"persistent",output:"part",parent:first,features:["tasks"]});
 await writeFile("persistent/parts.json",JSON.stringify({schemaVersion:1,inventoryId:part.inventoryId,parts:[{directory:"part",id:part.id}]}));
