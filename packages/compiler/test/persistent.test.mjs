@@ -764,3 +764,30 @@ test("pending order checks keep their original reference, file count and single-
     await assert.rejects(single,{code:"path.missing"});
   }
 });
+
+test("pack cleanup failure preserves the published state in diagnostics and the SDK cause", async t => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { packReview, preparePackedReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review, cli } = await setup(t);
+  const a = await create("a",null);
+  const original = await review(a,await create("b",a));
+  const failure = new Error("PRIVATE cleanup failure");
+  const mock = t.mock.method(fs,"unlink",async () => { throw failure; });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(packReview(root,"review.json","sdk.pack"),error =>
+      error.cause === failure && error.message === "Review pack published but temporary file cleanup failed.");
+    const result = await cli("pack-review","--context","review.json","--out","cli.pack","--diagnose");
+    assert.equal(result.code,2);
+    assert.match(result.data.failure.message,/pack.cleanup.*published.*before retrying/);
+    assert.doesNotMatch(result.data.failure.message,/PRIVATE/);
+    assert.equal(mock.mock.callCount(),2);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  for (const file of ["sdk.pack","cli.pack"]) {
+    assert.deepEqual((await preparePackedReview(root,file)).summary,original.summary);
+  }
+});

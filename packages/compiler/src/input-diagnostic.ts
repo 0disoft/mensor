@@ -7,8 +7,8 @@ export type ContractStage = "project" | "feature" | "legacy-feature" | "route-in
 export class DiagnosticError extends Error {
   readonly #guidance: string;
 
-  constructor(message: string, guidance: string) {
-    super(message);
+  constructor(message: string, guidance: string, options?: ErrorOptions) {
+    super(message, options);
     this.#guidance = guidance;
   }
 

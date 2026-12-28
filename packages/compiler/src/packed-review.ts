@@ -1,3 +1,4 @@
+import { DiagnosticError } from "./input-diagnostic.js";
 import { requireProducer } from "./static-policy.js";
 import { randomUUID } from "node:crypto";
 import { link, lstat, open, unlink } from "node:fs/promises";
@@ -106,7 +107,9 @@ async function publishPack(root: string, output: string, text: string, expected:
       if (identity && entry?.isFile() && entry.dev === identity.dev && entry.ino === identity.ino) await unlink(file);
     } catch (cleanup) {
       if (failure) throw new AggregateError([failure, cleanup], "Review pack write and cleanup failed.");
-      throw new Error("Review pack published but temporary file cleanup failed.", { cause: cleanup });
+      throw new DiagnosticError("Review pack published but temporary file cleanup failed.",
+        "[pack.cleanup] The pack was published. Verify the destination before retrying and check for a leftover temporary file.",
+        { cause: cleanup });
     }
   }
 }
