@@ -3,6 +3,7 @@ import {
   type RecoveryFinding as Finding, type RecoveryReport, type RecoveryV1, type RouteProvider,
 } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { DiagnosticError, safeLocation } from "./input-diagnostic.js";
 import { compareText } from "./paths.js";
 import { activeOwners, fingerprint, readRevision, strict, type Revision } from "./revision.js";
 import { orderedComponents } from "./rollout-graph.js";
@@ -105,11 +106,8 @@ function prepareState(data: Observation, sources: Map<string, Source>) {
   }
   const start = state("start"), target = state("target");
   const changed = [...universe].filter(route => start.get(route)?.provider !== target.get(route)?.provider).sort(compareText);
-  for (const row of data.history.active) {
-    if (!validate(row).pages.has(row.route)) throw new Error("Retained history must refer to GET pages.");
-  }
   return { sources, start, target, universe, changed, validate, findings, contextId: fingerprint(data),
-    groups: recoveryGroups(changed,data.atomic,start,target) };
+    groups: () => recoveryGroups(changed,data.atomic,start,target) };
 }
 
 class InvalidSchedule extends Error {
@@ -118,8 +116,8 @@ class InvalidSchedule extends Error {
   }
 }
 
-function simulate(data: RecoveryV1, prepared: ReturnType<typeof prepareState>): RecoveryReport {
-  const { sources, start, target, universe, changed, validate, groups, contextId } = prepared;
+function simulate(data: RecoveryV1, prepared: ReturnType<typeof prepareState>, sharedGroups?: string[][]): RecoveryReport {
+  const { sources, start, target, universe, changed, validate, contextId } = prepared;
   const findings = [...prepared.findings];
   const positions = new Map<string,number>();
   for (const [i,group] of data.steps.entries()) for (const route of group) {
@@ -132,6 +130,7 @@ function simulate(data: RecoveryV1, prepared: ReturnType<typeof prepareState>): 
   if (changed.some(r => !positions.has(r) && start.has(r) && target.has(r))) {
     throw new InvalidSchedule("missing-route", "Every changed route must appear in the proposed recovery steps.");
   }
+  const groups = sharedGroups ?? prepared.groups();
   const split = new Map<number,string[]>();
   for (const group of groups) {
     const steps = new Set(group.map(r => positions.get(r)));
@@ -242,16 +241,22 @@ export async function checkRecovery(rootPath: string, file: string): Promise<Rec
 export async function checkRecoveryBatch(rootPath: string, file: string): Promise<RecoveryBatchReportV1> {
   const { root, data } = await readInput(rootPath, file);
   if (!validateRecoveryBatchV1(data)) {
-    throw new Error("Expected one recovery v1 observation with candidates replacing steps. Supply 1–10 step arrays.");
+    throw new DiagnosticError("Expected one recovery v1 observation with candidates replacing steps. Supply 1–10 step arrays.",
+      "[recovery.batch]" + safeLocation(file) + " — Keep one RecoveryV1 observation. Replace /steps with /candidates containing 1–10 step arrays.");
   }
   const { candidates, ...context } = data;
   const prepared = await prepareRecovery(root, context);
+  // Shared inputs must be valid even if every schedule is malformed.
+  const groups = prepared.groups();
+  for (const row of context.history.active) {
+    if (!prepared.validate(row).pages.has(row.route)) throw new Error("Retained history must refer to GET pages.");
+  }
   const results = candidates.map((steps): RecoveryBatchReportV1["results"][number] => {
     const candidate = { ...context, steps };
     if (!validateRecoveryV1(candidate)) return { status: "invalid", reason: "invalid-steps" };
     try {
       // Groups, page references and initial findings must not alias other returned reports.
-      return structuredClone(simulate(candidate, prepared));
+      return structuredClone(simulate(candidate, prepared, groups));
     } catch (error) {
       if (error instanceof InvalidSchedule) return { status: "invalid", reason: error.reason };
       throw error;

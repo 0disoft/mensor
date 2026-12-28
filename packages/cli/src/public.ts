@@ -27,6 +27,25 @@ const help = `Mensor ${cliVersion}
   migration-v1 <command>   Isolated 1.x replay only. Never a 2.x release decision.
 `;
 
+// Only fixed CLI instructions are safe to show verbatim in diagnostic mode.
+class UsageError extends Error {}
+
+function diagnoseCommand(command: string | undefined, error: unknown) {
+  if (error instanceof UsageError) return "[options] " + error.message;
+  if (command === "pack-review" && error instanceof Error && "code" in error) {
+    switch (error.code) {
+      case "EEXIST": return "[pack.exists] Keep the existing pack and choose a fresh --out path.";
+      case "ENOSPC": return "[pack.space] Free space in the output directory and retry with a fresh --out path.";
+      case "EPERM":
+      case "EACCES":
+      case "ENOTSUP":
+      case "EOPNOTSUPP":
+        return "[pack.storage] Check read/write permissions and hard link support in the output directory.";
+    }
+  }
+  return describeInputFailure(error);
+}
+
 export async function runCli(io: RunCliOptions): Promise<number> {
   const [command, ...args] = io.argv;
   if (command === "migration-v1") return migration({ ...io, argv: args });
@@ -52,43 +71,43 @@ export async function runCli(io: RunCliOptions): Promise<number> {
     const seen = new Set<string>();
     for (const token of tokens) {
       if (token.kind !== "option" || ["verify-order","feature"].includes(token.name)) continue;
-      if (seen.has(token.name)) throw new Error("Supply each single-value option once.");
+      if (seen.has(token.name)) throw new UsageError("Supply each single-value option once.");
       seen.add(token.name);
     }
     const root = path.resolve(io.cwd, positionals[0] ?? ".");
     const options = { root, ...(values.config ? { configFile: values.config } : {}) };
     function only(...allowed: string[]) {
       if (positionals.length > 1 || Object.keys(values).some(k => k !== "json" && k !== "diagnose" && !allowed.includes(k))) {
-        throw new Error("Invalid command options. Run mensor --help.");
+        throw new UsageError("Invalid command options. Run mensor --help.");
       }
     }
     if (command === "recovery-batch") {
       only("recovery");
-      if (!values.recovery) throw new Error("Supply --recovery with one observation and 1–10 candidates.");
+      if (!values.recovery) throw new UsageError("Supply --recovery with one observation and 1–10 candidates.");
       const batch = await checkRecoveryBatch(root, values.recovery);
       return output(batch, batch.results.some(r => r.status === "failed") ? 1 :
         batch.results.some(r => r.status !== "passed") ? 2 : 0);
     }
     if (command === "recovery-check") {
       only("recovery");
-      if (!values.recovery) throw new Error("Supply --recovery with the observed state, target and proposed steps.");
+      if (!values.recovery) throw new UsageError("Supply --recovery with the observed state, target and proposed steps.");
       const report = await checkRecovery(root, values.recovery);
       return output(report, report.status === "passed" ? 0 : report.status === "failed" ? 1 : 2);
     }
     if (command === "pack-review") {
       only("context","out");
-      if (!values.context || !values.out) throw new Error("Supply --context and a new --out file.");
+      if (!values.context || !values.out) throw new UsageError("Supply --context and a new --out file.");
       return output(await packReview(root, values.context, values.out));
     }
     if (command === "compose") {
       only("parts","out");
-      if (!values.parts) throw new Error("Supply --parts with a pinned composition file.");
+      if (!values.parts) throw new UsageError("Supply --parts with a pinned composition file.");
       const report = await composeRevisions(root, values.parts, values.out);
       return output(report, report.status === "complete" ? 0 : report.status === "failed" ? 1 : 2);
     }
     if (command === "history") {
       only("lineage");
-      if (!values.lineage) throw new Error("Supply --lineage with a pinned ancestry file.");
+      if (!values.lineage) throw new UsageError("Supply --lineage with a pinned ancestry file.");
       const report = await analyzeHistory(root, values.lineage);
       return output(report, report.status === "passed" ? 0 : report.status === "failed" ? 1 : 2);
     }
@@ -109,7 +128,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
     }
     if (command === "compare" || command === "impact") {
       only("baseline","current");
-      if (!values.baseline || !values.current) throw new Error("Supply both input files.");
+      if (!values.baseline || !values.current) throw new UsageError("Supply both input files.");
       const before = await readArtifact(root, values.baseline), after = await readArtifact(root, values.current);
       if (command === "impact") return output(traceImpact(before, after));
       const result = compareEvidence(before, after);
@@ -119,27 +138,27 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       only("out","config","genesis","parent","parent-id","feature");
       const id = values["parent-id"], directory = values.parent;
       if (!values.out || (values.genesis ? directory !== undefined || id !== undefined : !directory || !id)) {
-        throw new Error("Supply --out and either --genesis or both --parent and --parent-id.");
+        throw new UsageError("Supply --out and either --genesis or both --parent and --parent-id.");
       }
       return output(await buildRevision({ ...options, output: values.out, parent: directory && id ? { directory, id } : null,
         ...(values.feature ? { features: values.feature } : {}) }));
     }
     if (!["rollout","retention-check","release-review"].includes(command)) {
-      throw new Error("Unknown command. Run mensor --help for supported commands.");
+      throw new UsageError("Unknown command. Run mensor --help for supported commands.");
     }
     if ((values.pack !== undefined) === (values.context !== undefined) ||
         !(values.pack ?? values.context)) {
-      throw new Error("Use mensor --help. Supply exactly one --context or --pack.");
+      throw new UsageError("Use mensor --help. Supply exactly one --context or --pack.");
     }
     only("context","pack", ...(command === "rollout" ? ["template","verify-order","compare-to"] : command === "release-review" ? ["verify-order"] : []));
     const files = values["verify-order"] ?? [];
     if ((values.template && files.length) || (command === "release-review" && files.length !== 1)) {
-      throw new Error("Choose a template or order verification. Release review requires exactly one order.");
+      throw new UsageError("Choose a template or order verification. Release review requires exactly one order.");
     }
     const selected = values["compare-to"];
     if (selected !== undefined && (!/^[1-9][0-9]*$/u.test(selected) || files.length < 2 ||
         files.length > 50 || Number(selected) > files.length)) {
-      throw new Error("Use --compare-to N with 2–50 --verify-order files. Number them from 1 in input order.");
+      throw new UsageError("Use --compare-to N with 2–50 --verify-order files. Number them from 1 in input order.");
     }
     const prepared = values.pack ? await preparePackedReview(root, values.pack) : await prepareReview(root, values.context!);
     if (command === "retention-check") {
@@ -156,7 +175,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       results.some(r => r.status === "io-error") ? 3 : results.some(r => r.status === "failed") ? 1 :
         results.some(r => r.status !== "passed") ? 2 : 0);
   } catch (error) {
-    const message = diagnose ? describeInputFailure(error)
+    const message = diagnose ? diagnoseCommand(command, error)
       : error instanceof Error && !("code" in error) ? error.message : "Invalid options or unreadable artifact. Check paths and use --help.";
     if (args.includes("--json") && !args.includes("--sarif")) return output({ schemaVersion: 4, status: "error",
       producer: { name: "mensor", version: cliVersion }, failure: { kind: "configuration", code: "input.invalid", message } }, 2);

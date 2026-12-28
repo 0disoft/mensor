@@ -329,3 +329,7 @@ Check the 48 directional permutations, 50-file limit, stale contexts, invalid re
 ## Recovery batches (2.14)
 
 Exercise the eight interrupted states, sixteen permutations, repeated schedules and invalid cases in rollout.test.mjs and recovery-batch.test.mjs. Run node scripts/measure-recovery-batch.mjs V24 V213 V214 with trusted installed directories. Compare full reports before accepting a median reduction of at least 40% against ten sequential 2.14 calls. The script rotates four modes for four warmups and twenty timed rounds.
+
+## 2.14 release review
+
+Use the [final review](docs/releasing/2.14.0-review.md) alongside the version guides. Replay scripts/smoke-recovery.mjs twice with the 2.0, 2.3 and 2.4 installations, selecting 2.13 and then 2.14 as the fourth installation. Both must match historical decisions. The 2.14 consumer must also match the batch CLI, SDK and schema checks. Keep the single-check error priority and the opt-in diagnostic tests in the release suite.

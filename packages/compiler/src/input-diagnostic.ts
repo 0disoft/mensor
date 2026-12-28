@@ -94,6 +94,8 @@ function fileGuidance(failure: Pick<CompilerFailure, "code" | "file" | "kind">):
       return "[index.missing]" + at + " — Restore the source file and regenerate the index.";
     case "path.invalid":
       return "[path.invalid] — Use a project-relative path with forward slashes and no parent segments.";
+    case "file.size_limit_exceeded":
+      return "[file.size]" + at + " — Reduce the input size or split the batch within the command's byte limits.";
     case "file.encoding_invalid":
       return "[file.encoding]" + at + " — Save the file as valid UTF-8.";
     default:

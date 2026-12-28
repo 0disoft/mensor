@@ -78,7 +78,8 @@ try {
       assert.deepEqual(JSON.parse(replay.stdout),report);
     }
   }
-  if (candidate) {
+  // Historical 2.5–2.13 consumers predate the optional batch command.
+  if (candidate && !/^2\.(?:[0-9]|1[0-3])\./u.test(candidate.cli.cliVersion)) {
     const batch = {...common,revisions,start,target,absent:{start:[],target:[]},
       candidates:[[posts,pages],[pages,posts],[posts,pages]]};
     await write("batch.json",batch);

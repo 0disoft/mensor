@@ -95,3 +95,25 @@ test("diagnose identifies mismatched parent without echoing supplied IDs or publ
   assert.match(await diagnose(...args), /release.digest.*first\/release.json.*--parent-id/u);
   await assert.rejects(readFile(path.join(root, "next/release.json")), { code: "ENOENT" });
 });
+
+test("review diagnostics keep actionable usage, batch limits and exclusive pack errors", async t => {
+  const { run, write, diagnose, root } = await setup(t);
+  const args = ["rollout","--context","PRIVATE","--verify-order","a","--verify-order","b","--compare-to","3"];
+  assert.match(await diagnose(...args), /options.*compare-to.*2–50/u);
+  assert.match(await diagnose("recovery-batch"), /options.*--recovery/u);
+  await write("batch.json",{ candidates:[], scope:"PRIVATE" });
+  assert.match(await diagnose("recovery-batch","--recovery","batch.json"), /recovery.batch.*batch.json.*candidates/u);
+  await write("batch.json"," ".repeat(4*1024*1024+1));
+  assert.match(await diagnose("recovery-batch","--recovery","batch.json"), /file.size.*batch.json/u);
+  const first = JSON.parse((await run("bundle","--genesis","--out","first")).out);
+  const next = JSON.parse((await run("bundle","--parent","first","--parent-id",first.id,"--out","next")).out);
+  await write("review.json",{schemaVersion:1,scope:"example",policy:first.rules,atomic:[],
+    baseline:{directory:"first",id:first.id},current:{directory:"next",id:next.id},
+    history:{known:true,reason:"checked",active:[]}});
+  const pack = ["pack-review","--context","review.json","--out","PRIVATE.pack"];
+  assert.equal((await run(...pack)).code,0);
+  const before = await readFile(path.join(root,"PRIVATE.pack"));
+  assert.equal((await run(...pack)).err,"Invalid options or unreadable artifact. Check paths and use --help.\n");
+  assert.match(await diagnose(...pack), /pack.exists.*--out/u);
+  assert.deepEqual(await readFile(path.join(root,"PRIVATE.pack")),before);
+});

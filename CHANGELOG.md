@@ -2,6 +2,8 @@
 
 ## [2.14.0] - Local release candidate
 
+The [release review](docs/releasing/2.14.0-review.md) restores single recovery error priority and improves opt-in guidance for invalid options, batch input limits and pack publication failures.
+
 [Recovery batches](docs/releasing/2.14.0.md) add checkRecoveryBatch and recovery-batch. Up to ten candidate schedules share verified release indexes. Each has an isolated simulation and a result in input order.
 
 ## [2.13.0] - Local release candidate

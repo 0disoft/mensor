@@ -306,3 +306,7 @@ rollout accepts --compare-to N with 2–50 --verify-order paths. N is one-based.
 ## Recovery batches (2.14)
 
 recovery-batch [root] --recovery batch.json [--json] accepts 1–10 candidate step arrays. Exit precedence is 1 for failed, 2 for manual or invalid, 0 for all passed. Shared errors exit 2. See [batch review](../releasing/2.14.0.md).
+
+## Diagnostic guidance across review commands
+
+With --diagnose, fixed option errors keep their corrective instructions, including the one-based --compare-to range. Oversized files and malformed recovery batch envelopes have separate guidance. For pack-review, check the destination name on an existing output, free disk space on a full volume, and confirm write permissions and hard link support on a link failure. No raw filesystem errors or order contents are included. Diagnostic labels are human guidance. Existing JSON envelopes and exit codes are unchanged.

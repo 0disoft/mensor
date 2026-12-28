@@ -71,3 +71,13 @@ test("recovery batch rejects bad shared inputs, excess candidates and oversized 
   await write("batch.json",JSON.stringify({...context,candidates:[steps]})+" ".repeat(4*1024*1024));
   await assert.rejects(checkRecoveryBatch(root,"batch.json"), {code:"file.size_limit_exceeded"});
 });
+
+test("single recovery preserves schedule error precedence while batches validate common evidence first", async t => {
+  const { input, run, batch, routes } = await recoveryFixture(t);
+  const bad = {...input,steps:[],atomic:[[routes[0],routes[0]]]};
+  await assert.rejects(run(bad),/Every changed route/);
+  await assert.rejects(batch(bad,[null]),/Atomic groups/);
+  const post = {...input,steps:[],history:{...input.history,active:[input.start[1]]}};
+  await assert.rejects(run(post),/Every changed route/);
+  await assert.rejects(batch(post,[null]),/Retained history/);
+});

@@ -78,7 +78,11 @@ node packages/cli/dist/src/bin.js bundle examples/mensor-trial --genesis --out f
 Expect schemaVersion 4 and status passed, then scope full and a release ID.
 Keep that ID with `examples/mensor-trial/first/release.json`. Use it as
 `--parent-id` with `--parent first` and a fresh output for the next revision.
-Remove the trial script and example when finished. See the [previous 2.4 release review](docs/releasing/2.4.0-review.md).
+The sample title is free text. A later history check can return manual with
+unknown-values even when check passed and the parent chain is intact. Review the
+submission evidence before approving a rollout.
+
+Remove the trial script and example when finished. See the [2.14 release review](docs/releasing/2.14.0-review.md).
 
 ## 1.x replay reference
 

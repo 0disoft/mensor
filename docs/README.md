@@ -205,3 +205,5 @@ summaries.
 ## Recovery batches (2.14)
 
 [2.14 recovery batches](releasing/2.14.0.md) verify alternative steps against one observed state.
+
+See the [2.14 release review](releasing/2.14.0-review.md) for verification results and outstanding release conditions.
