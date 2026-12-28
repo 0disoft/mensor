@@ -423,3 +423,51 @@ test("denied, rejected and malformed async guards never dispatch the action", as
     assert.equal(await response.text(), message);
   }
 });
+
+test("each wire limit accepts the exact boundary and rejects one extra unit before the guard", async () => {
+  const config = manifest();
+  const action = config.actions[0];
+  action.input.formCodec.bindings.find(binding => binding.name === "tag").name = "태그명";
+  const fields = new URLSearchParams([
+    ["title", "한글abc"], ["count", "2"], ["ratio", "0.5"], ["priority", "low"],
+    ["태그명", "a"], ["태그명", "b"],
+  ]);
+  const body = fields.toString();
+  const bytes = new TextEncoder().encode(body).byteLength;
+  for (const [limit, boundary, status] of [
+    ["maxBodyBytes", bytes, 413],
+    ["maxFields", 6, 413],
+    ["maxFieldBytes", 9, 400],
+  ]) {
+    for (const delta of [0, -1]) {
+      const events = [];
+      const runtime = createReferenceRuntime({
+        manifest: config,
+        limits: { [limit]: boundary + delta },
+        actionGuard: () => { events.push("guard"); return { allowed: true }; },
+        handlers: {
+          [action.handlerId]: ({ input }) => {
+            events.push(input.tags);
+            return { kind: "html", body: "ok" };
+          },
+        },
+      });
+      const response = await runtime.handle(request(body));
+      assert.equal(response.status, delta === 0 ? 200 : status, limit);
+      assert.deepEqual(events, delta === 0 ? ["guard", ["a", "b"]] : [], limit);
+      if (limit === "maxFieldBytes" && delta === -1) {
+        // Only the nine-byte name exceeds this limit, independent of value checks.
+        const oversizedName = new URLSearchParams(fields);
+        oversizedName.set("title", "한글ab");
+        assert.equal((await runtime.handle(request(oversizedName.toString()))).status, 400);
+        assert.deepEqual(events, []);
+      }
+      if (limit === "maxFieldBytes" && delta === 0) {
+        const oversized = new URLSearchParams(fields);
+        oversized.set("title", "한글abcd");
+        assert.equal((await runtime.handle(request(oversized.toString()))).status, 400);
+        assert.deepEqual(events, ["guard", ["a", "b"]]);
+      }
+    }
+  }
+});
