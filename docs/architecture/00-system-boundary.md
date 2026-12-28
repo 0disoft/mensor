@@ -271,3 +271,7 @@ sessions, persistence, or deployment.
 ## History explanations (2.11)
 
 explainHistory shares the history reader, transition boundaries and merge comparator. Prefix-only conflicts stay isolated from authoritative findings and historical form replay.
+
+## Review pack publication (2.12)
+
+packReview stages a sibling on a trusted hard-link-capable filesystem. The v1 reader validates stored bytes before exclusive publication. Cleanup checks the staged file identity.

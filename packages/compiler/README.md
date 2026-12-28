@@ -164,3 +164,7 @@ Review grouped routes and reverse order manually before switching deployments.
 ## History explanations (2.11)
 
 Call explainHistory(rootPath, file) on an action lineage to inspect gaps and merge coverage. Keep analyzeHistory for the authoritative report.
+
+## Review pack publication (2.12)
+
+packReview requires a readable, writable output directory supporting hard links. Only verified packs appear at a fresh destination. The v1 receiver contract is unchanged.

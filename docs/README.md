@@ -193,3 +193,7 @@ summaries.
 ## History explanations (2.11)
 
 [2.11 history explanations](releasing/2.11.0.md) cover missing release evidence and merge checks.
+
+## Review pack publication (2.12)
+
+[2.12 pack publication](releasing/2.12.0.md) covers storage requirements, concurrent writers and retries.

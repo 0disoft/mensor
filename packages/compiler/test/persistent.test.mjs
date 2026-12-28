@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile, unlink } from "node:fs/promises";
+import { cp, open, readdir, mkdtemp, readFile, rm, writeFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -396,6 +396,88 @@ test("a side-branch retirement remains binding after a clean join", async t => {
   const result = await check([a,b,c,joined,invalid],merges);
   assert.equal(result.status,"failed");
   assert.ok(result.findings.some(f=>f.kind==="retired-id" && f.id===extra.persistentId && f.revision===invalid.id));
+});
+
+test("pack publication isolates competing writers and never replaces a destination", async t => {
+  const { packReview, preparePackedReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review, read, write } = await setup(t);
+  const a = await create("a", null);
+  const b = await create("b", a);
+  const expected = await review(a, b);
+  await write("a/.mensor-other.tmp", "keep");
+  const before = await readdir(path.join(root,"a"));
+  const publish = () => packReview(root, "review.json", "a/review.pack");
+  const results = await Promise.allSettled([publish(), publish()]);
+  assert.deepEqual(results.map(row => row.status).sort(), ["fulfilled","rejected"]);
+  assert.equal(results.find(row => row.status === "rejected").reason.code, "EEXIST");
+  assert.deepEqual((await preparePackedReview(root,"a/review.pack")).summary, expected.summary);
+  assert.equal(await read("a/.mensor-other.tmp"), "keep");
+  assert.deepEqual((await readdir(path.join(root,"a"))).sort(), [...before,"review.pack"].sort());
+  await write("a/existing.pack", "original");
+  await assert.rejects(packReview(root,"review.json","a/existing.pack"), {code:"EEXIST"});
+  assert.equal(await read("a/existing.pack"),"original");
+});
+
+test("staging rejects invalid lineage and preserves a substituted temporary path", async t => {
+  const { packReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review, read, write } = await setup(t);
+  const a = await create("a", null);
+  const b = await create("b", a);
+  const c = await create("c", b);
+  await review(a,b);
+  const data = JSON.parse(await read("review.json"));
+  await write("review.json",{...data,current:c});
+  const before = (await readdir(root)).sort();
+  const publish = () => packReview(root, "review.json", "out.pack");
+  await assert.rejects(publish(), /extend the baseline/);
+  assert.deepEqual((await readdir(root)).sort(),before);
+  await write("review.json", data);
+  const handle = await open(path.join(root,"review.json"));
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  let replaced;
+  const mock = t.mock.method(prototype, "writeFile", async function() {
+    replaced = (await readdir(root)).find(f => f.startsWith(".mensor-") && f.endsWith(".tmp"));
+    const { rename } = await import("node:fs/promises");
+    await rename(path.join(root,replaced), path.join(root,"moved"));
+    await write(replaced,"another writer");
+    throw new Error("interrupted");
+  }, { times: 1 });
+  try {
+    await assert.rejects(publish(), /interrupted/);
+  } finally {
+    mock.mock.restore();
+  }
+  assert.equal(await read(replaced),"another writer");
+  assert.equal((await readdir(root)).includes("out.pack"),false);
+});
+
+test("partial writes and corrupt staged bytes leave the pack name available for retry", async t => {
+  const { packReview } = await import("@0disoft/mensor-compiler");
+  const { root, create, review } = await setup(t);
+  const a = await create("a", null);
+  await review(a, await create("b", a));
+  const file = await open(path.join(root,"review.json"));
+  const prototype = Object.getPrototypeOf(file);
+  await file.close();
+  const original = prototype.writeFile;
+  const before = (await readdir(root)).sort();
+  const publish = () => packReview(root, "review.json", "out.pack");
+  for (const interrupt of [true,false]) {
+    const mock = t.mock.method(prototype, "writeFile", async function(text) {
+      await original.call(this, text.slice(0, 20));
+      assert.deepEqual((await readdir(root)).filter(f => f === "out.pack"), []);
+      if (interrupt) throw Object.assign(new Error("disk full"), {code:"ENOSPC"});
+    });
+    try {
+      await assert.rejects(publish(), interrupt ? {code:"ENOSPC"} : /changed during storage/);
+      assert.equal(mock.mock.callCount(), 1);
+    } finally {
+      mock.mock.restore();
+    }
+    assert.deepEqual((await readdir(root)).sort(), before);
+  }
+  assert.ok((await publish()).bytes > 20);
 });
 
 test("packed reviews preserve historical order, explanation, status and bindings without source files",async t=>{

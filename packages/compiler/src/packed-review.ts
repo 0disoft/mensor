@@ -1,5 +1,6 @@
 import { requireProducer } from "./static-policy.js";
-import { writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, lstat, open, unlink } from "node:fs/promises";
 import {
   checkImpactIndexV2, isRuntimeManifestV3Shape, validateReleaseV1, type RevisionRef,
 } from "@0disoft/mensor-contract";
@@ -59,12 +60,55 @@ export async function packReview(rootPath: string, file: string, output: string)
   }
   const header = { schemaVersion: 1, kind, context, bodies: [...bodies.values()], evidence: [...evidence.values()] };
   const text = bounded([JSON.stringify(header), ...releases].join("\n"), transportLimit);
-  await unpack(root, text);
+  const expected = digest(text);
   const path = assertRelativePosixPath(output, "Review pack");
   await assertParentPathHasNoSymlink(root, path);
-  await writeFile(fromProjectPath(root, path), text, { flag: "wx" });
-  return { schemaVersion: 1, kind, digest: digest(text), bytes: Buffer.byteLength(text),
+  await publishPack(root, path, text, expected);
+  return { schemaVersion: 1, kind, digest: expected, bytes: Buffer.byteLength(text),
     releases: releases.length, bodies: bodies.size, evidence: evidence.size };
+}
+
+async function publishPack(root: string, output: string, text: string, expected: string) {
+  const temporary = output.slice(0, output.lastIndexOf("/") + 1) + ".mensor-" + randomUUID() + ".tmp";
+  const file = fromProjectPath(root, temporary);
+  const handle = await open(file, "wx");
+  let identity;
+  let failure: unknown;
+  try {
+    try {
+      identity = await handle.stat({ bigint: true });
+      await handle.writeFile(text);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    const snapshot = await lstat(file, { bigint: true });
+    const stored = await readProjectFile(root, temporary, transportLimit);
+    if (digest(stored) !== expected) throw new Error("Review pack changed during storage.");
+    await unpack(root, stored);
+    await assertParentPathHasNoSymlink(root, output);
+    const current = await lstat(file, { bigint: true });
+    if (!current.isFile() || current.dev !== identity.dev || current.ino !== identity.ino ||
+        current.size !== BigInt(Buffer.byteLength(text)) || current.mtimeNs !== snapshot.mtimeNs ||
+        current.ctimeNs !== snapshot.ctimeNs) {
+      throw new Error("Review pack staging file changed.");
+    }
+    // A same-directory link publishes the entire file or fails if output already exists.
+    await link(file, fromProjectPath(root, output));
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    try {
+      const entry = await lstat(file, { bigint: true }).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (identity && entry?.isFile() && entry.dev === identity.dev && entry.ino === identity.ino) await unlink(file);
+    } catch (cleanup) {
+      if (failure) throw new AggregateError([failure, cleanup], "Review pack write and cleanup failed.");
+      throw new Error("Review pack published but temporary file cleanup failed.", { cause: cleanup });
+    }
+  }
 }
 
 export async function preparePackedReview(rootPath: string, file: string) {

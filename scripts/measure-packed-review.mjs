@@ -15,7 +15,11 @@ if(!length) {
 } else {
   const n=Number(length), ratio=Number(rate)/100;
   const old = mode==="v22";
-  const api=old ? (await installed(installation)).compiler : await import("../packages/compiler/dist/src/public.js");
+  const versions = { v22: "2.2.0", v24: "2.4.0", v211: "2.11.0", v212: "2.12.0" };
+  assert.ok(mode === "pack" || Object.hasOwn(versions, mode));
+  const app = mode === "pack" ? null : await installed(installation);
+  if (app) assert.equal(app.cli.cliVersion, versions[mode]);
+  const api = app?.compiler ?? await import("../packages/compiler/dist/src/public.js");
   const sizes = new Map();
   const hashes = {}, timings=[];
   let total=0;

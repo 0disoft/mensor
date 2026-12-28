@@ -44,7 +44,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.11.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.12.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 
@@ -294,3 +294,7 @@ patch release, but automation-facing meaning requires compatibility treatment.
 ## History explanations (2.11)
 
 The history command retains its flags, JSON and exit codes. Use [explainHistory](../releasing/2.11.0.md) to inspect gaps and merge coverage separately.
+
+## Review pack publication (2.12)
+
+pack-review retains its flags and JSON output. The project directory must support hard links and staged reads. See [save and retry guidance](../releasing/2.12.0.md).

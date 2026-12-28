@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.12.0] - Local release candidate
+
+[Pack publication](docs/releasing/2.12.0.md) verifies staged v1 bytes and publishes through an exclusive hard link. Failed writes leave the destination available for retry. Use a local filesystem supporting hard links.
+
 ## [2.11.0] - Local release candidate
 
 [History explanations](docs/releasing/2.11.0.md) expose verified intervals, missing pins and per-branch checks through explainHistory and HistoryExplanationV1. Advisory conflicts stay outside the existing history verdict.

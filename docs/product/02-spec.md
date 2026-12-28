@@ -644,3 +644,7 @@ and cannot stand in for throughput evidence.
 ## History explanations (2.11)
 
 Reviewers can locate breaks in main and side histories. A comparison before a later main break is advisory and leaves the release decision unchanged.
+
+## Review pack publication (2.12)
+
+A review pack becomes visible at its chosen name only after stored bytes and review evidence pass verification. Existing outputs are preserved.

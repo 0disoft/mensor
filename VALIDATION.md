@@ -317,3 +317,7 @@ monorepo, cli-tool, library validation must stay repository-shape focused and mu
 ## History explanations (2.11)
 
 Run node scripts/smoke-history-explanation.mjs <installed-2.10> <installed-2.11> on Node 22 and 24. Compare history reports for identical pins and verify installed explanation output. Persistent tests cover gaps, scope, ledger mismatches and retired identities.
+
+## Review pack publication (2.12)
+
+Check concurrent publication, partial writes, substituted temporary files, invalid ancestry and retry in persistent.test.mjs. Reproduce the [36-condition pack matrix](docs/performance/packed-review-2.12.md) before adopting streaming.

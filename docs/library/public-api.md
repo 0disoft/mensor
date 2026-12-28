@@ -367,3 +367,7 @@ diagnostic exit status for an invalid fixture.
 ## History explanations (2.11)
 
 The compiler exports explainHistory(rootPath: string, file: string) returning Promise<HistoryExplanationV1>. The contract exports HistoryExplanationV1 and validateHistoryExplanationV1. See [merge evidence](../releasing/2.11.0.md) for the read-only semantics and rollback.
+
+## Review pack publication (2.12)
+
+packReview keeps its arguments and result. Staged I/O and link errors reject the promise. A competing destination returns EEXIST. See [storage and cleanup](../releasing/2.12.0.md).
