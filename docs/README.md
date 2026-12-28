@@ -1,5 +1,7 @@
 # Documentation
 
+[Verify multiple orders from one analysis](releasing/1.17.0.md) with the compiler API.
+
 [Read structured deployment explanations in CI](releasing/1.16.0.md) with --explain-json.
 
 [Compare deployment bundles](releasing/1.15.0.md) using two project-relative directories.

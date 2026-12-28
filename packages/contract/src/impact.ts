@@ -1,4 +1,4 @@
-import { parseEvidenceSnapshot, type EvidenceComparison, type EvidenceSnapshot } from "./evidence.js";
+import { checkSnapshotValue, type EvidenceComparison, type EvidenceSnapshot } from "./evidence.js";
 import type { ActionEvidence, ActionKey } from "./next.js";
 import { validateImpactIndex, validateImpactReport } from "./schemas.js";
 import type { ContentDigest, ContractResult, IndexedRoute, SourceRange } from "./types.js";
@@ -70,7 +70,7 @@ function invalid(message: string): ContractResult<never> {
 export function parseImpactIndex(text: string): ContractResult<ImpactIndex> {
   const result = parseAndValidate(text, validateImpactIndex);
   if (!result.ok) return result;
-  const snapshot = parseEvidenceSnapshot(JSON.stringify(result.value.snapshot));
+  const snapshot = checkSnapshotValue(result.value.snapshot);
   if (!snapshot.ok) return snapshot;
   const symbols = new Set<string>();
   let edges = 0;

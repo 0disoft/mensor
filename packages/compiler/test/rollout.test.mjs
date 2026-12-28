@@ -5,8 +5,8 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, serializeRolloutOrder, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
-import { parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
+import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, prepareRolloutVerification, serializeRolloutOrder, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
+import { compareEvidence, parseCheckOutputV3, parseEvidenceSnapshot, parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { orderedComponents } from "../dist/src/rollout-graph.js";
 import { runCli } from "../../cli/dist/src/index.js";
 
@@ -229,6 +229,8 @@ test("rollout preserves the first parser failure across all four artifacts", asy
     const broken = { ...pair, renames: "{" };
     for (const [key, value] of failures.slice(i)) broken[key] = value;
     assert.deepEqual(planRollout(broken), expected);
+    assert.deepEqual(prepareRolloutVerification(broken), expected);
+    assert.deepEqual(verifyRolloutOrder(broken,"{"), expected);
   }
 });
 
@@ -366,7 +368,14 @@ test("order checks preserve atomic form and key moves, manual review and release
   const a = await release(["red"]);
   for (const b of [await release(["red"],"subject"),await release(["red"],"title",{route:"/new"})]) {
     const order = orderOf(plan(a,b));
-    const verify = obj => verifyRolloutOrder(inputs(a,b),JSON.stringify(obj));
+    const prepared = prepareRolloutVerification(inputs(a,b));
+    assert.ok(prepared.ok);
+    const verify = obj => {
+      const text = JSON.stringify(obj);
+      const result = verifyRolloutOrder(inputs(a,b),text);
+      assert.deepEqual(prepared.value.verify(text),result);
+      return result;
+    };
     assert.equal(verify(order).value.status,"verified");
     for (const direction of ["forward","rollback"]) {
       assert.equal(verify({...order,[direction]:order[direction].flat().map(route=>[route])}).ok,false);
@@ -460,6 +469,8 @@ test("all 24 orders in each direction agree with two independent narrowing POST 
     if (!items.length) return [[]];
     return items.flatMap(item => permutations(items.filter(other => other !== item)).map(rest => [item,...rest]));
   }
+  const prepared = prepareRolloutVerification(inputs(a,b));
+  assert.ok(prepared.ok);
   const orders = permutations(routes);
   assert.equal(orders.length,24);
   for (const direction of ["forward","rollback"]) {
@@ -481,6 +492,7 @@ test("all 24 orders in each direction agree with two independent narrowing POST 
       }
       const proposed = {...order,[direction]:sequence.map(route=>[route])};
       const result = verifyRolloutOrder(inputs(a,b),JSON.stringify(proposed));
+      assert.deepEqual(prepared.value.verify(JSON.stringify(proposed)),result);
       assert.ok(result.ok,JSON.stringify(result));
       assert.equal(result.value.status,failure ? "conflict" : "verified");
       assert.deepEqual(result.value.conflict,failure ?? null);
@@ -563,4 +575,87 @@ test("order template option conflicts are rejected before reading inputs", async
     assert.equal(JSON.parse(stdout).failure.code,"cli.usage_invalid");
     assert.match(JSON.parse(stdout).failure.message,/--order-template/);
   }
+});
+
+test("prepared verification isolates candidates, reports, caller inputs and explanation collection",async t=>{
+  const {release} = await setup(t);
+  const a = await release(["red","blue"]), b = await release(["red"]);
+  const pair = inputs(a,b);
+  const order = orderOf(plan(a,b));
+  const good = JSON.stringify(order);
+  const conflict = JSON.stringify({...order,rollback:order.forward});
+  const notes = [];
+  const source = {...pair};
+  const prepared = prepareRolloutVerification(source,notes);
+  assert.ok(prepared.ok);
+  assert.deepEqual(Object.keys(prepared.value),["verify"]);
+  const {verify} = prepared.value;
+  const expectedNotes = [];
+  const expected = verifyRolloutOrder(pair,good,expectedNotes);
+  assert.deepEqual(notes,expectedNotes);
+  assert.ok(notes.length);
+  source.current = "broken";
+  source.baselineIndex = "broken";
+  const swapped = prepareRolloutVerification(inputs(b,a));
+  assert.ok(swapped.ok);
+  for (const text of ["{",JSON.stringify({...order,baseline:order.current}),
+    JSON.stringify({...order,forward:[]}),conflict,good]) {
+    const result = verify(text);
+    assert.deepEqual(result,verifyRolloutOrder(pair,text));
+    if (result.ok) {
+      result.value.manualChecks.length = 0;
+      result.value.findings.push("changed");
+      if (result.value.conflict) result.value.conflict.reasons[0] = "changed";
+    }
+    assert.equal(swapped.value.verify(good).ok,false);
+    assert.deepEqual(verify(good),expected);
+    assert.deepEqual(verify(conflict),verifyRolloutOrder(pair,conflict));
+  }
+  assert.deepEqual(notes,expectedNotes);
+});
+
+test("prepared verification preserves no-op, manual and blocked evidence across rejected candidates",async t=>{
+  const {release} = await setup(t);
+  const a = await release(["red"]);
+  for (const b of [a,await release(["red"],"title",{free:true}),await release(["red"],"title",{offered:["blue"]})]) {
+    const pair = inputs(a,b);
+    const order = orderOf(plan(a,b));
+    const prepared = prepareRolloutVerification(pair);
+    assert.ok(prepared.ok);
+    const invalid = JSON.stringify({...order,rollback:[["POST /tasks"]]});
+    const valid = JSON.stringify(order);
+    assert.deepEqual(prepared.value.verify(invalid),verifyRolloutOrder(pair,invalid));
+    const expected = verifyRolloutOrder(pair,valid);
+    const result = prepared.value.verify(valid);
+    assert.deepEqual(result,expected);
+    result.value.findings.length = 0;
+    assert.deepEqual(prepared.value.verify(valid),expected);
+  }
+});
+
+test("reused snapshot trees still validate report semantics, targets and duplicate keys", async t => {
+  const {release} = await setup(t);
+  const a = await release(["red"]);
+  const valid = JSON.parse(a.index);
+  const text = JSON.stringify(valid.snapshot);
+  for (const change of [
+    snapshot => {snapshot.targets[0].key[1] = "tasks.other";},
+    snapshot => {snapshot.report.actions[0].form.range.start.line = 9999;},
+    snapshot => {snapshot.report.status = "failed";},
+  ]) {
+    const index = structuredClone(valid);
+    change(index.snapshot);
+    const broken = JSON.stringify(index.snapshot);
+    const expected = parseEvidenceSnapshot(broken);
+    assert.equal(expected.ok,false);
+    assert.deepEqual(parseImpactIndex(JSON.stringify(index)),expected);
+    assert.deepEqual(compareEvidence(text,broken),expected);
+    assert.deepEqual(prepareRolloutVerification({...inputs(a,a),currentIndex:JSON.stringify(index)}),expected);
+  }
+  const report = JSON.stringify(valid.snapshot.report);
+  const duplicate = '{"report":' + report + ',' + text.slice(1);
+  assert.equal(compareEvidence(duplicate,text).ok,false);
+  assert.equal(parseEvidenceSnapshot(duplicate).ok,false);
+  assert.equal(parseCheckOutputV3(report).ok,true);
+  assert.ok(compareEvidence(report,report).ok);
 });

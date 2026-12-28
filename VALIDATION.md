@@ -1,5 +1,7 @@
 # Validation
 
+The [1.17 prepared verification checks](docs/releasing/1.17.0.md) in packages/compiler/test/rollout.test.mjs compare 48 permutations, malformed proposals followed by valid ones, first errors, note collection and isolation of returned data. Use scripts/run-rollout-verification-performance.mjs for separate process measurements.
+
 The [1.16 explanation checks](docs/releasing/1.16.0.md) in the compiler compatibility, rollout and partial-manifest suites cover stable report and exit parity, field projection, input errors, mixed revisions, bundle equivalence and rollback direction.
 
 The [1.15 bundle checks](docs/releasing/1.15.0.md) in packages/compiler/test/partial-manifest.test.mjs and packages/cli/test/manifest-output.test.mjs compare both input modes and cover shared pages, mismatched inclusion and indexes, interrupted writes, mixed options and path restrictions.

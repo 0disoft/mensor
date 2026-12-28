@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.17.0] - Release candidate
+
+[Prepare a verifier once](docs/releasing/1.17.0.md) and reuse it for independent order candidates. Existing CLI behavior and wire formats are unchanged.
+
 ## [1.16.0] - Release candidate
 
 Emit [structured explanations](docs/releasing/1.16.0.md) alongside unchanged compatibility, rollout and order verification reports using --explain-json.

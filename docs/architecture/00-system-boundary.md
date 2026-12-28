@@ -1,5 +1,7 @@
 # System Boundary
 
+[Prepared order verification](../releasing/1.17.0.md) indexes the planner’s mixed submission constraints and action moves in both directions. The caller owns the verifier lifetime. Per-candidate state remains local to each call. The contract package validates nested snapshots and reports directly on the parsed tree. Its public parsers still accept text and enforce the same schema and semantic checks.
+
 The CLI projects compiler notes into a [versioned CI document](../releasing/1.16.0.md) with an explicit field list. The compiler remains responsible for the report, ordering and verdicts.
 
 [Bundle comparison](../releasing/1.15.0.md) shares filenames with the writer and partial selection logic with compilation. The compiler reads bounded files under the project root and validates supplied inclusion against each revision separately.

@@ -2,7 +2,7 @@ import {
   actionRegistryKey, parseImpactIndex, parseRuntimeManifestV2,
   type ActionKey, type ContractResult, type EvidenceSnapshot, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
-import { compareParsedDeployments, type CompatibilityReport, type DeploymentExplanation } from "./compatibility.js";
+import { compareParsedDeployments, type DeploymentExplanation } from "./compatibility.js";
 import { createContentDigest } from "./form-index.js";
 import { traceParsedImpact } from "./impact.js";
 import { compareText } from "./paths.js";
@@ -77,13 +77,6 @@ function deployment(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
 }
 
 export function planRollout(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<RolloutPlan> {
-  const result = analyzeRollout(inputs, notes);
-  return result.ok ? { ok: true, value: result.value.plan } : result;
-}
-
-export function analyzeRollout(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<{
-  plan: RolloutPlan; matrix: CompatibilityReport;
-}> {
   const left = parseRuntimeManifestV2(inputs.baseline);
   if (!left.ok) return left;
   const right = parseRuntimeManifestV2(inputs.current);
@@ -184,5 +177,5 @@ export function analyzeRollout(inputs: RolloutInputs, notes?: DeploymentExplanat
     findings: [...findings].sort(compareText),
     manualChecks: ["page-retention", "atomic-route-switch", "guards", "external-state", "database", "sessions"],
   };
-  return { ok: true, value: { plan, matrix: matrix.value } };
+  return { ok: true, value: plan };
 }

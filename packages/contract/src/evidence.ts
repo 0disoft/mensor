@@ -1,6 +1,6 @@
 import { compareText } from "./compare.js";
 import { parseJsonc } from "./jsonc.js";
-import { actionRegistryKey, parseCheckOutputV3 } from "./next.js";
+import { actionRegistryKey, checkOutputValue } from "./next.js";
 import type { ActionKey, DiagnosticReportV3, RouteScope } from "./next.js";
 import { validateEvidenceComparison, validateActionRenames, validateEvidenceSnapshot, schemaIssues } from "./schemas.js";
 import type { BoundaryContract, ContractResult, FileRoleContract, OwnershipRuleContract } from "./types.js";
@@ -91,11 +91,15 @@ export function parseActionRenames(text: string): ContractResult<ActionRenames> 
 
 export function parseEvidenceSnapshot(text: string): ContractResult<EvidenceSnapshot> {
   const parsed = parseJsonc(text);
-  if (!parsed.ok) return parsed;
-  if (!validateEvidenceSnapshot(parsed.value)) return { ok: false, issues: schemaIssues(validateEvidenceSnapshot) };
-  const snapshot = parsed.value;
+  return parsed.ok ? checkSnapshotValue(parsed.value) : parsed;
+}
+
+// Internal callers already parsed the JSON tree, but still need every
+// snapshot schema check and cross-reference check in the public parser.
+export function checkSnapshotValue(snapshot: unknown): ContractResult<EvidenceSnapshot> {
+  if (!validateEvidenceSnapshot(snapshot)) return { ok: false, issues: schemaIssues(validateEvidenceSnapshot) };
   const { report, scope, targets } = snapshot;
-  const checked = parseCheckOutputV3(JSON.stringify(report));
+  const checked = checkOutputValue(report);
   if (!checked.ok) return checked;
   const targetMap = byKey(targets);
   const files = new Set(scope.routeSources.map(s => s.file));
@@ -120,10 +124,10 @@ function readInput(text: string): ContractResult<Input> {
   if (!parsed.ok) return parsed;
   const value = parsed.value;
   if (value && typeof value === "object" && "report" in value) {
-    const snapshot = parseEvidenceSnapshot(text);
+    const snapshot = checkSnapshotValue(value);
     return snapshot.ok ? { ok: true, value: { report: snapshot.value.report, snapshot: snapshot.value } } : snapshot;
   }
-  const report = parseCheckOutputV3(text);
+  const report = checkOutputValue(value);
   if (!report.ok) return report;
   if (report.value.status === "error") return invalid("Comparison requires a completed check.");
   return { ok: true, value: { report: report.value } };

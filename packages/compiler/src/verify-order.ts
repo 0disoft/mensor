@@ -1,6 +1,6 @@
 import { parseJsonc, type ContractResult } from "@0disoft/mensor-contract";
-import type { CompatibilityReport, DeploymentExplanation } from "./compatibility.js";
-import { analyzeRollout, type RolloutConstraint, type RolloutInputs, type RolloutPlan } from "./rollout.js";
+import type { DeploymentExplanation } from "./compatibility.js";
+import { planRollout, type RolloutConstraint, type RolloutInputs, type RolloutPlan } from "./rollout.js";
 
 const bindings = ["baseline", "current", "baselineIndex", "currentIndex"] as const;
 const directions = ["forward", "rollback"] as const;
@@ -37,7 +37,7 @@ function invalid(message: string): ContractResult<never> {
   return { ok: false, issues: [{ code: "schema.violation", message }] };
 }
 
-function parseOrder(text: string, plan: RolloutPlan): ContractResult<RolloutOrder> {
+function parseOrder(text: string, plan: VerificationContext): ContractResult<RolloutOrder> {
   const parsed = parseJsonc(text);
   if (!parsed.ok) return { ok: false, issues: parsed.issues.map(issue => ({
     ...issue, message: "Invalid rollout order JSON. " + issue.message,
@@ -61,7 +61,7 @@ function parseOrder(text: string, plan: RolloutPlan): ContractResult<RolloutOrde
     if (value[key] !== plan[key]) return invalid("Order " + key + " does not match the recomputed plan.");
   }
   const document = value;
-  const groups = new Map(plan.forward.map(group => [JSON.stringify(group), group]));
+  const { groups } = plan;
   function permutation(direction: Direction): ContractResult<RolloutPlan["forward"]> {
     const candidate = document[direction];
     if (!Array.isArray(candidate)) return invalid("Expected an array for " + direction + ".");
@@ -93,39 +93,44 @@ function parseOrder(text: string, plan: RolloutPlan): ContractResult<RolloutOrde
     forward: forward.value, rollback: rollback.value } };
 }
 
-function firstConflict(order: RolloutOrder, plan: RolloutPlan, matrix: CompatibilityReport): RolloutConflict | null {
+export interface PreparedRolloutVerification {
+  readonly verify: (orderText: string) => ContractResult<RolloutVerification>;
+}
+
+type Checks = ReadonlyMap<string, readonly RolloutConstraint[]>;
+interface VerificationContext extends Bindings {
+  readonly status: RolloutPlan["status"];
+  readonly groups: ReadonlyMap<string, readonly string[]>;
+  readonly checks: Readonly<Record<Direction, Checks>>;
+  readonly findings: readonly string[];
+  readonly manualChecks: readonly string[];
+}
+
+// A planned rollout already has one constraint for each failing mixed
+// submission, in matrix order, followed by key moves. Reverse every edge
+// for rollback without retaining the forms or the compatibility matrix.
+function indexChecks(plan: RolloutPlan, direction: Direction): Checks {
+  const checks = new Map<string, RolloutConstraint[]>();
+  if (plan.status !== "planned") return checks;
+  for (const edge of plan.constraints) {
+    const rule = direction === "forward" ? edge : { ...edge, first: edge.then, then: edge.first };
+    const existing = checks.get(rule.then);
+    if (existing) existing.push(rule);
+    else checks.set(rule.then, [rule]);
+  }
+  return checks;
+}
+
+function firstConflict(order: RolloutOrder, checks: VerificationContext["checks"]): RolloutConflict | null {
   for (const direction of directions) {
-    const forward = direction === "forward";
     const switched = new Set<string>();
-    const revision = (route: string) => switched.has(route) === forward ? "current" : "baseline";
-    const checks = new Map<string, (() => RolloutConstraint | undefined)[]>();
-    function onSwitch(route: string, check: () => RolloutConstraint | undefined) {
-      const list = checks.get(route) ?? [];
-      list.push(check);
-      checks.set(route, list);
-    }
-    // A passing endpoint can enter an incompatible pair only when one side
-    // switches to the destination revision. Index that transition once.
-    for (const pair of matrix.pairs) {
-      for (const form of pair.forms) {
-        if (form.status === "compatible") continue;
-        const page = "GET " + form.page, post = "POST " + form.path;
-        const pageMoves = pair.pageRevision === (forward ? "current" : "baseline");
-        const first = pageMoves ? post : page, then = pageMoves ? page : post;
-        onSwitch(then, () => revision(page) === pair.pageRevision && revision(post) === pair.serverRevision
-          ? { first, then, formId: form.formId, reasons: form.issues.map(issue => issue.code) } : undefined);
-      }
-    }
-    for (const edge of plan.constraints) {
-      const first = forward ? edge.first : edge.then, then = forward ? edge.then : edge.first;
-      onSwitch(then, () => switched.has(first) ? undefined : { ...edge, first, then });
-    }
     for (const [i, group] of order[direction].entries()) {
       for (const route of group) switched.add(route);
       for (const route of group) {
-        for (const check of checks.get(route) ?? []) {
-          const conflict = check();
-          if (conflict) return { direction, step: i + 1, ...conflict };
+        for (const rule of checks[direction].get(route) ?? []) {
+          if (!switched.has(rule.first)) {
+            return { direction, step: i + 1, ...rule, reasons: [...rule.reasons] };
+          }
         }
       }
     }
@@ -133,17 +138,37 @@ function firstConflict(order: RolloutOrder, plan: RolloutPlan, matrix: Compatibi
   return null;
 }
 
-export function verifyRolloutOrder(inputs: RolloutInputs, text: string, notes?: DeploymentExplanation[]): ContractResult<RolloutVerification> {
-  const analysis = analyzeRollout(inputs, notes);
-  if (!analysis.ok) return analysis;
-  const { plan, matrix } = analysis.value;
-  const order = parseOrder(text, plan);
+function verifyCandidate(context: VerificationContext, text: string): ContractResult<RolloutVerification> {
+  const order = parseOrder(text, context);
   if (!order.ok) return order;
-  const { baseline, current, baselineIndex, currentIndex, findings, manualChecks } = plan;
-  const conflict = plan.status === "planned" ? firstConflict(order.value, plan, matrix) : null;
+  const { baseline, current, baselineIndex, currentIndex, status, findings, manualChecks } = context;
+  const conflict = status === "planned" ? firstConflict(order.value, context.checks) : null;
   return { ok: true, value: {
     schemaVersion: 1, kind: "rollout-order-verification", baseline, current, baselineIndex, currentIndex,
-    status: plan.status === "planned" ? conflict ? "conflict" : "verified" : plan.status,
-    conflict, findings, manualChecks,
+    status: status === "planned" ? conflict ? "conflict" : "verified" : status,
+    conflict, findings: [...findings], manualChecks: [...manualChecks],
   } };
+}
+
+function verifier(context: VerificationContext): PreparedRolloutVerification {
+  return { verify: text => verifyCandidate(context, text) };
+}
+
+export function prepareRolloutVerification(
+  inputs: RolloutInputs, notes?: DeploymentExplanation[],
+): ContractResult<PreparedRolloutVerification> {
+  const result = planRollout(inputs, notes);
+  if (!result.ok) return result;
+  const plan = result.value;
+  const { baseline, current, baselineIndex, currentIndex, status, findings, manualChecks } = plan;
+  return { ok: true, value: verifier({
+    baseline, current, baselineIndex, currentIndex, status, findings, manualChecks,
+    groups: new Map(plan.forward.map(group => [JSON.stringify(group), group])),
+    checks: { forward: indexChecks(plan, "forward"), rollback: indexChecks(plan, "rollback") },
+  }) };
+}
+
+export function verifyRolloutOrder(inputs: RolloutInputs, text: string, notes?: DeploymentExplanation[]): ContractResult<RolloutVerification> {
+  const prepared = prepareRolloutVerification(inputs, notes);
+  return prepared.ok ? prepared.value.verify(text) : prepared;
 }

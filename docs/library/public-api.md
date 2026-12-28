@@ -1,5 +1,7 @@
 # Public API
 
+The compiler exports `prepareRolloutVerification(inputs: RolloutInputs, notes?: DeploymentExplanation[]): ContractResult<PreparedRolloutVerification>`. Call `value.verify(orderText)` for a fresh `ContractResult<RolloutVerification>` per candidate. Notes accumulate once at preparation. See [scope, invalidation and examples](../releasing/1.17.0.md).
+
 The compiler accepts `RolloutBundles` with root, baselineBundle, currentBundle and optional renames in planRolloutFiles and verifyRolloutOrderFiles. Verification also requires order. Use either the directory pair or the four explicit paths. The frozen deploymentBundleFiles constant defines the filenames. String-based RolloutInputs accepts optional baselineInclusion and currentInclusion JSON texts. See [bundle validation](../releasing/1.15.0.md).
 
 The compiler exports `serializeRolloutOrder(plan: RolloutPlan): string | undefined`. Pass a fresh planned result to obtain an [editable v1 order](../releasing/1.14.0.md) ending in LF. Manual and blocked results return undefined.

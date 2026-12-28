@@ -14,18 +14,20 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## Status
 
-Version `1.16.0` is the current release candidate. The last published preview
+Version `1.17.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/1.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-After 1.16.0 is published, use the following command. For local evaluation use
+After 1.17.0 is published, use the following command. For local evaluation use
 the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@1.16.0
+pnpm add --save-dev @0disoft/mensor-cli@1.17.0
 ```
+
+Use [prepareRolloutVerification](docs/releasing/1.17.0.md) in the compiler to check several proposed orders against the same release pair.
 
 Use [structured CI explanations](docs/releasing/1.16.0.md) with `--explain-json` on compatibility, rollout and order verification.
 

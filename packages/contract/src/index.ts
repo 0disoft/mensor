@@ -103,6 +103,15 @@ export type {
   RepeatItemDecoder,
   TextDecoder,
 } from "./types.js";
-export * from "./next.js";
-export * from "./evidence.js";
+export {
+  actionRegistryKey, parseProjectContractV2, parseCheckOutputV3, parseRuntimeManifestV2,
+  serializeRuntimeManifestV2, parseRouteIndexV2, serializeRouteIndexV2,
+  type ActionKey, type RouteScope, type ProjectContractV2, type LinkedRoute, type RouteIndexV2,
+  type RuntimeManifestV2, type ActionEvidence, type TargetDiagnostic, type DiagnosticV3,
+  type DiagnosticReportV3, type CheckOutputV3,
+} from "./next.js";
+export {
+  compareEvidence, parseActionRenames, parseEvidenceComparison, parseEvidenceSnapshot,
+  type ActionRenames, type EvidenceChange, type EvidenceComparison, type EvidenceSnapshot, type EvidenceTarget,
+} from "./evidence.js";
 export * from "./impact.js";

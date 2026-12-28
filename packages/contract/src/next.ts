@@ -2,12 +2,13 @@ import type {
   CheckFailureEnvelopeV2, ContentDigest, ContractResult, DiagnosticReportV2,
   IndexedRoute, ProjectContract, RouteIndex, RuntimeAction, RuntimeManifest, SourceRange,
 } from "./types.js";
+import { parseJsonc } from "./jsonc.js";
 import { compareText } from "./compare.js";
 import { compareRoutes, portableSourcePath, rangeIsOrdered, routeIndexSemanticIssues } from "./route-index.js";
 import { canonicalRuntimeManifest, runtimeManifestSemanticIssues } from "./runtime-manifest.js";
 import { parseAndValidate, reportSemanticIssues } from "./validate.js";
 import {
-  validateCheckOutputV3, validateProjectContractV2, validateRouteIndexV2, validateRuntimeManifestV2,
+  schemaIssues, validateCheckOutputV3, validateProjectContractV2, validateRouteIndexV2, validateRuntimeManifestV2,
 } from "./schemas.js";
 
 export type ActionKey = readonly [featureId: string, actionId: string];
@@ -90,9 +91,13 @@ function invalid(message: string): ContractResult<never> {
 }
 
 export function parseCheckOutputV3(text: string): ContractResult<CheckOutputV3> {
-  const parsed = parseAndValidate(text, validateCheckOutputV3);
-  if (!parsed.ok || parsed.value.status === "error") return parsed;
-  const report = parsed.value;
+  const parsed = parseJsonc(text);
+  return parsed.ok ? checkOutputValue(parsed.value) : parsed;
+}
+
+export function checkOutputValue(report: unknown): ContractResult<CheckOutputV3> {
+  if (!validateCheckOutputV3(report)) return { ok: false, issues: schemaIssues(validateCheckOutputV3) };
+  if (report.status === "error") return { ok: true, value: report };
   const unknown = report.actions.some(a => a.state === "unverified");
   const errors = report.diagnostics.length;
   const codes = new Set(report.diagnostics.flatMap(d => "actionId" in d.facts
@@ -115,7 +120,7 @@ export function parseCheckOutputV3(text: string): ContractResult<CheckOutputV3> 
         (report.deployment === "external" && a.state === "verified" && (!a.registration || !a.call)))) {
     return invalid("Inconsistent action evidence or verdict.");
   }
-  return parsed;
+  return { ok: true, value: report };
 }
 
 function canonical<T>(text: string, result: ContractResult<T>, serialize: (value: T) => string): ContractResult<T> {
