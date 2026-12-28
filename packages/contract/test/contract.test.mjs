@@ -748,6 +748,17 @@ test("recognizes only finite JSON values and plain objects", () => {
   assert.equal(isJsonValue(new Date(0)), false);
 });
 
+test("JSON validation handles wide containers without spreading their contents into a call", () => {
+  const items = Array(160000).fill(1);
+  const record = { ...items };
+  assert.equal(isJsonValue(items), true);
+  assert.equal(isJsonValue(record), true);
+  items[0] = Number.NaN;
+  record[0] = undefined;
+  assert.equal(isJsonValue(items), false);
+  assert.equal(isJsonValue(record), false);
+});
+
 async function fixtureText(relativePath) {
   return readFile(new URL(relativePath, fixtureRoot), "utf8");
 }

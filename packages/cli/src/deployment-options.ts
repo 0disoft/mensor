@@ -29,7 +29,7 @@ export function deploymentOptions(command: string | undefined, values: Values, o
     return { retention: true, conflict: json && explain ? retentionUsage(values) : undefined };
   }
   if (retentionFlags.some(key => values[key] !== undefined)) {
-    return { error: "Use --retained, --retained-renames and --full-server only with retention-check." };
+    return { error: "Use --retained, --retained-renames and --full-server only with retention-check or release-review." };
   }
   const mode = rolloutOptions(command, values);
   if (mode.error) return { error: mode.error };
@@ -48,10 +48,10 @@ function rolloutOptions(command: string | undefined, values: Values) {
     return { error: "Use rollout --verify-orders <file> 1 to 50 times with optional --json. Omit --verify-order, --order-template and explanation flags." };
   }
   if (template && (command !== "rollout" || orders.length || values["explain"] === true)) {
-    return { error: "Use --order-template with rollout without --verify-order or --explain." };
+    return { error: "Use rollout --order-template alone or with --json. Omit --verify-order and --explain." };
   }
   if (orders.length && (orders.length !== 1 || !orders[0] || command !== "rollout")) {
-    return { error: "Use --verify-order once with rollout and an order path." };
+    return { error: "Use --verify-order once with rollout or release-review and an order path." };
   }
   const left = stringArray(values["baseline-bundle"]) ?? [];
   const right = stringArray(values["current-bundle"]) ?? [];

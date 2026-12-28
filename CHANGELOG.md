@@ -4,6 +4,10 @@
 
 [Review one order and retained submissions](docs/releasing/1.23.0.md) against the same validated server bundles with per-input digests and separate findings.
 
+Large malformed proposals no longer interrupt subsequent batch rows.
+Review diagnostics retain the failed input role, and batch-specific usage
+exits apply only to rollout.
+
 ## [1.22.0] - Release candidate
 
 [Check retained pages against two bundles](docs/releasing/1.22.0.md) with shared evidence validation and per-server scope checks. The [1.21 trial](docs/performance/retention.md) was held.

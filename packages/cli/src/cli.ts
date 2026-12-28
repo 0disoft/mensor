@@ -83,7 +83,7 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|retention-check|rollout|inspect-form|bundle> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|retention-check|release-review|rollout|inspect-form|bundle> [root] [options]
 
 Commands:
   bundle             Write manifest and full impact index together to a new --out directory.
@@ -109,7 +109,7 @@ Options:
   --export <name>    Select an export in --file, even if unchanged.
   --order-template         Print an editable JSON order for a planned rollout.
   --verify-orders <path>   Check 1 to 50 orders. Repeat per file, optionally with --json.
-  --verify-order <path>    Verify a proposed rollout and rollback order.
+  --verify-order <path>    Check one order with rollout or release-review.
   --baseline-bundle <dir>  Baseline bundle for rollout, retention-check or release-review.
   --current-bundle <dir>   Current bundle for rollout, retention-check or release-review.
   --baseline-index <path>  Baseline impact index for rollout.
@@ -180,12 +180,18 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     },
   });
   let parsed: ReturnType<typeof parseArgs>;
+  function writeUsageFailure(io: RunCliOptions, message: string, json: boolean, version: CliReportVersion): number {
+    writeFailure(io, { kind: "configuration", code: "cli.usage_invalid", message }, json, version);
+    return parsed.positionals[0] === "rollout" && parsed.values["verify-orders"] !== undefined ? 3 : 2;
+  }
   try {
     parsed = parse(true);
   } catch (error) {
+    // Recover only the command and mode for diagnostics. Never dispatch a failed parse.
+    parsed = parse(false);
     return writeUsageFailure(
       options,
-      options.argv.includes("--explain-json") ? "Invalid arguments for --explain-json. Check --help." : errorMessage(error, () => parse(false).positionals[0]),
+      options.argv.includes("--explain-json") ? "Invalid arguments for --explain-json. Check --help." : errorMessage(error, parsed.positionals[0]),
       options.argv.includes("--json") || options.argv.includes("--explain-json"),
       3,
     );
@@ -231,13 +237,13 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   }
   const command = parsed.positionals[0];
   if (command === "release-review") {
-    if (parsed.positionals.length > 2) return writeUsageFailure(options, "Specify at most one review root.", json, reportVersion, command);
+    if (parsed.positionals.length > 2) return writeUsageFailure(options, "Specify at most one review root.", json, reportVersion);
     const inputs = releaseReviewOptions(path.resolve(options.cwd, parsed.positionals[1] ?? "."), parsed.values);
-    if (typeof inputs === "string") return writeUsageFailure(options, inputs, json, reportVersion, command);
+    if (typeof inputs === "string") return writeUsageFailure(options, inputs, json, reportVersion);
     const notes: DeploymentExplanation[] = [];
     const result = await reviewReleaseFiles(inputs, notes);
     if (!result.ok) {
-      writeFailure(options, explanationFailure(result.failure), json, reportVersion);
+      writeFailure(options, result.failure, json, reportVersion);
       return result.failure.kind === "configuration" ? 2 : 3;
     }
     options.stdout(formatReleaseReview(result.report, notes, json));
@@ -290,7 +296,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, inspect-form, compile, bundle, migrate, snapshot, compare, compatibility, retention-check, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, inspect-form, compile, bundle, migrate, snapshot, compare, compatibility, retention-check, release-review, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
@@ -823,31 +829,6 @@ function normalizeRelativeOutput(value: string): string | undefined {
   return normalized;
 }
 
-function writeUsageFailure(
-  options: RunCliOptions,
-  message: string,
-  json: boolean,
-  reportVersion: CliReportVersion,
-  command?: string,
-): number {
-  writeFailure(
-    options,
-    {
-      kind: "configuration",
-      code: "cli.usage_invalid",
-      message,
-    },
-    json,
-    reportVersion,
-  );
-  if (command === "release-review") return 2;
-  for (const arg of options.argv) {
-    if (arg === "--") break;
-    if (arg === "--verify-orders" || arg.startsWith("--verify-orders=")) return 3;
-  }
-  return 2;
-}
-
 function writeFailure(
   options: RunCliOptions,
   failure: CompilerFailure,
@@ -892,9 +873,9 @@ function parseReportVersion(value: string | undefined): CliReportVersion | undef
   return value === undefined || value === "3" ? 3 : undefined;
 }
 
-function errorMessage(error: unknown, command: () => string | undefined): string {
+function errorMessage(error: unknown, command: string | undefined): string {
   if (error instanceof Error && "code" in error && error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" &&
-      ["retention-check", "rollout", "compatibility", "release-review"].includes(command() ?? "")) {
+      ["retention-check", "rollout", "compatibility", "release-review"].includes(command ?? "")) {
     return "Unknown deployment option. Check mensor --help for supported flags.";
   }
   return error instanceof Error ? error.message : "Invalid command arguments.";

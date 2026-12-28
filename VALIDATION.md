@@ -1,5 +1,7 @@
 # Validation
 
+The [1.23 final review](docs/releasing/1.23.0-review.md) records local verification. Regression tests include wide JSON containers, batch continuation, command-specific usage exits and redacted input roles.
+
 The [1.23 release review](docs/releasing/1.23.0.md) suite in packages/compiler/test/release-review.test.mjs covers old tabs, both conflict directions, deterministic reports, scope uncertainty, manual and blocked plans, isolated mappings, malformed inputs and per-call file reuse. Run both examples against the three revisions in the guide.
 
 The [1.22 retention bundle checks](docs/releasing/1.22.0.md) in packages/compiler/test/partial-manifest.test.mjs and compatibility.test.mjs cover file and bundle parity, shared pages, per-server renames, swapped indexes, invalid inclusion, missing files, scope conflicts and mixed source rejection. The rollout suite preserves parser precedence and order verification.

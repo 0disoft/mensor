@@ -127,8 +127,8 @@ export async function compareRetained(
 export async function compareRetainedBundles(
   options: RetentionOptions, inputs: RolloutInputs, read: (file: string, limit: number) => Promise<string>,
 ): Promise<ContractResult<RetentionReport>> {
-  const revisions = validateRevisions(inputs);
-  if (!revisions.ok) return invalidArtifact("Server bundles", revisions.issues);
+  const revisions = validateRevisions(inputs, invalidArtifact);
+  if (!revisions.ok) return revisions;
   return compareValidatedRetention(options, inputs, revisions.value, read);
 }
 

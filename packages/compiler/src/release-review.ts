@@ -73,8 +73,8 @@ const optionalDigest = (text?: string) => text === undefined ? null : createCont
 export async function reviewRelease(options: ReleaseReviewInputs, inputs: RolloutInputs, orderText: string,
   files: ReviewFiles, read: (file: string, limit: number) => Promise<string>,
   notes?: DeploymentExplanation[]): Promise<ContractResult<ReleaseReview>> {
-  const revisions = validateRevisions(inputs);
-  if (!revisions.ok) return invalidArtifact("Server bundles", revisions.issues);
+  const revisions = validateRevisions(inputs, invalidArtifact);
+  if (!revisions.ok) return revisions;
   const reasons: DeploymentExplanation[] = [];
   const plan = planValidatedRollout(inputs, revisions.value, reasons);
   if (!plan.ok) return invalidArtifact("Rollout", plan.issues);

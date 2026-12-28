@@ -1,5 +1,7 @@
 # Documentation
 
+See the [1.23 release review](releasing/1.23.0-review.md) for roadmap results and outstanding release conditions.
+
 Use [release-review](releasing/1.23.0.md) to check one order and earlier page submissions together.
 
 [Check retained pages against deployment bundles](releasing/1.22.0.md) with explicit per-server scope.

@@ -1,6 +1,6 @@
 import {
   actionRegistryKey, parseImpactIndex, parseRuntimeManifestV2,
-  type ActionKey, type ContractResult, type EvidenceSnapshot, type RuntimeManifestV2,
+  type ActionKey, type ContractIssue, type ContractResult, type EvidenceSnapshot, type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 import { createContentDigest } from "./form-index.js";
 import { inclusionIssue } from "./partial-manifest.js";
@@ -42,15 +42,16 @@ function deployment(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
   return routes;
 }
 
-export function validateRevisions(inputs: RolloutInputs) {
+export function validateRevisions(inputs: RolloutInputs,
+  onInvalid?: (role: string, issues: readonly ContractIssue[]) => ContractResult<never>) {
   const left = parseRuntimeManifestV2(inputs.baseline);
-  if (!left.ok) return left;
+  if (!left.ok) return onInvalid?.("Baseline server manifest", left.issues) ?? left;
   const right = parseRuntimeManifestV2(inputs.current);
-  if (!right.ok) return right;
+  if (!right.ok) return onInvalid?.("Current server manifest", right.issues) ?? right;
   const oldIndex = parseImpactIndex(inputs.baselineIndex);
-  if (!oldIndex.ok) return oldIndex;
+  if (!oldIndex.ok) return onInvalid?.("Baseline impact index", oldIndex.issues) ?? oldIndex;
   const newIndex = parseImpactIndex(inputs.currentIndex);
-  if (!newIndex.ok) return newIndex;
+  if (!newIndex.ok) return onInvalid?.("Current impact index", newIndex.issues) ?? newIndex;
   const before = deployment(left.value, oldIndex.value.snapshot);
   const after = deployment(right.value, newIndex.value.snapshot);
   if (!before || !after) return invalid("Each manifest must match its passing impact index, routes and page evidence.");

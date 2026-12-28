@@ -812,3 +812,33 @@ test("batch candidate budgets count raw bytes including failed UTF-8 decoding", 
   assert.deepEqual(await verify(["encoding","ok","exact","ok"]),
     ["file.encoding_invalid","verified","orders.total_limit_exceeded","orders.total_limit_exceeded"]);
 });
+
+test("wide malformed proposals do not abort later batch rows", async t => {
+  const {root,release} = await setup(t);
+  const a = await release(["red"]);
+  const cli = await templateCli(root,inputs(a,a));
+  const good = orderOf(plan(a,a));
+  const wide = JSON.stringify({...good,forward:Array(160000).fill(1)});
+  await writeFile(path.join(root,"wide"),wide);
+  await writeFile(path.join(root,"good"),JSON.stringify(good));
+  const result = await cli(...batchFlags(["wide","good"]),"--json");
+  assert.equal(result.code,2,result.stdout);
+  assert.equal(result.stderr,"");
+  const rows = JSON.parse(result.stdout).candidates;
+  assert.deepEqual(rows.map(row=>row.status),["invalid","verified"]);
+  assert.equal(rows[0].code,"schema.violation");
+  assert.equal(rows[0].digest,"sha256:"+createHash("sha256").update(wide).digest("hex"));
+});
+
+test("batch usage exit 3 is specific to rollout including strict parser and output mode failures",async ()=>{
+  for (const command of ["release-review","retention-check","compatibility","check","rollout"]) {
+    for (const args of [["--verify-orders"],["--verify-orders=bad"],["--verify-orders","bad","--explain-json"]]) {
+      let stdout="",stderr="";
+      const argv=[command,"--json",...args];
+      const code=await runCli({cwd:process.cwd(),argv,stdout:s=>{stdout+=s;},stderr:s=>{stderr+=s;}});
+      assert.equal(code,command==="rollout"?3:2,argv.join(" "));
+      assert.equal(stderr,"");
+      assert.equal(JSON.parse(stdout).failure.code,"cli.usage_invalid");
+    }
+  }
+});

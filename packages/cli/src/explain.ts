@@ -138,11 +138,10 @@ export function formatReleaseReview(report: ReleaseReview, notes: readonly Deplo
   if (conflict) {
     lines.push(conflict.direction + " step " + conflict.step + " requires " +
       JSON.stringify(conflict.first) + " before " + JSON.stringify(conflict.then) +
+      (conflict.formId === null ? "" : " for form " + JSON.stringify(conflict.formId)) +
       " [" + conflict.reasons.join(", ") + "]");
     if (conflict.direction === "forward") lines.push("Rollback not checked after forward conflict.");
   }
-  for (const finding of order.findings) lines.push(finding);
-  if (order.findings.length && notes.length) lines.push(formatExplanations(notes).trimEnd());
   const failures: string[] = [], uncertain: string[] = [];
   for (const [i, entry] of retention.retained.entries()) {
     for (const side of ["baseline","current"] as const) {
@@ -157,6 +156,10 @@ export function formatReleaseReview(report: ReleaseReview, notes: readonly Deplo
     }
   }
   if (failures.length) lines.push("Confirmed retained failures", failures.join("\n"));
+  if (order.findings.length) {
+    lines.push("Order findings", order.findings.join("\n"));
+    if (notes.length) lines.push(formatExplanations(notes).trimEnd());
+  }
   if (uncertain.length) lines.push("Uncertain retained submissions", uncertain.join("\n"));
   lines.push("Order file " + report.evidence.order, "Baseline " + retention.baseline, "Current " + retention.current);
   lines.push("Check page TTL, atomic switching, guards, sessions, external state and database compatibility manually.");

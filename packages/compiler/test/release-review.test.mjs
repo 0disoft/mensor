@@ -114,6 +114,7 @@ test("review returns the single first conflict and never infers an unchecked rol
     assert.ok(doc.notes.some(n=>n.kind==="order" && n.direction==="forward"));
     const human = await run(...retained);
     assert.match(human.stdout,new RegExp(direction+" step 1"));
+    assert.match(human.stdout,/for form "create-task"/);
     if (direction==="forward") assert.match(human.stdout,/Rollback not checked/);
   }
 });
@@ -230,4 +231,42 @@ test("unconfirmed POST coverage stays unknown unless a complete inventory is dec
   const invalid = await run(...extra,"--full-server","current","--json");
   assert.equal(invalid.code,2);
   assert.match(JSON.parse(invalid.stdout).failure.message,/partial selection/);
+});
+
+test("review keeps the failing role when hiding parser keys and schema paths",async t=>{
+  const {bundle,template,run,read,write} = await setup(t);
+  await bundle("old",wide);
+  await bundle("next",narrow);
+  await bundle("older",narrow);
+  await template();
+  for (const [path,role] of [["order.json",/Selected order/],["older/manifest.json",/Retained manifest 1/],
+    ["old/manifest.json",/Baseline.*manifest/i],["next/impact.json",/Current.*index/i]]) {
+    const text = await read(path);
+    await write(path,'{"private-field":1,"private-field":2}');
+    const result = await run(...retained,"--json");
+    assert.equal(result.code,2);
+    assert.doesNotMatch(result.stdout,/private-field/);
+    const {failure} = JSON.parse(result.stdout);
+    assert.match(failure.message,role);
+    assert.equal(failure.issues[0].code,"jsonc.duplicate_key");
+    assert.ok(failure.issues[0].offset>0);
+    await write(path,text);
+  }
+});
+
+test("a manual plan never buries confirmed failures from a previous page",async t=>{
+  const {bundle,write,cli,run} = await setup(t);
+  await bundle("older",wide);
+  await bundle("old",wide,null);
+  await bundle("next",narrow);
+  const plan = JSON.parse((await cli("rollout",...dirs,"--json")).stdout);
+  assert.equal(plan.status,"manual");
+  const {schemaVersion,baseline,current,baselineIndex,currentIndex} = plan;
+  await write("order.json",JSON.stringify({schemaVersion,baseline,current,baselineIndex,currentIndex,forward:[],rollback:[]}));
+  const human = await run(...retained);
+  assert.equal(human.code,1);
+  assert.match(human.stdout,/Order manual[\s\S]*Confirmed retained failures[\s\S]*enum[\s\S]*Order findings[\s\S]*TTL/);
+  const json = await run(...retained,"--json");
+  assert.equal(json.code,1);
+  assert.equal(JSON.parse(json.stdout).status,"failed");
 });
