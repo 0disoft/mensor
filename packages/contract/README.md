@@ -1,5 +1,9 @@
 # @0disoft/mensor-contract
 
+## 2.10 composition explanations
+
+The contract exports CompositionExplanationV1, validateCompositionExplanationV1 and the composition-explanation-v1.schema.json schema. See the [2.10 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.10.0.md).
+
 ## 2.4 mixed deployment recovery
 
 RecoveryV1, RouteProvider and validateRecoveryV1 describe observed and target route ownership, active GET pages, declared atomic groups and recovery steps. See the [recovery guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.4.0.md).

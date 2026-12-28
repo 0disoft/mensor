@@ -1,3 +1,4 @@
+import explanation from "../spec/composition-explanation-v1.schema.json" with { type: "json" };
 import recovery from "../spec/recovery-v1.schema.json" with { type: "json" };
 import composition from "../spec/composition-v1.schema.json" with { type: "json" };
 import lineage from "../spec/action-lineage-v1.schema.json" with { type: "json" };
@@ -140,6 +141,16 @@ export interface ActionLineageV1 {
   readonly merges: readonly { readonly at: string; readonly branch: readonly RevisionRef[] }[];
 }
 export const validateActionLineageV1 = ajv.compile<ActionLineageV1>(lineage);
+
+export interface CompositionExplanationV1 {
+  readonly schemaVersion: 1;
+  readonly kind: "composition-explanation";
+  readonly inventoryId: string;
+  readonly status: "complete" | "manual" | "failed";
+  readonly missing: readonly { readonly route: string; readonly candidates: readonly string[] }[];
+  readonly features: readonly { readonly feature: string; readonly routes: readonly string[] }[];
+}
+export const validateCompositionExplanationV1 = ajv.compile<CompositionExplanationV1>(explanation);
 
 export interface CompositionV1 {
   readonly schemaVersion: 1;

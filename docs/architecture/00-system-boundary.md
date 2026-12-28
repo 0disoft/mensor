@@ -1,5 +1,9 @@
 # System Boundary
 
+## 2.10 composition explanations
+
+composeRevisions and explainComposition share inspectComposition, including per-location verification, inventory, parent and ledger checks. prepareActionSelection uses the same inclusion logic as a partial build. Per-request maps and parsed page facts are shared, while each candidate gets its own pending actions and coverage sets. The explanation never invokes publication or searches combinations.
+
 ## 2.9 revision verification
 
 readRevision retains three original component strings until their canonical comparisons. The reader limits each open against the remaining verified component budget before allocating the body. It rechecks parents and file metadata at the end of that revision. When metadata cannot confirm a stable path, it compares the file again under a bound equal to the original byte count. The read state is local to one revision.

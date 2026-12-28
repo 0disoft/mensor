@@ -1,5 +1,9 @@
 # Product Specification
 
+## 2.10 composition explanations
+
+A reviewer can see which individual features cover a missing route and which other GET and POST routes each feature brings. Suggestions are advisory. A conflict blocks suggestions. Only actual verified parts can satisfy coverage.
+
 ## 2.9 revision verification
 
 Each supplied release location must pass its own component verification. Stable reads reuse the original inventory, impact index and ledger. An observed file change blocks acceptance. Identical release IDs never authorize a different location.

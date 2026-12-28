@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.10.0] - Local release candidate
+
+[Composition explanations](docs/releasing/2.10.0.md) list feature candidates and accompanying routes for verified partial release gaps. The existing compose report and release bytes are unchanged for the same inputs.
+
 ## [2.9.0] - Local release candidate
 
 [Revision verification](docs/releasing/2.9.0.md) reuses original component bytes within one read, checks file identities before returning, and enforces component budgets before reading bodies.

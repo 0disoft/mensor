@@ -1,5 +1,9 @@
 # Documentation
 
+## 2.10 composition explanations
+
+Use [composition explanations](releasing/2.10.0.md) to identify single-feature candidates for missing routes.
+
 ## 2.9 revision verification
 
 See [revision verification](releasing/2.9.0.md) for component budgets and changed-file handling.

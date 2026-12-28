@@ -555,3 +555,93 @@ test("composition identifies conflicting pages, owners and codecs without exposi
   await write(file,feature);
   await check("changed-owner","owner");
 });
+
+test("explanation lists both shared-page candidates and only actual recomposition closes gaps", async t => {
+  const { explainComposition } = await import("@0disoft/mensor-compiler");
+  const { validateCompositionExplanationV1 } = await import("@0disoft/mensor-contract");
+  const { root, parts, part, compose, full, read } = await compositionWorkspace(t);
+  const before = await compose([parts[2]]);
+  const files = await readdir(root);
+  const input = await read("parts.json");
+  const explanation = await explainComposition(root, "parts.json");
+  const candidates = ["feature000", "feature001"];
+  const routes = ["GET /shared", "POST /feature000/create0", "POST /feature001/create0"];
+  assert.deepEqual(explanation, {
+    schemaVersion: 1, kind: "composition-explanation", inventoryId: before.inventoryId, status: "manual",
+    missing: routes.map(route => ({ route, candidates })),
+    features: candidates.map(feature => ({ feature, routes })),
+  });
+  assert.equal(validateCompositionExplanationV1(explanation), true);
+  assert.equal(validateCompositionExplanationV1({ ...explanation, releaseId: full.id }), false);
+  assert.equal(validateCompositionExplanationV1({ ...explanation, status: "complete" }), false);
+  assert.equal(validateCompositionExplanationV1({ ...explanation, status: "failed", features: [] }), false);
+  assert.equal(validateCompositionExplanationV1({ ...explanation, missing: [{ route: routes[0], candidates: ["a", "a"] }] }), false);
+  assert.deepEqual(await readdir(root), files);
+  assert.equal(await read("parts.json"), input);
+  assert.deepEqual(await compose([parts[2], parts[2]]), before);
+  assert.deepEqual(await explainComposition(root, "parts.json"), explanation);
+  for (const [i, suggestion] of explanation.features.entries()) {
+    const rebuilt = await part("rebuilt" + i, Number(suggestion.feature.slice(-1)));
+    const output = "completed" + i;
+    const result = await compose([parts[2], rebuilt], output);
+    assert.equal(result.status, "complete");
+    assert.equal(result.releaseId, full.id);
+    for (const name of await readdir(path.join(root, "full"))) {
+      assert.equal(await read(output + "/" + name), await read("full/" + name));
+    }
+    const done = await explainComposition(root, "parts.json");
+    assert.equal(done.status, "complete");
+    assert.deepEqual(done.missing, []);
+    assert.deepEqual(done.features, []);
+  }
+});
+
+test("overlapping providers never duplicate suggestions and conflicts suppress them", async t => {
+  const { explainComposition } = await import("@0disoft/mensor-compiler");
+  const { root, parts, part, compose, view, read, write } = await compositionWorkspace(t);
+  const explain = async refs => {
+    const report = await compose(refs);
+    const answer = await explainComposition(root, "parts.json");
+    assert.equal(answer.status, report.status);
+    assert.deepEqual(answer.missing.map(row => row.route), report.missing);
+    return answer;
+  };
+  const gap = await explain([parts[0], parts[1]]);
+  assert.deepEqual(gap.features, [{ feature: "feature002", routes: ["GET /other", "POST /feature002/create0"] }]);
+  assert.deepEqual(await explain([parts[1], parts[0], parts[1]]), gap);
+  const fork = await part("fork", 1, null);
+  const checkBlocked = async refs => {
+    const blocked = await explain(refs);
+    assert.equal(blocked.status, "failed");
+    assert.ok(blocked.missing.length > 0);
+    assert.ok(blocked.missing.every(row => row.candidates.length === 0));
+    assert.deepEqual(blocked.features, []);
+    assert.ok(!JSON.stringify(blocked).includes("private-markup"));
+  };
+  await checkBlocked([parts[0], fork]);
+  await writeFile(view(2), (await readFile(view(2), "utf8")) + "<!--private-markup-->");
+  await checkBlocked([parts[0], await part("changed", 2)]);
+  const inventoryId = JSON.parse(await read("full/release.json")).inventoryId;
+  await write("parts.json", { schemaVersion: 1, inventoryId, parts: [parts[0]] });
+  await write("part0/submissions.json", []);
+  await assert.rejects(explainComposition(root, "parts.json"), /component mismatch/u);
+});
+
+test("an action with no provable emitted page has no candidate even when its label is known", async t => {
+  const { buildRevision, explainComposition } = await import("@0disoft/mensor-compiler");
+  const { root } = await persistentWorkspace(t);
+  const file = path.join(root, "src/features/feature002/feature.mensor.jsonc");
+  const data = JSON.parse(await readFile(file, "utf8"));
+  delete data.actions[0].form.documentPath;
+  await writeFile(file, JSON.stringify(data));
+  const options = { root, parent: null };
+  const { id, inventoryId } = await buildRevision({ ...options, output: "partial", features: ["feature000"] });
+  await writeFile(path.join(root, "parts.json"), JSON.stringify({
+    schemaVersion: 1, inventoryId, parts: [{ directory: "partial", id }],
+  }));
+  const result = await explainComposition(root, "parts.json");
+  assert.equal(result.status, "manual");
+  assert.deepEqual(result.missing, [{ route: "POST /feature002/create0", candidates: [] }]);
+  assert.deepEqual(result.features, []);
+  await assert.rejects(buildRevision({ ...options, output: "invalid", features: ["feature002"] }), /No emitted static page/u);
+});

@@ -1,5 +1,9 @@
 # Contract Specifications
 
+## 2.10 composition explanations
+
+[CompositionExplanationV1](composition-explanation-v1.schema.json) is the advisory output of explainComposition. It is distinct from the composition input. Only verified release components establish coverage.
+
 ## 1.x contract baseline
 
 [The 1.0 contract and migration guide](../../../docs/releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.

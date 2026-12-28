@@ -85,55 +85,78 @@ export function submissions(document: DefaultTreeAdapterTypes.Document, page: st
 
 export function selectActions(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot, features: readonly string[]):
   CompileProjectFailure | { ok: true; included: Set<string>; emitted: Set<string>; reasons: PartialInclusion["actions"] } {
-  const selected = new Set(features);
-  const available = new Set(manifest.actions.map(action => action.key[0]));
-  if (!selected.size || selected.size !== features.length || features.some(id => !available.has(id))) {
-    return reject("partial.selection_invalid", "Select distinct feature IDs with at least one verified action each.");
+  return prepareActionSelection(manifest, snapshot).select(features);
+}
+
+// Share only immutable lookups and parsed page facts across independent selections.
+export function prepareActionSelection(manifest: RuntimeManifestV2, snapshot: EvidenceSnapshot) {
+  const available = new Map<string, RuntimeManifestV2["actions"][number][]>();
+  for (const action of manifest.actions) {
+    const group = available.get(action.key[0]);
+    if (group) group.push(action);
+    else available.set(action.key[0], [action]);
   }
   const targets = new Map(snapshot.targets.map(t => [actionRegistryKey(t.key), t]));
   const evidence = new Map(snapshot.report.actions.map(a => [actionRegistryKey(a.key), a]));
   const routes = new Map(manifest.actions.map(a => [a.path, a]));
   const pages = new Map(manifest.pages.map(p => [p.path, p]));
-  const pending = manifest.actions.filter(a => selected.has(a.key[0]));
-  const included = new Set<string>();
-  const emitted = new Set<string>();
-  const proven = new Set<string>();
-  const reasons: PartialInclusion["actions"][number][] = [];
-  for (const action of pending) {
-    if (included.has(action.id)) continue;
-    const target = targets.get(action.id);
-    const page = target?.page && target.documentPath ? pages.get(target.documentPath) : undefined;
-    if (!target || !page) {
-      return reject("partial.page_missing", "No emitted static page for " + action.id + ".");
-    }
-    included.add(action.id);
-    reasons.push({
-      key: action.key, reason: selected.has(action.key[0]) ? "selected" : "shared-page",
-      page: page.path, formId: target.formId,
-    });
-    if (emitted.has(page.path)) continue;
-    emitted.add(page.path);
-    const digest = createContentDigest(page.html);
+  const inspected = new Map<string, { digest: string; forms: ReturnType<typeof submissions> }>();
+  function inspect(page: RuntimeManifestV2["pages"][number]) {
+    const known = inspected.get(page.path);
+    if (known) return known;
     let forms;
     try { forms = submissions(parse(page.html), page.path); }
     catch { forms = undefined; }
-    if (!forms?.size) return reject("partial.page_unverified", "Cannot prove static submissions on " + page.path + ".");
-    for (const [id, path] of forms) {
-      const link = routes.get(path);
-      const linked = link && targets.get(link.id);
-      const source = link && evidence.get(link.id);
-      if (!link || !linked || linked.formId !== id || linked.documentPath !== page.path ||
-          source?.state !== "verified" || source.form.contentDigest !== digest) {
-        return reject("partial.form_unverified", "No verified POST for form " + JSON.stringify(id) + " on " + page.path + ".");
-      }
-      proven.add(link.id);
-      pending.push(link);
+    const result = { digest: createContentDigest(page.html), forms };
+    inspected.set(page.path, result);
+    return result;
+  }
+
+  function select(features: readonly string[]): ReturnType<typeof selectActions> {
+    const selected = new Set(features);
+    if (!selected.size || selected.size !== features.length || features.some(id => !available.has(id))) {
+      return reject("partial.selection_invalid", "Select distinct feature IDs with at least one verified action each.");
     }
+    const single = features.length === 1 && features[0] !== undefined ? available.get(features[0]) : undefined;
+    const pending = single ? [...single] : manifest.actions.filter(a => selected.has(a.key[0]));
+    const included = new Set<string>();
+    const emitted = new Set<string>();
+    const proven = new Set<string>();
+    const reasons: PartialInclusion["actions"][number][] = [];
+    for (const action of pending) {
+      if (included.has(action.id)) continue;
+      const target = targets.get(action.id);
+      const page = target?.page && target.documentPath ? pages.get(target.documentPath) : undefined;
+      if (!target || !page) {
+        return reject("partial.page_missing", "No emitted static page for " + action.id + ".");
+      }
+      included.add(action.id);
+      reasons.push({
+        key: action.key, reason: selected.has(action.key[0]) ? "selected" : "shared-page",
+        page: page.path, formId: target.formId,
+      });
+      if (emitted.has(page.path)) continue;
+      emitted.add(page.path);
+      const { digest, forms } = inspect(page);
+      if (!forms?.size) return reject("partial.page_unverified", "Cannot prove static submissions on " + page.path + ".");
+      for (const [id, path] of forms) {
+        const link = routes.get(path);
+        const linked = link && targets.get(link.id);
+        const source = link && evidence.get(link.id);
+        if (!link || !linked || linked.formId !== id || linked.documentPath !== page.path ||
+            source?.state !== "verified" || source.form.contentDigest !== digest) {
+          return reject("partial.form_unverified", "No verified POST for form " + JSON.stringify(id) + " on " + page.path + ".");
+        }
+        proven.add(link.id);
+        pending.push(link);
+      }
+    }
+    if (proven.size !== included.size || [...included].some(id => !proven.has(id))) {
+      return reject("partial.coverage", "Each included action must have a verified form on an emitted page.");
+    }
+    return { ok: true, included, emitted, reasons };
   }
-  if (proven.size !== included.size || [...included].some(id => !proven.has(id))) {
-    return reject("partial.coverage", "Each included action must have a verified form on an emitted page.");
-  }
-  return { ok: true, included, emitted, reasons };
+  return { select, features: [...available.keys()] };
 }
 
 export function inclusionIssue(text: string, manifestText: string, manifest: RuntimeManifestV2,

@@ -1,5 +1,9 @@
 # Public API
 
+## 2.10 composition explanations
+
+The compiler exports explainComposition(root, file) returning Promise<CompositionExplanationV1>. The contract package exposes that type and validateCompositionExplanationV1. Missing routes reference feature IDs in a separate table of all accompanying routes. Lists are deterministic. No output directory is accepted. See [usage](../releasing/2.10.0.md).
+
 ## 2.9 revision verification
 
 The internal readRevision path checks component byte budgets before reading file contents. Public signatures, returned reports and static rules are unchanged. No cache is shared between calls or locations. See [2.9 behavior](../releasing/2.9.0.md).

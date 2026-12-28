@@ -1,5 +1,9 @@
 # Command Contract
 
+## 2.10 composition explanations
+
+The compose command keeps its current JSON, flags and exit codes. Use the [read-only SDK](../releasing/2.10.0.md) with the same parts.json to inspect potential repairs.
+
 ## 2.9 revision verification
 
 No flags or exit codes change. Keep release directories immutable until the command finishes. If a verification fails, inspect the pinned release and restore an intact copy before retrying. See [revision limits](../releasing/2.9.0.md).
@@ -40,7 +44,7 @@ Run `mensor history . --lineage lineage.json --json` to check a pinned chain and
 
 ## Core commands
 
-Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.9.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
+Use `mensor bundle . --genesis --out old` to start a reviewed lineage. Two-release review accepts `--context review.json` or a verified pack. The v4 error envelope identifies the producer with `"version": "2.10.0"`. Loose file pairs, rename flags and --full-server cannot authorize a release. See the [migration guide](../releasing/2.0.0.md).
 
 ## Earlier versions and migration-v1 replay
 

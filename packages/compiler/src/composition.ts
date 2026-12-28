@@ -1,8 +1,9 @@
 import path from "node:path";
-import { actionRegistryKey, validateCompositionV1, type RuntimeManifestV3 } from "@0disoft/mensor-contract";
+import { actionRegistryKey, validateCompositionV1, type CompositionExplanationV1, type RuntimeManifestV3 } from "@0disoft/mensor-contract";
 import { assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { prepareActionSelection } from "./partial-manifest.js";
 import { compareText } from "./paths.js";
-import { activeOwners, fingerprint, fullRevision, providers, publishRevision, readRevision, strict, type Revision } from "./revision.js";
+import { activeOwners, fingerprint, fullRevision, projectGraph, providers, publishRevision, readRevision, strict, type Revision } from "./revision.js";
 
 interface Registration {
   route: string;
@@ -34,7 +35,7 @@ export interface CompositionReport {
   state: ReturnType<typeof providers> | null;
 }
 
-export async function composeRevisions(rootPath: string, file: string, output?: string): Promise<CompositionReport> {
+async function inspectComposition(rootPath: string, file: string, output?: string) {
   const root = await assertProjectRoot(rootPath);
   const data = strict(await readProjectFile(root, file, 1024 * 1024));
   if (!validateCompositionV1(data)) throw new Error("Supply a v1 composition with inventoryId and 1–64 pinned parts.");
@@ -99,6 +100,11 @@ export async function composeRevisions(rootPath: string, file: string, output?: 
     parts: [...seen], routes: [...routes.values()].sort((a,b) => compareText(a.route,b.route)),
     missing: missing.sort(compareText), conflicts, releaseId: null, state: null,
   };
+  return { root, report, reference };
+}
+
+export async function composeRevisions(rootPath: string, file: string, output?: string): Promise<CompositionReport> {
+  const { root, report, reference } = await inspectComposition(rootPath, file, output);
   if (!reference || report.status !== "complete") return report;
 
   // Only after proving coverage, emit the same canonical files as a full
@@ -108,4 +114,32 @@ export async function composeRevisions(rootPath: string, file: string, output?: 
   report.releaseId = full.id;
   if (output !== undefined) await publishRevision(root, output, full);
   return report;
+}
+
+export async function explainComposition(rootPath: string, file: string): Promise<CompositionExplanationV1> {
+  const { reference, report } = await inspectComposition(rootPath, file);
+  const gaps = new Map<string, string[]>(report.missing.map(route => [route, []]));
+  const features: { feature: string; routes: string[] }[] = [];
+  if (reference && report.status === "manual") {
+    const { runtime, graph } = projectGraph(reference.full, reference.index, true);
+    const selection = prepareActionSelection(runtime, graph.snapshot);
+    const posts = new Map(runtime.actions.map(action => [action.id, "POST " + action.path]));
+    for (const feature of selection.features.sort(compareText)) {
+      const part = selection.select([feature]);
+      if (!part.ok) continue;
+      const routes = Array.from(part.emitted, page => "GET " + page);
+      for (const id of part.included) {
+        const post = posts.get(id);
+        if (!post) throw new Error("Selected action is missing from the verified inventory.");
+        routes.push(post);
+      }
+      if (!routes.some(route => gaps.has(route))) continue;
+      for (const route of routes) gaps.get(route)?.push(feature);
+      features.push({ feature, routes: routes.sort(compareText) });
+    }
+  }
+  return {
+    schemaVersion: 1, kind: "composition-explanation", inventoryId: report.inventoryId,
+    status: report.status, missing: Array.from(gaps, ([route, candidates]) => ({ route, candidates })), features,
+  };
 }

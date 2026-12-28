@@ -1,5 +1,9 @@
 # @0disoft/mensor-compiler
 
+## 2.10 composition explanations
+
+Call `await explainComposition(root, "parts.json")` to inspect candidate features and their full route sets without publishing anything. See the [2.10 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.10.0.md).
+
 ## 2.9 revision verification
 
 Keep release directories immutable while reading. A detected change rejects the read. The existing component budgets are applied before body allocation. See the [2.9 guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.9.0.md).

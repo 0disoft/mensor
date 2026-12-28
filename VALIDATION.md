@@ -1,5 +1,9 @@
 # Validation
 
+## 2.10 composition explanations
+
+The partial-manifest suite checks shared pages, alternative features, repeated providers, conflicting parents, missing page proof, tampering and canonical full build parity. Run node scripts/smoke-composition-explanation.mjs <2.9> <2.10> with trusted installations under Node 22 and 24. Repeat producer and recovery replays. See the [rebuild procedure](docs/releasing/2.10.0.md).
+
 ## 2.9 revision verification
 
 packages/compiler/test/revision-read.test.mjs covers stable body reads, budget edges, same-size changes, mid-read replacement, unavailable metadata and duplicate locations. Run node scripts/run-revision-read-performance.mjs <2.4> <2.8> <2.9> on trusted installations with Node 22 and 24. See the [verification measurements](docs/releasing/2.9.0.md).

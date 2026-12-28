@@ -35,9 +35,9 @@ export async function checkPersistentConsumer(repositoryRoot, consumerRoot, run,
   await writeFile(path.join(consumerRoot, "persistent-smoke.mjs"), `
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { analyzeProject, checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
+import { analyzeProject, checkRecovery, analyzeHistory, buildRevision, checkProject, composeRevisions, explainComposition, packReview, prepareReview, preparePackedReview } from "@0disoft/mensor-compiler";
 import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { parseRuntimeManifestV3 } from "@0disoft/mensor-contract";
+import { parseRuntimeManifestV3, validateCompositionExplanationV1 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
 const checkReport = await checkProject({root:"persistent"});
 assert.equal(checkReport.schemaVersion, 4);
@@ -64,6 +64,12 @@ await writeFile("persistent/parts.json",JSON.stringify({schemaVersion:1,inventor
 const composition = await composeRevisions("persistent","parts.json","composed");
 assert.equal(composition.status,"complete");
 assert.equal(composition.releaseId,second.id);
+const explanation = await explainComposition("persistent", "parts.json");
+assert.equal(validateCompositionExplanationV1(explanation), true);
+assert.equal(explanation.status, "complete");
+assert.deepEqual(explanation.missing, []);
+const schema = await readFile(new URL(import.meta.resolve("@0disoft/mensor-contract/schemas/composition-explanation-v1.schema.json")), "utf8");
+assert.equal(JSON.parse(schema).$id, "composition-explanation-v1.schema.json");
 await writeFile("persistent/review.json",JSON.stringify({schemaVersion:1,baseline:first,
   current:{directory:"composed",id:composition.releaseId},policy:part.rules,scope:"tasks",
   atomic:[],history:{known:true,reason:"test",active:[]}}));
