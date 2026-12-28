@@ -44,7 +44,8 @@ export function extractRouteFacts(
     );
   }
 
-  if (scope.kind === "node") return nodeRoutes(sourceFile, scope, digest);
+  const imports = indexImports(sourceFile);
+  if (scope.kind === "node") return nodeRoutes(sourceFile, scope, digest, imports);
   const receivers = new Set([scope.receiver]);
   const routes: LinkedRoute[] = [];
   const nodes: ts.Node[] = [sourceFile];
@@ -54,7 +55,7 @@ export function extractRouteFacts(
       continue;
     }
     if (ts.isCallExpression(node)) {
-      const route = routeCall(node, sourceFile, file, digest, receivers);
+      const route = routeCall(node, sourceFile, file, digest, receivers, imports);
       if (route !== undefined) {
         routes.push(route);
       }
@@ -72,6 +73,7 @@ function routeCall(
   file: string,
   digest: `sha256:${string}`,
   receivers: ReadonlySet<string>,
+  imports: ImportIndex,
 ): LinkedRoute | undefined {
   if (
     !ts.isPropertyAccessExpression(call.expression) ||
@@ -124,7 +126,7 @@ function routeCall(
       unconditional = false;
     }
   }
-  const target = unconditional && call.arguments.length === 2 ? directTarget(sourceFile, call.arguments[1]) : null;
+  const target = unconditional && call.arguments.length === 2 ? directTarget(sourceFile, imports, call.arguments[1]) : null;
   return {
     method: methodText === "get" ? "GET" : "POST",
     path: pathArgument.text,
@@ -235,10 +237,9 @@ function sourceRange(file: ts.SourceFile, node: ts.Node): SourceRange {
   return { start: point(node.getStart(file)), end: point(node.getEnd()) };
 }
 
-// Accept one named import called directly in the callback's outer block.
-// A nested branch, alias through a local variable or ambiguous binding has no proof.
-function directTarget(file: ts.SourceFile, callback: ts.Expression | undefined, skipGuards = 0): LinkedRoute["target"] {
-  if (!callback || (!ts.isFunctionExpression(callback) && !ts.isArrowFunction(callback))) return null;
+type ImportIndex = ReturnType<typeof indexImports>;
+
+function indexImports(file: ts.SourceFile) {
   const bindings = new Map<string, { name: string; specifier: string }>();
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) ||
@@ -253,6 +254,32 @@ function directTarget(file: ts.SourceFile, callback: ts.Expression | undefined, 
       });
     }
   }
+  // Keep shadowed imports in bindings so ambiguous multi-call callbacks still fail closed.
+  const shadowed = new Set<string>();
+  if (bindings.size) {
+    const pending: ts.Node[] = [file];
+    while (pending.length) {
+      const node = pending.pop()!;
+      if (ts.isIdentifier(node) && bindings.has(node.text)) {
+        const parent = node.parent;
+        if (ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) ||
+            ts.isClassDeclaration(parent) || ts.isFunctionDeclaration(parent) ||
+            ts.isFunctionExpression(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) {
+          shadowed.add(node.text);
+        }
+      }
+      node.forEachChild(child => { pending.push(child); });
+    }
+  }
+  return { bindings, shadowed };
+}
+
+// Accept one named import called directly in the callback's outer block.
+// A nested branch, alias through a local variable or ambiguous binding has no proof.
+function directTarget(file: ts.SourceFile, imports: ImportIndex, callback: ts.Expression | undefined, skipGuards = 0): LinkedRoute["target"] {
+  if (!callback || (!ts.isFunctionExpression(callback) && !ts.isArrowFunction(callback))) return null;
+  if (!imports || !imports.bindings.size) return null;
+  const { bindings, shadowed } = imports;
   const body = callback.body;
   // The Node profile verifies the four dispatch statements separately.
   // GET renderer calls are not candidates for the POST target.
@@ -283,22 +310,7 @@ function directTarget(file: ts.SourceFile, callback: ts.Expression | undefined, 
     const name = call.expression.text;
     const imported = bindings.get(name);
     if (!imported) continue;
-    // Other routes can legitimately reuse an import. Declarations with the
-    // same name, including destructuring and parameters, need scope analysis.
-    let shadowed = false;
-    function visit(node: ts.Node): void {
-      if (ts.isIdentifier(node) && node.text === name) {
-        const parent = node.parent;
-        if (ts.isParameter(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) ||
-            ts.isClassDeclaration(parent) || ts.isFunctionDeclaration(parent) ||
-            ts.isFunctionExpression(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) {
-          shadowed = true;
-        }
-      }
-      node.forEachChild(visit);
-    }
-    visit(file);
-    if (shadowed) return null;
+    if (shadowed.has(name)) return null;
     matches.push({ ...imported, range: sourceRange(file, call) });
   }
   return matches.length === 1 ? matches[0]! : null;
@@ -306,7 +318,7 @@ function directTarget(file: ts.SourceFile, callback: ts.Expression | undefined, 
 
 // The Node profile deliberately recognizes only a returned request function
 // with explicit pathname rejection, GET return and POST rejection guards.
-function nodeRoutes(file: ts.SourceFile, scope: RouteScope, digest: ContentDigest): LinkedRoute[] {
+function nodeRoutes(file: ts.SourceFile, scope: RouteScope, digest: ContentDigest, imports: ImportIndex): LinkedRoute[] {
   const routes: LinkedRoute[] = [];
   for (const fn of file.statements) {
     if (!ts.isFunctionDeclaration(fn) || !fn.body) continue;
@@ -334,7 +346,7 @@ function nodeRoutes(file: ts.SourceFile, scope: RouteScope, digest: ContentDiges
       if (!route || !get || !post || test(get, scope.receiver + ".method", ts.SyntaxKind.EqualsEqualsEqualsToken) !== "GET" ||
           test(post, scope.receiver + ".method", ts.SyntaxKind.ExclamationEqualsEqualsToken) !== "POST") continue;
       for (const method of ["GET", "POST"] as const) {
-        const target = method === "POST" ? directTarget(file, cb, 4) : null;
+        const target = method === "POST" ? directTarget(file, imports, cb, 4) : null;
         routes.push({
           method, path: route, receiver: scope.receiver, target, reason: target ? null : "no-single-direct-import",
           source: { file: scope.file, contentDigest: digest, range: sourceRange(file, method === "GET" ? get : post) },
