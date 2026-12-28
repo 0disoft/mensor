@@ -117,3 +117,20 @@ test("review diagnostics keep actionable usage, batch limits and exclusive pack 
   assert.match(await diagnose(...pack), /pack.exists.*--out/u);
   assert.deepEqual(await readFile(path.join(root,"PRIVATE.pack")),before);
 });
+
+test("option-like roots after -- never select an error channel or diagnostic mode", async t => {
+  const { run } = await setup(t);
+  for (const prefix of [[],["--unknown-option"]]) {
+    const plain = await run("check",...prefix,"--","missing");
+    assert.equal(plain.code,2);
+    assert.equal(plain.out,"");
+    assert.ok(plain.err.length > 0);
+    assert.deepEqual(await run("check",...prefix,"--","--json"),plain);
+    assert.deepEqual(await run("check",...prefix,"--","--diagnose"),plain);
+    const json = await run("check","--json",...prefix,"--","--sarif");
+    assert.equal(json.code,2);
+    assert.equal(json.err,"");
+    assert.equal(parseCheckOutputV4(json.out).ok,true);
+    assert.equal(JSON.parse(json.out).failure.message+"\n",plain.err);
+  }
+});

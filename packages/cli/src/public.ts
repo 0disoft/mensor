@@ -55,7 +55,10 @@ export async function runCli(io: RunCliOptions): Promise<number> {
   if (!command || command === "--help" || command === "-h") { io.stdout(help); return 0; }
   if (command === "--version") { io.stdout(cliVersion + "\n"); return 0; }
   function output(value: unknown, code = 0) { io.stdout(JSON.stringify(value, null, 2) + "\n"); return code; }
-  let diagnose = args.includes("--diagnose");
+  const separator = args.indexOf("--");
+  const optionArgs = separator < 0 ? args : args.slice(0, separator);
+  let diagnose = optionArgs.includes("--diagnose");
+  let jsonErrors = optionArgs.includes("--json") && !optionArgs.includes("--sarif");
   try {
     const { values, positionals, tokens } = parseArgs({ args, tokens: true, allowPositionals: true, options: {
       sarif: { type: "boolean" }, diagnose: { type: "boolean" }, recovery: { type: "string" }, pack: { type: "string" }, parts: { type: "string" }, lineage: { type: "string" }, json: { type: "boolean" }, config: { type: "string" }, out: { type: "string" },
@@ -64,6 +67,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
       "compare-to": { type: "string" }, "verify-order": { type: "string", multiple: true }, baseline: { type: "string" }, current: { type: "string" },
     } });
     diagnose = values.diagnose === true;
+    jsonErrors = values.json === true && !values.sarif;
     if (values.sarif && (values.json || command !== "check")) {
       io.stderr("--sarif is only available for check and cannot be combined with --json.\n");
       return 2;
@@ -177,7 +181,7 @@ export async function runCli(io: RunCliOptions): Promise<number> {
   } catch (error) {
     const message = diagnose ? diagnoseCommand(command, error)
       : error instanceof Error && !("code" in error) ? error.message : "Invalid options or unreadable artifact. Check paths and use --help.";
-    if (args.includes("--json") && !args.includes("--sarif")) return output({ schemaVersion: 4, status: "error",
+    if (jsonErrors) return output({ schemaVersion: 4, status: "error",
       producer: { name: "mensor", version: cliVersion }, failure: { kind: "configuration", code: "input.invalid", message } }, 2);
     io.stderr(message + "\n");
     return 2;
