@@ -182,7 +182,9 @@ function fakeDocker(plan, options = {}) {
       }
       if (operation === "container inspect") {
         events.push("inspect");
-        return result(0, JSON.stringify(snapshot(status, labels)));
+        const inspected = snapshot(status, { ...labels });
+        options.changeInspection?.(inspected);
+        return result(0, JSON.stringify(inspected));
       }
       if (operation === "version --format") {
         events.push("version");
@@ -312,4 +314,39 @@ test("a failing diagnostic sink cannot bypass uncertain create cleanup", async (
   await assert.rejects(port.create(plan, path.resolve("workspace"), new AbortController().signal),
     /diagnostic sink failed/);
   assert.deepEqual(fake.events, ["create", "inspect", "remove"]);
+});
+
+test("start and removal independently recheck identity after a successful inspection", async () => {
+  const plan = sandboxPlan();
+  const signal = new AbortController().signal;
+  for (const [key, replacement] of [
+    ["Id", "e".repeat(64)],
+    [ownerLabel, "foreign"],
+    [nonceLabel, "e".repeat(32)],
+    [planLabel, "sha256:" + "e".repeat(64)],
+  ]) {
+    for (const operation of ["start", "remove"]) {
+      let changed = false;
+      const fake = fakeDocker(plan, {
+        changeInspection(snapshot) {
+          if (!changed) return;
+          if (key === "Id") snapshot.Id = replacement;
+          else snapshot.Config.Labels[key] = replacement;
+        },
+      });
+      const port = createDockerCliExecutionPort({ processRunner: fake.runner, nonceFactory: () => nonce });
+      await port.create(plan, path.resolve("workspace"), signal);
+      await port.inspect(handle, signal);
+      changed = true;
+      await assert.rejects(
+        operation === "start" ? port.start(handle, new Uint8Array(), signal) : port.remove(handle, signal),
+        /ownership did not match/,
+        operation + " with changed " + key,
+      );
+      assert.deepEqual(fake.events, ["create", "inspect", "version", "inspect"]);
+      changed = false;
+      await port.remove(handle, signal);
+      assert.deepEqual(fake.events.slice(4), ["inspect", "remove"]);
+    }
+  }
 });
