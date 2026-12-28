@@ -149,6 +149,7 @@ export type DeploymentArtifactsResult =
 export async function compileDeploymentArtifacts(
   options: CompileProjectOptions, features?: readonly string[],
 ): Promise<DeploymentArtifactsResult> {
+  const requested = features === undefined ? undefined : features.slice();
   const analysis = await checkProjectInternal(options);
   if (!analysis.ok) return { ok: false, kind: "failure", failure: analysis.failure };
   const full = compilation(analysis);
@@ -156,7 +157,7 @@ export async function compileDeploymentArtifacts(
 
   // Selection only narrows publication. Impact traversal needs the full project.
   const snapshot = analysis.snapshot();
-  const selected = features === undefined ? full : selectManifest(full, snapshot, features);
+  const selected = requested === undefined ? full : selectManifest(full, snapshot, requested);
   if (!selected.ok) return selected;
   const impact = await impactFromAnalysis(analysis, snapshot);
   if (!impact.ok) return { ok: false, kind: "failure", failure: impact.failure };
@@ -184,11 +185,12 @@ export async function compilePartialProject(
   } else {
     project = options;
   }
+  const requested = features.slice();
   const analysis = await checkProjectInternal(project);
   if (!analysis.ok) return { ok: false, kind: "failure", failure: analysis.failure };
   const full = compilation(analysis);
   if (!full.ok) return full;
-  return selectManifest(full, analysis.snapshot(), features);
+  return selectManifest(full, analysis.snapshot(), requested);
 }
 
 function compilation(analysis: ProjectAnalysisResult): CompileProjectResult {

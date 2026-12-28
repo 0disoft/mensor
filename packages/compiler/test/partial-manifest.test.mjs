@@ -645,3 +645,21 @@ test("an action with no provable emitted page has no candidate even when its lab
   assert.deepEqual(result.features, []);
   await assert.rejects(buildRevision({ ...options, output: "invalid", features: ["feature002"] }), /No emitted static page/u);
 });
+
+test("partial builds preserve their feature selection when callers reuse one list", async t => {
+  const { root } = await workspace(t);
+  for (const compile of [compilePartialProject,compileDeploymentArtifacts]) {
+    const features = ["feature000"];
+    const shared = compile({root},features);
+    features[0] = "feature002";
+    const other = compile({root},features);
+    features.length = 0;
+    const [first,second] = await Promise.all([shared,other]);
+    assert.equal(first.ok,true);
+    assert.equal(second.ok,true);
+    assert.deepEqual(first.manifest.pages.map(page=>page.path),["/shared"]);
+    assert.deepEqual(second.manifest.pages.map(page=>page.path),["/other"]);
+    assert.deepEqual(first,await compile({root},["feature000"]));
+    assert.deepEqual(second,await compile({root},["feature002"]));
+  }
+});
