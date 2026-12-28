@@ -57,3 +57,28 @@ test("installed public analysis and Doctor outputs survive the optional command"
   assert.ok(errors.mensor.diagnostics.length);
   assert.equal(errors.diagnostics.reduce((n,row)=>n+row.count,0),errors.mensor.diagnostics.length);
 });
+
+import {buildRevision} from "@0disoft/mensor-compiler";
+import {changes} from "../dist/index.js";
+test("lineage requires pinned endpoints and never infers identity by name",async t=>{
+  const req=await fixture(t);
+  const {root,write,graph,build}=req;
+  const mapping=[{actionId:"save",persistentId:"act_00000002"}];
+  const replaced={...req,mapping,artifact:JSON.stringify(createLink(graph,build,mapping))};
+  const missing=await changes(req,replaced);
+  assert.equal(missing.status,"manual");
+  assert.equal(missing.rows[0].kind,"name-reuse");
+  assert.equal(missing.retired.length,1);
+  await write(req.file, req.html.replace('name="title"', 'name="title" type="hidden" value="sample"')
+    .replace('name="_bc_csrf"', 'name="_bc_csrf" value="fixture"'));
+  const baseline={directory:"old",id:(await buildRevision({root,output:"old",parent:null})).id};
+  const current={directory:"now",id:(await buildRevision({root,output:"now",parent:baseline})).id};
+  const file="chain.json";
+  await write(file,{schemaVersion:1,chain:[baseline,current],merges:[]});
+  const history={root,file,baseline,current};
+  const out=await changes(req,req,history);
+  assert.equal(out.status,"linked",JSON.stringify(out.lineage));
+  assert.deepEqual(out.impact.affected,[]);
+  assert.equal((await changes(req,replaced,history)).status,"manual");
+  await assert.rejects(changes(req,req,{...history,current:baseline}),/endpoints/);
+});

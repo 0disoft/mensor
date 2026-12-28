@@ -33,3 +33,7 @@ Chromium (Playwright 1.66.1) FormData and intercepted native POST included f17, 
 ## 6 check artifacts against live project analysis and Doctor
 
 05 573c970. TypeHTML package and v4 smoke reruns passed. Strict compilation and three integration tests passed against installed archives. Initial Doctor rejection for omitted _bc_csrf was correct. Declared the field in the test contract and template without a token. Raw diagnostics preserved, only identical Mensor records counted together. No cross-source merging without common location and rule. CLI link/check reads data only. New checked verdict covers static links, never deployment or decoder equivalence. Next correlate changes by ID.
+
+## 7 correlate pinned history and impact with TypeHTML changes
+
+06 b0114b5. Strict build and four tests passed. Mensor analyzeHistory, traceImpact and compareEvidence use pinned endpoints. TypeHTML compareForms and reviewEditTransition retain separate evidence. Reused names and missing lineage are manual. An initial test with an empty required hidden field was correctly rejected by historical replay. Positive replay uses fixed non-secret fixture values. No new ID allocation or implicit v3 migration. Next benchmark verified reuse.
