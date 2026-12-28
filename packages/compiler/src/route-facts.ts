@@ -222,6 +222,10 @@ function indexImports(file: ts.SourceFile) {
 }
 
 function exitsUnconditionally(statement: ts.Statement): boolean {
+  if (ts.isIfStatement(statement)) {
+    return statement.elseStatement !== undefined &&
+      exitsUnconditionally(statement.thenStatement) && exitsUnconditionally(statement.elseStatement);
+  }
   return ts.isReturnStatement(statement) || ts.isThrowStatement(statement) ||
     (ts.isBlock(statement) && statement.statements.some(exitsUnconditionally));
 }
