@@ -471,3 +471,48 @@ test("each wire limit accepts the exact boundary and rejects one extra unit befo
     }
   }
 });
+
+test("numeric schema bounds are inclusive and unbounded fields still reject unsafe conversions", async () => {
+  const unrestricted = manifest();
+  const properties = unrestricted.actions[0].input.schema.properties;
+  properties.count = { kind: "integer" };
+  properties.ratio = { kind: "number" };
+
+  for (const [config, cases] of [
+    [manifest(), [
+      ["1", "0", [1, 0]],
+      ["10", "1", [10, 1]],
+      ["0", "0.5", null],
+      ["11", "0.5", null],
+      ["2", "-0.01", null],
+      ["2", "1.01", null],
+    ]],
+    [unrestricted, [
+      ["9007199254740991", "1e308", [Number.MAX_SAFE_INTEGER, 1e308]],
+      ["-9007199254740991", "-1e308", [Number.MIN_SAFE_INTEGER, -1e308]],
+      ["9007199254740992", "0.5", null],
+      ["-9007199254740992", "0.5", null],
+      ["9007199254740993", "0.5", null],
+      ["2", "1e309", null],
+      ["2", "-1e309", null],
+    ]],
+  ]) {
+    const calls = [];
+    const runtime = createReferenceRuntime({
+      manifest: config,
+      actionGuard: () => ({ allowed: true }),
+      handlers: {
+        [config.actions[0].handlerId]: ({ input }) => {
+          calls.push([input.count, input.ratio]);
+          return { kind: "html", body: "ok" };
+        },
+      },
+    });
+    for (const [count, ratio, expected] of cases) {
+      const body = new URLSearchParams({ title: "Ship", count, ratio, priority: "low", tag: "x" });
+      const response = await runtime.handle(request(body.toString()));
+      assert.equal(response.status, expected === null ? 400 : 200, body.toString());
+      assert.deepEqual(calls.splice(0), expected === null ? [] : [expected], body.toString());
+    }
+  }
+});
