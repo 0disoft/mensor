@@ -270,7 +270,8 @@ async function readBoundedBody(request: Request, maximum: number): Promise<Uint8
         void reader.cancel().catch(() => undefined);
         throw new RequestFailure(413, "Request body too large.");
       }
-      chunks.push(item.value);
+      // The next pull may reuse the same backing storage, including for Node Buffers.
+      if (item.value.byteLength) chunks.push(new Uint8Array(item.value));
     }
   } finally {
     reader.releaseLock();

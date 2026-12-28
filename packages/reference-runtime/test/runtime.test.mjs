@@ -188,6 +188,43 @@ test("enforces body and field limits before handler execution", async () => {
   assert.equal((await runtime.handle(request("a=1&b=2&c=3"))).status, 413);
 });
 
+test("guard and handler receive the original bytes when a stream reuses its buffer", async () => {
+  const prefix = "count=2&ratio=0.5&priority=high&tag=x&title=";
+  const observed = [];
+  const runtime = createReferenceRuntime({
+    manifest: manifest(),
+    limits: { maxBodyBytes: Buffer.byteLength(prefix + "abcd") },
+    actionGuard: ({ fields }) => {
+      observed.push(fields.title[0]);
+      return { allowed: true };
+    },
+    handlers: {
+      '["tasks","create"]': ({ input }) => {
+        observed.push(input.title);
+        return { kind: "html", body: "ok" };
+      },
+    },
+  });
+  const scratch = Buffer.alloc(2);
+  const parts = ["ab", "cd"];
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue(Buffer.from(prefix)); },
+    pull(controller) {
+      const part = parts.shift();
+      if (part === undefined) return controller.close();
+      scratch.write(part);
+      controller.enqueue(scratch);
+    },
+  }, { highWaterMark: 0 });
+  const incoming = new Request("https://example.test/tasks", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body, duplex: "half",
+  });
+  assert.equal((await runtime.handle(incoming)).status, 200);
+  assert.deepEqual(observed, ["abcd", "abcd"]);
+  assert.equal(incoming.body.locked, false);
+});
+
 test("reports oversized bodies without waiting for source cancellation", async () => {
   let finishCancellation;
   let cancellationStarted = false;
