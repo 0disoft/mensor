@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.14.0] - Release candidate
+
+Generate [editable rollout orders](docs/releasing/1.14.0.md) with --order-template or serializeRolloutOrder.
+
 ## [1.13.0] - Release candidate
 
 Verify proposed rollout and rollback groups with [--verify-order](docs/releasing/1.13.0.md). Existing plans and manifests are unchanged.

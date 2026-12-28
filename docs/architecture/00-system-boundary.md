@@ -1,5 +1,7 @@
 # System Boundary
 
+[Order templates](../releasing/1.14.0.md) reuse the compiler order parser field list and the rollout planner. The CLI sends the result to stdout. The caller owns persistence.
+
 [Order verification](../releasing/1.13.0.md) reuses one compiler analysis and its compatibility matrix. It simulates only whole groups in memory and has no deployment authority.
 
 [Explanation notes](../releasing/1.12.0.md) are collected during existing page and deployment comparisons. The compiler emits identifiers and reason codes separately from reports. The CLI supplies human instructions.

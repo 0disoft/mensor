@@ -1,5 +1,7 @@
 # Product Specification
 
+Teams can [generate a rollout order](../releasing/1.14.0.md) directly from four checked inputs. Only planned revisions issue a template.
+
 Teams can [verify planned route group permutations](../releasing/1.13.0.md) before rollout and rollback. Manual and blocked plans remain ineligible.
 
 [Submission explanations](../releasing/1.12.0.md) identify uncertain evidence, affected form fields and checks for the reviewer. They cannot turn a manual decision into approval.

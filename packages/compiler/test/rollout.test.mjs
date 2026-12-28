@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
+import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, serializeRolloutOrder, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
 import { parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { orderedComponents } from "../dist/src/rollout-graph.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -162,6 +162,7 @@ test("all 16 mixed deployments of two changed features agree with runtime POST o
     return {manifest:serializeRuntimeManifestV2(compiled.manifest),index:JSON.stringify(impact.index)};
   }
   const releases = [await release(false),await release(true)];
+  await roundTripTemplate(root,...releases);
   const report = plan(...releases);
   assert.equal(report.status,"planned");
   assert.equal(report.units.length,4);
@@ -430,6 +431,7 @@ test("all 24 orders in each direction agree with two independent narrowing POST 
     return {manifest:serializeRuntimeManifestV2(compiled.manifest),index:JSON.stringify(compiled.index)};
   }
   const a = await release(2), b = await release(1);
+  await roundTripTemplate(root,a,b);
   const order = orderOf(plan(a,b));
   const routes = features.flatMap(id => ["GET /" + id,"POST /" + id + "/create0"]);
   function permutations(items) {
@@ -463,5 +465,80 @@ test("all 24 orders in each direction agree with two independent narrowing POST 
       if (!failure) accepted++;
     }
     assert.equal(accepted,6);
+  }
+});
+
+async function templateCli(root, pair) {
+  for (const [name,text] of Object.entries(pair)) await writeFile(path.join(root,name),text);
+  const flags = ["rollout","--baseline","baseline","--current","current",
+    "--baseline-index","baselineIndex","--current-index","currentIndex"];
+  return async (...extra) => {
+    let stdout = "", stderr = "";
+    const code = await runCli({cwd:root,argv:[...flags,...extra],stdout:s=>{stdout+=s;},stderr:s=>{stderr+=s;}});
+    return {code,stdout,stderr};
+  };
+}
+
+async function roundTripTemplate(root, a, b) {
+  const cli = await templateCli(root,inputs(a,b));
+  const report = plan(a,b);
+  assert.equal(report.status,"planned");
+  const stdout = JSON.stringify(orderOf(report),null,2) + "\n";
+  assert.equal(serializeRolloutOrder(report),stdout);
+  const before = await readdir(root);
+  const generated = await cli("--order-template");
+  assert.deepEqual(generated,{code:0,stdout,stderr:""});
+  assert.deepEqual(await cli("--order-template","--json"),generated);
+  assert.deepEqual(await readdir(root),before);
+  assert.deepEqual(await cli("--json"),{code:0,stdout:JSON.stringify(report,null,2)+"\n",stderr:""});
+  await writeFile(path.join(root,"candidate.json"),generated.stdout);
+  const checked = await cli("--verify-order","candidate.json","--json");
+  assert.equal(checked.code,0);
+  assert.equal(JSON.parse(checked.stdout).status,"verified");
+  return generated.stdout;
+}
+
+test("order templates round-trip no-op and atomic plans and reject stale or split schedules", async t => {
+  const {root,release} = await setup(t);
+  const a = await release(["red"]), b = await release(["red"],"subject");
+  const empty = JSON.parse(await roundTripTemplate(root,a,a));
+  assert.deepEqual([empty.forward,empty.rollback],[[],[]]);
+  const text = await roundTripTemplate(root,a,b);
+  assert.equal(verifyRolloutOrder(inputs(b,a),text).ok,false);
+  const order = JSON.parse(text);
+  assert.equal(order.forward[0].length,2);
+  order.forward = order.forward.flat().map(route=>[route]);
+  assert.equal(verifyRolloutOrder(inputs(a,b),JSON.stringify(order)).ok,false);
+});
+
+test("manual and blocked plans diagnose without issuing an order", async t => {
+  const {root,release} = await setup(t);
+  const a = await release(["red"]);
+  for (const [b,status,code] of [[await release(["red"],"title",{free:true}),"manual",2],
+    [await release(["red"],"title",{offered:["blue"]}),"blocked",1]]) {
+    const pair = inputs(a,b);
+    const cli = await templateCli(root,pair);
+    const report = plan(a,b);
+    assert.equal(report.status,status);
+    assert.equal(serializeRolloutOrder(report),undefined);
+    const human = await cli("--order-template");
+    assert.equal(human.code,code);
+    assert.equal(human.stdout,"");
+    assert.match(human.stderr,new RegExp("Rollout " + status));
+    assert.ok(human.stderr.includes(report.findings[0]));
+    const json = await cli("--order-template","--json");
+    assert.deepEqual(json,{code,stdout:JSON.stringify(report,null,2)+"\n",stderr:""});
+    assert.equal(verifyRolloutOrder(pair,json.stdout).ok,false);
+  }
+});
+
+test("order template option conflicts are rejected before reading inputs", async t => {
+  const {root} = await setup(t);
+  for (const args of [["check"],["compatibility"],["rollout","--explain"],["rollout","--verify-order","missing"]]) {
+    let stdout = "";
+    const code = await runCli({cwd:root,argv:[...args,"--order-template","--json"],stdout:s=>{stdout+=s;},stderr:assert.fail});
+    assert.equal(code,2);
+    assert.equal(JSON.parse(stdout).failure.code,"cli.usage_invalid");
+    assert.match(JSON.parse(stdout).failure.message,/--order-template/);
   }
 });

@@ -1,5 +1,7 @@
 # Validation
 
+The [1.14 template checks](docs/releasing/1.14.0.md) in packages/compiler/test/rollout.test.mjs cover full, partial, atomic and empty order round trips, stale inputs, blocked and manual outputs, and incompatible flags.
+
 The [1.13 order checks](docs/releasing/1.13.0.md) in packages/compiler/test/rollout.test.mjs exercise independent groups, atomic moves, stale bindings, incomplete schedules, no-op plans, manual and blocked results and first conflicts in both directions. Two independent narrowing contracts exercise all 24 permutations per direction against the values accepted at each step.
 
 The inspection suite verifies external URL redaction in human and JSON output even after HTML character references decode to whitespace.

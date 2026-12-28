@@ -1,5 +1,7 @@
 # Public API
 
+The compiler exports `serializeRolloutOrder(plan: RolloutPlan): string | undefined`. Pass a fresh planned result to obtain an [editable v1 order](../releasing/1.14.0.md) ending in LF. Manual and blocked results return undefined.
+
 The compiler exports verifyRolloutOrder(inputs, orderText, notes?) returning ContractResult<RolloutVerification> and async verifyRolloutOrderFiles(options, notes?) taking the same file options as planRolloutFiles plus order. Success returns a report, failure returns CheckProjectFailure. See [RolloutOrder and RolloutConflict](../releasing/1.13.0.md) for the v1 shapes.
 
 The optional final `DeploymentExplanation[]` parameter on compareDeployments, compareDeploymentFiles, planRollout and planRolloutFiles collects [submission and ordering notes](../releasing/1.12.0.md) separately. The original result types are unchanged.

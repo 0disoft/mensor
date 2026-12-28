@@ -6,9 +6,9 @@
       "schemaVersion": 3,
       "producer": {
         "name": "mensor",
-        "version": "1.13.0"
+        "version": "1.14.0"
       },
-      "analysisId": "sha256:c9e0879d469b6c7c72af9031e46d407225358ac0bc349807b73bf7ea09011a95",
+      "analysisId": "sha256:428722cc8cf70129f151569fac0d3e6ac544bb1f53649db59c741ff5edd09a1f",
       "deployment": "manifest",
       "actions": [
         {

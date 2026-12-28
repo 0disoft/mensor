@@ -1,4 +1,4 @@
-export { verifyRolloutOrder, type RolloutOrder, type RolloutVerification, type RolloutConflict } from "./verify-order.js";
+export { serializeRolloutOrder, verifyRolloutOrder, type RolloutOrder, type RolloutVerification, type RolloutConflict } from "./verify-order.js";
 export { inspectForm, type FormInspection, type FormInspectionResult } from "./inspect-form.js";
 export { planRollout, type RolloutInputs, type RolloutPlan, type RolloutUnit, type RolloutConstraint } from "./rollout.js";
 export { compareDeployments, type DeploymentExplanation, type CompatibilityReport, type CompatibilityPair, type FormCompatibility } from "./compatibility.js";

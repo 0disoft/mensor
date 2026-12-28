@@ -4,6 +4,7 @@ import { analyzeRollout, type RolloutConstraint, type RolloutInputs, type Rollou
 
 const bindings = ["baseline", "current", "baselineIndex", "currentIndex"] as const;
 const directions = ["forward", "rollback"] as const;
+const orderFields = ["schemaVersion", ...bindings, ...directions] as const;
 type Direction = typeof directions[number];
 type Bindings = Pick<RolloutPlan, typeof bindings[number]>;
 
@@ -27,6 +28,11 @@ export interface RolloutVerification extends Bindings {
   readonly manualChecks: readonly string[];
 }
 
+export function serializeRolloutOrder(plan: RolloutPlan): string | undefined {
+  if (plan.status !== "planned") return undefined;
+  return JSON.stringify(plan, [...orderFields], 2) + "\n";
+}
+
 function invalid(message: string): ContractResult<never> {
   return { ok: false, issues: [{ code: "schema.violation", message }] };
 }
@@ -45,12 +51,11 @@ function parseOrder(text: string, plan: RolloutPlan): ContractResult<RolloutOrde
   if (!value || typeof value !== "object" || !("schemaVersion" in value) || value["schemaVersion"] !== 1) {
     return invalid("Expected a rollout order object with schemaVersion 1.");
   }
-  const fields = ["schemaVersion", ...bindings, ...directions];
-  for (const field of fields) {
+  for (const field of orderFields) {
     if (!Object.hasOwn(value, field)) return invalid("Rollout order is missing " + field + ".");
   }
-  if (Object.keys(value).length !== fields.length) {
-    return invalid("Supply only " + fields.join(", ") + ". Save the proposed order separately from the full plan.");
+  if (Object.keys(value).length !== orderFields.length) {
+    return invalid("Supply only " + orderFields.join(", ") + ". Save the proposed order separately from the full plan.");
   }
   for (const key of bindings) {
     if (value[key] !== plan[key]) return invalid("Order " + key + " does not match the recomputed plan.");

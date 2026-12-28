@@ -72,7 +72,7 @@ const defaultMaxFiles = 10_000;
 const defaultMaxFileBytes = 1_048_576;
 const defaultMaxTotalBytes = 67_108_864;
 const defaultMaxDepth = 64;
-const defaultProducerVersion = "1.13.0";
+const defaultProducerVersion = "1.14.0";
 
 interface ProjectAnalysisSuccess {
   readonly ok: true;

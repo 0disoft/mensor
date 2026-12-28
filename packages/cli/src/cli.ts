@@ -18,6 +18,7 @@ import {
   traceImpactFiles,
   compareEvidenceFiles,
   planRolloutFiles,
+  serializeRolloutOrder,
   verifyRolloutOrderFiles,
   compareDeploymentFiles,
   type CompilerFailure,
@@ -97,6 +98,7 @@ Commands:
 Options:
   --file <path>      Select a project-relative symbol file for impact.
   --export <name>    Select an export in --file, even if unchanged.
+  --order-template         Print an editable JSON order for a planned rollout.
   --verify-order <path>    Verify a proposed rollout and rollback order.
   --baseline-index <path>  Baseline impact index for rollout.
   --current-index <path>   Current impact index for rollout.
@@ -121,6 +123,18 @@ Options:
   --help             Show this help.
 `;
 
+function rolloutOrderOptions(command: string | undefined, values: ReturnType<typeof parseArgs>["values"]) {
+  const orders = stringArray(values["verify-order"]) ?? [];
+  const template = values["order-template"] === true;
+  if (template && (command !== "rollout" || orders.length || values["explain"] === true)) {
+    return { error: "Use --order-template with rollout without --verify-order or --explain." };
+  }
+  if (orders.length && (orders.length !== 1 || !orders[0] || command !== "rollout")) {
+    return { error: "Use --verify-order once with rollout and an order path." };
+  }
+  return { template, order: orders[0] };
+}
+
 export async function runCli(options: RunCliOptions): Promise<number> {
   let parsed: ReturnType<typeof parseArgs>;
   try {
@@ -134,6 +148,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         "verify-cache": { type: "boolean" },
         file: { type: "string", multiple: true },
         export: { type: "string", multiple: true },
+        "order-template": { type: "boolean" },
         "verify-order": { type: "string", multiple: true },
         "baseline-index": { type: "string", multiple: true },
         "current-index": { type: "string", multiple: true },
@@ -216,10 +231,8 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     return 0;
   }
   const command = parsed.positionals[0];
-  const orders = stringArray(parsed.values["verify-order"]) ?? [];
-  if (orders.length && (orders.length !== 1 || !orders[0] || command !== "rollout")) {
-    return writeUsageFailure(options, "Use --verify-order once with rollout and an order path.", json, reportVersion);
-  }
+  const mode = rolloutOrderOptions(command, parsed.values);
+  if (mode.error) return writeUsageFailure(options, mode.error, json, reportVersion);
   const explain = parsed.values["explain"] === true;
   if (explain && (json || (command !== "compatibility" && command !== "rollout"))) {
     return writeUsageFailure(options, "Use --explain with compatibility or rollout without --json.", json, reportVersion);
@@ -404,13 +417,26 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     const notes: DeploymentExplanation[] | undefined = explain ? [] : undefined;
     if (command === "rollout") {
       const files = { ...inputs, baselineIndex: oldIndexes[0]!, currentIndex: newIndexes[0]! };
-      const result = orders[0] ? await verifyRolloutOrderFiles({ ...files, order: orders[0] }, notes)
+      const result = mode.order ? await verifyRolloutOrderFiles({ ...files, order: mode.order }, notes)
         : await planRolloutFiles(files, notes);
       if (!result.ok) {
         writeFailure(options, result.failure, json, reportVersion);
         return result.failure.kind === "configuration" ? 2 : 3;
       }
       const { report } = result;
+      if (mode.template && !("conflict" in report)) {
+        const template = serializeRolloutOrder(report);
+        if (template !== undefined) {
+          options.stdout(template);
+          return 0;
+        }
+        if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+        else {
+          options.stderr("Rollout " + report.status + ". No order generated. Run rollout with --explain instead of --order-template.\n");
+          for (const finding of report.findings) options.stderr(finding + "\n");
+        }
+        return report.status === "blocked" ? 1 : 2;
+      }
       if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
       else {
         if ("conflict" in report) {
