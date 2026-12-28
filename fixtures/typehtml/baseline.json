@@ -1,0 +1,291 @@
+{
+  "surfaces": [
+    {
+      "name": "@0disoft/typehtml",
+      "version": "4.9.0",
+      "bin": {
+        "typehtml": "dist/cli.js",
+        "boundary": "dist/cli.js"
+      },
+      "exports": {
+        ".": {
+          "types": "./dist/public.d.ts",
+          "import": "./dist/public.js"
+        },
+        "./v1": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./v4": {
+          "types": "./dist/v4/index.d.ts",
+          "import": "./dist/v4/index.js"
+        },
+        "./v4/browser": {
+          "types": "./dist/v4/browser.d.ts",
+          "import": "./dist/v4/browser.js"
+        },
+        "./v3": {
+          "types": "./dist/v3/index.d.ts",
+          "import": "./dist/v3/index.js"
+        },
+        "./v3/browser": {
+          "types": "./dist/v3/browser.d.ts",
+          "import": "./dist/v3/browser.js"
+        },
+        "./v2": {
+          "types": "./dist/v2/index.d.ts",
+          "import": "./dist/v2/index.js"
+        },
+        "./contract": {
+          "types": "./dist/contract/index.d.ts",
+          "import": "./dist/contract/index.js"
+        },
+        "./doctor": {
+          "types": "./dist/doctor/index.d.ts",
+          "import": "./dist/doctor/index.js"
+        },
+        "./runtime": {
+          "types": "./dist/runtime/index.d.ts",
+          "import": "./dist/runtime/index.js"
+        },
+        "./testing/idempotency": {
+          "types": "./dist/testing/idempotency.d.ts",
+          "import": "./dist/testing/idempotency.js"
+        },
+        "./testing": {
+          "types": "./dist/testing/index.d.ts",
+          "import": "./dist/testing/index.js"
+        },
+        "./browser": {
+          "types": "./dist/browser.d.ts",
+          "import": "./dist/browser.js"
+        },
+        "./fetch": {
+          "types": "./dist/fetch.d.ts",
+          "import": "./dist/fetch.js"
+        },
+        "./catalog": {
+          "types": "./dist/catalog/index.d.ts",
+          "import": "./dist/catalog/index.js"
+        },
+        "./reference/order": {
+          "types": "./dist/reference/order.d.ts",
+          "bun": "./dist/reference/order.js",
+          "default": "./dist/reference/unsupported.js"
+        },
+        "./package.json": "./package.json",
+        "./adapters/web": {
+          "types": "./dist/integrations/web.d.ts",
+          "import": "./dist/integrations/web.js"
+        },
+        "./adapters/node": {
+          "types": "./dist/integrations/node.d.ts",
+          "import": "./dist/integrations/node.js"
+        },
+        "./adapters/react": {
+          "types": "./dist/integrations/react.d.ts",
+          "import": "./dist/integrations/react.js"
+        },
+        "./adapters/svelte": {
+          "types": "./dist/integrations/svelte.d.ts",
+          "import": "./dist/integrations/svelte.js"
+        },
+        "./adapters/capture": {
+          "types": "./dist/integrations/capture.d.ts",
+          "import": "./dist/integrations/capture.js"
+        },
+        "./postgres/idempotency": {
+          "types": "./dist/adapter/postgres-receipts.d.ts",
+          "import": "./dist/adapter/postgres-receipts.js"
+        },
+        "./sqlite/idempotency": {
+          "types": "./dist/adapter/sqlite/idempotency-store.d.ts",
+          "bun": "./dist/adapter/sqlite/idempotency-store.js",
+          "default": "./dist/integrations/sqlite-unsupported.js"
+        }
+      },
+      "types": "./dist/public.d.ts",
+      "files": [
+        "dist",
+        "README.md",
+        "LICENSE",
+        "CHANGELOG.md",
+        "docs/GETTING_STARTED.md",
+        "docs/MIGRATING_V1.md",
+        "docs/MIGRATING_V2.md",
+        "docs/MIGRATING_V3.md",
+        "docs/MIGRATING_V4.md",
+        "docs/API.md",
+        "docs/FORM_INTEGRATIONS.md",
+        "docs/DEVELOPER_TOOLS.md",
+        "docs/UPLOADS.md",
+        "docs/FORM_UX.md",
+        "docs/FRAMEWORK_CAPTURE.md"
+      ]
+    },
+    {
+      "name": "@0disoft/mensor-compiler",
+      "version": "2.14.0",
+      "exports": {
+        "./hono-jsx": {
+          "types": "./dist/src/hono-jsx-form-index.d.ts",
+          "import": "./dist/src/hono-jsx-form-index.js"
+        },
+        ".": {
+          "types": "./dist/src/public.d.ts",
+          "import": "./dist/src/public.js"
+        },
+        "./migration-v1": {
+          "types": "./dist/src/index.d.ts",
+          "import": "./dist/src/index.js"
+        }
+      },
+      "files": [
+        "LICENSE",
+        "dist/src"
+      ]
+    },
+    {
+      "name": "@0disoft/mensor-cli",
+      "version": "2.14.0",
+      "bin": {
+        "mensor": "./dist/src/bin.js"
+      },
+      "exports": {
+        ".": {
+          "types": "./dist/src/public.d.ts",
+          "import": "./dist/src/public.js"
+        },
+        "./migration-v1": {
+          "types": "./dist/src/index.d.ts",
+          "import": "./dist/src/index.js"
+        }
+      },
+      "files": [
+        "LICENSE",
+        "dist/src"
+      ]
+    },
+    {
+      "name": "@0disoft/mensor-contract",
+      "version": "2.14.0",
+      "exports": {
+        ".": {
+          "types": "./dist/src/index.d.ts",
+          "import": "./dist/src/index.js"
+        },
+        "./schemas/action-lineage-v1.schema.json": "./dist/spec/action-lineage-v1.schema.json",
+        "./schemas/composition-explanation-v1.schema.json": "./dist/spec/composition-explanation-v1.schema.json",
+        "./schemas/history-explanation-v1.schema.json": "./dist/spec/history-explanation-v1.schema.json",
+        "./schemas/order-comparison-v1.schema.json": "./dist/spec/order-comparison-v1.schema.json",
+        "./schemas/composition-v1.schema.json": "./dist/spec/composition-v1.schema.json",
+        "./schemas/recovery-v1.schema.json": "./dist/spec/recovery-v1.schema.json",
+        "./schemas/recovery-batch-v1.schema.json": "./dist/spec/recovery-batch-v1.schema.json",
+        "./schemas/recovery-batch-report-v1.schema.json": "./dist/spec/recovery-batch-report-v1.schema.json",
+        "./schemas/project-contract-v1.schema.json": "./dist/spec/project-contract-v1.schema.json",
+        "./schemas/feature-contract-v1.schema.json": "./dist/spec/feature-contract-v1.schema.json",
+        "./schemas/diagnostic-report-v1.schema.json": "./dist/spec/diagnostic-report-v1.schema.json",
+        "./schemas/check-output-v2.schema.json": "./dist/spec/check-output-v2.schema.json",
+        "./schemas/form-index-v1.schema.json": "./dist/spec/form-index-v1.schema.json",
+        "./schemas/route-index-v1.schema.json": "./dist/spec/route-index-v1.schema.json",
+        "./schemas/runtime-manifest-v1.schema.json": "./dist/spec/runtime-manifest-v1.schema.json",
+        "./schemas/project-contract-v2.schema.json": "./dist/spec/project-contract-v2.schema.json",
+        "./schemas/route-index-v2.schema.json": "./dist/spec/route-index-v2.schema.json",
+        "./schemas/runtime-manifest-v2.schema.json": "./dist/spec/runtime-manifest-v2.schema.json",
+        "./schemas/check-output-v3.schema.json": "./dist/spec/check-output-v3.schema.json",
+        "./schemas/evidence-snapshot-v1.schema.json": "./dist/spec/evidence-snapshot-v1.schema.json",
+        "./schemas/action-renames-v1.schema.json": "./dist/spec/action-renames-v1.schema.json",
+        "./schemas/evidence-comparison-v1.schema.json": "./dist/spec/evidence-comparison-v1.schema.json",
+        "./schemas/impact-index-v1.schema.json": "./dist/spec/impact-index-v1.schema.json",
+        "./schemas/impact-report-v1.schema.json": "./dist/spec/impact-report-v1.schema.json",
+        "./schemas/feature-contract-v2.schema.json": "./dist/spec/feature-contract-v2.schema.json",
+        "./schemas/check-output-v4.schema.json": "./dist/spec/check-output-v4.schema.json",
+        "./schemas/runtime-manifest-v3.schema.json": "./dist/spec/runtime-manifest-v3.schema.json",
+        "./schemas/impact-index-v2.schema.json": "./dist/spec/impact-index-v2.schema.json",
+        "./schemas/evidence-snapshot-v2.schema.json": "./dist/spec/evidence-snapshot-v2.schema.json",
+        "./schemas/release-v1.schema.json": "./dist/spec/release-v1.schema.json",
+        "./schemas/review-context-v1.schema.json": "./dist/spec/review-context-v1.schema.json",
+        "./schemas/rollout-order-v2.schema.json": "./dist/spec/rollout-order-v2.schema.json"
+      },
+      "files": [
+        "LICENSE",
+        "dist/src",
+        "dist/spec"
+      ]
+    },
+    {
+      "name": "@0disoft/mensor-reference-runtime",
+      "version": "2.14.0",
+      "exports": {
+        ".": {
+          "types": "./dist/src/public.d.ts",
+          "import": "./dist/src/public.js"
+        },
+        "./migration-v1": {
+          "types": "./dist/src/index.d.ts",
+          "import": "./dist/src/index.js"
+        }
+      },
+      "files": [
+        "LICENSE",
+        "README.md",
+        "dist/src"
+      ]
+    }
+  ],
+  "manifest": {
+    "format": "typehtml-manifest/3",
+    "build": "baseline",
+    "formId": "purchase",
+    "contract": "cd8c105272d5b4056f403343a0e6571e2ba1c3ad3f43b7df04732fbe721a76fc",
+    "protocol": "typehtml-transport/4",
+    "features": [
+      "field-id/1",
+      "generation/1",
+      "atomic-commit/1",
+      "result/5"
+    ],
+    "extensions": {},
+    "actions": [
+      {
+        "id": "save",
+        "url": "/save/_th/v4/save/d0854576820e85209f629fa7d2cc8cda5239569a63e51fec2683d1c179683b41",
+        "digest": "d0854576820e85209f629fa7d2cc8cda5239569a63e51fec2683d1c179683b41",
+        "executionVersion": "1",
+        "validationDigest": "857465d6c950780515e768ea075865986fcb1440c7ec80d73744d8f8c8633922"
+      }
+    ]
+  },
+  "results": [
+    {
+      "doctor": "b92b253420791cd085803dbe79e9656a0b4083e54c0a072e1031a61660627b34",
+      "mensor": "bb9169d26ea444c3a4009902c1d24f4215dea97379c015e213b34dba90dc9d45",
+      "typehtml": "89855684dbe4c9dfa6ccc523a2272ab5ffe60f5bfcbc92d6c10acc235adea6a8"
+    },
+    {
+      "doctor": "dc1625cada89383f76dd86565d69e3d5c73bfaf78ee253d94c26e263ce13b69a",
+      "mensor": "83346e5dc58ad3b2738bec3dd4824257f3cc3ed005a4fcb26f7cee7f087c000b",
+      "typehtml": "a72e5a07816bd7106b4d13b8de537ff35bf6a289997c2e59c269750c937f2dcc"
+    },
+    {
+      "doctor": "bc1ff2eae336d1c8f99830ad715c70d61e96c3e99db318b9d9ff8331620b73ce",
+      "mensor": "c8a79bdd9aa0a1bcdf758e45579f3c846c71f83abd1b8027c6457d0d63851930",
+      "typehtml": "cbb309c7916489e8be16144e3f774c49fdebb413dd1ec3f6385532acf18fc8f4"
+    },
+    {
+      "doctor": "04e34da53a115bf1c023364909f4a528c52ef797bda1c2503f08c258aa8095e9",
+      "mensor": "0764dba67fff65e6d0f8b880a974ba3b0d1cd57b17f2de5dafd8b6777c548027",
+      "typehtml": "f0da144f6c02eb343bae3ccc5751579c4bfcc9815f36d8c2cf7c9290e1966548"
+    },
+    {
+      "doctor": "b16694c6c55a1408ffaa05eed11ea58e907be40784616fc59f56cdb5ad78fb63",
+      "mensor": "d3a7f3b6a41a461420ca7604f6e1f1a0cc964b106fe0717659ea72cb39470db5",
+      "typehtml": "e451ab87fcc2df94d667cb64fc39e05de2e9e829a7991c5fcc8de23e7562e09b"
+    },
+    {
+      "doctor": "20bb5a6b2355a349a64a7ee5e17a4d29a8a6683d19f80e80d799fb3e4c39a3f0",
+      "mensor": "de445a759822b224b027349ae11e9ea59468e31b9d049be7e268a80e95f58269",
+      "typehtml": "fa9abee1291fbb75c123bb95efe9b745bf61d68625aa17897d05e06d8208cdea"
+    }
+  ]
+}
