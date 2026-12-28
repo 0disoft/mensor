@@ -1,0 +1,90 @@
+import { verifyIdempotencyStore } from '@0disoft/typehtml/testing/idempotency';
+import { defineFormContract, idempotencyDigest, type IdempotencyStore, bindContractAction, createContractFormRouter, type DecodedContractInput, type DecodedContractInputWithUploads, type TemporaryUploadStore, type UploadedFile } from '@0disoft/typehtml/fetch';
+import { formContract } from './generated/form-definition.fetch.ts';
+import { formContract as uploadContract } from './generated-multipart/form-definition.fetch.ts';
+
+type Equal<Left, Right> = (<T>() => T extends Left ? 1 : 2) extends (<T>() => T extends Right ? 1 : 2) ? true : false;
+type Assert<T extends true> = T;
+
+const contract = await formContract;
+type Save = DecodedContractInput<typeof contract, 'save'>;
+type Preview = DecodedContractInput<typeof contract, 'preview'>;
+export type ActionIds = Assert<Equal<keyof typeof contract.actions, 'save' | 'preview'>>;
+export type SaveReason = Assert<Equal<Save['reason'], string>>;
+export type PreviewReason = Assert<Equal<Preview['reason'], string | undefined>>;
+export type RowQuantity = Assert<Equal<Save['items'][number]['quantity'], number>>;
+export type SaveDescription = Assert<Equal<Save['items'][number]['description'], string>>;
+export type PreviewDescription = Assert<Equal<Preview['items'][number]['description'], string | undefined>>;
+
+bindContractAction(contract, 'save', {
+  validateDecoded: input => ({ value: {
+    reason: input.reason.trim(), descriptions: input.items.map(row => row.description.trim()),
+  } }),
+});
+
+const multipart = await uploadContract;
+export type QuoteInputRequiresValidation = Assert<Equal<DecodedContractInput<typeof multipart, 'submit'>, unknown>>;
+export type DraftFiles = Assert<Equal<DecodedContractInputWithUploads<typeof multipart, 'draft'>['quotes'], readonly UploadedFile[]>>;
+type QuoteInput = DecodedContractInputWithUploads<typeof multipart, 'submit'>;
+export type QuoteFiles = Assert<Equal<QuoteInput['quotes'], readonly [UploadedFile, ...UploadedFile[]]>>;
+bindContractAction(multipart, 'submit', {
+  inferUploads: true,
+  validateDecoded(input) {
+    const first: UploadedFile = input.quotes[0];
+    return { value: { first } };
+  },
+});
+function isUploadedFile(value: unknown): value is UploadedFile {
+  return value !== null && typeof value === 'object'
+    && 'kind' in value && value.kind === 'typehtml-upload/1'
+    && 'field' in value && typeof value.field === 'string'
+    && 'name' in value && typeof value.name === 'string'
+    && 'type' in value && typeof value.type === 'string'
+    && 'size' in value && typeof value.size === 'number'
+    && 'stream' in value && typeof value.stream === 'function';
+}
+export function makeUploadRoute(uploadStore: TemporaryUploadStore) {
+  const form = bindContractAction(multipart, 'submit', {
+    validateDecoded(value) {
+      if (value !== null && typeof value === 'object' && 'quotes' in value && Array.isArray(value.quotes) && value.quotes.every(isUploadedFile)) {
+        return { value: { quotes: value.quotes } };
+      }
+      return { issues: [{ message: 'Expected quote files', path: ['quotes'] }] };
+    },
+  });
+  const draft = bindContractAction(multipart, 'draft', { inferUploads: true,
+    validateDecoded(input) { return { value: { receipt: input.quotes[0]?.name ?? 'draft' } }; },
+  });
+  return createContractFormRouter(multipart, {
+    allowedOrigins: ['https://fetch-contract.test'], authenticate: () => ({}), csrfToken: () => 'fixture', uploadStore,
+  }, prepare => ({ draft: prepare(draft, {
+    authorize: () => true, execute: ({ input }) => input, project: value => value, success: () => ({ location: '/draft' }),
+  }), submit: prepare(form, {
+    authorize: () => true,
+    execute: async ({ input }) => ({ receipt: await new Response(input.quotes[0]?.stream()).text() }),
+    project: value => value,
+    success: () => ({ location: '/done' }),
+  }) }));
+}
+
+export function check(store: IdempotencyStore) {
+  const digest: Promise<string> = idempotencyDigest({ fixture: true });
+  return Promise.all([digest, verifyIdempotencyStore(store, { digest: idempotencyDigest })]);
+}
+
+export async function makeKeyedRoute(store: IdempotencyStore) {
+  const keyed = await defineFormContract({ ...contract.definition, protocol: { requestKey: 'required' } });
+  const bind = (id: 'save' | 'preview') => bindContractAction(keyed, id, {
+    validateDecoded: input => ({ value: { reason: input.reason ?? '' } }),
+  });
+  return createContractFormRouter(keyed, {
+    allowedOrigins: ['https://fetch-contract.test'], authenticate: () => ({ id: 'buyer' }), csrfToken: () => 'fixture',
+  }, prepare => {
+    const register = (form: ReturnType<typeof bind>) => prepare<typeof form.input, typeof form.output, { receipt: string }>(form, {
+      authorize: () => true, execute: ({ input }) => ({ receipt: input.reason }),
+      project: value => value, success: () => ({ location: '/done' }),
+      idempotency: { store, principalScope: principal => principal.id, identifyInput: input => ({ reason: input.reason }) },
+    });
+    return { save: register(bind('save')), preview: register(bind('preview')) };
+  });
+}

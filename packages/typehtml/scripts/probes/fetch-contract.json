@@ -1,0 +1,32 @@
+{
+  "format": "typehtml-form/2",
+  "formId": "purchase",
+  "primaryActionId": "save",
+  "fields": { "reason": { "type": "string" } },
+  "collections": {
+    "items": {
+      "maxItems": 2,
+      "rowKey": "id",
+      "fields": {
+        "id": { "type": "string", "required": true, "minLength": 1, "maxLength": 64 },
+        "quantity": { "type": "integer", "required": true, "minimum": 1 },
+        "description": { "type": "string", "maxLength": 80 }
+      }
+    }
+  },
+  "limits": { "maxBytes": 512, "readTimeoutMs": 250 },
+  "actions": {
+    "preview": {
+      "path": "/purchase", "label": "Preview", "formNoValidate": true,
+      "output": { "type": "object", "additionalProperties": false, "required": ["receipt"], "properties": { "receipt": { "type": "string" } } }
+    },
+    "save": {
+      "path": "/purchase", "label": "Send",
+      "output": { "type": "object", "additionalProperties": false, "required": ["receipt"], "properties": { "receipt": { "type": "string" } } },
+      "validation": {
+        "requiredFields": ["reason"], "minRows": { "items": 1 },
+        "requiredRowFields": { "items": ["description"] }
+      }
+    }
+  }
+}

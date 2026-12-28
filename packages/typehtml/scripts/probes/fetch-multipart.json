@@ -1,0 +1,21 @@
+{
+  "format": "typehtml-form/2",
+  "formId": "attachments",
+  "primaryActionId": "submit",
+  "fields": {},
+  "uploads": { "quotes": { "multiple": true } },
+  "multipart": { "maxBytes": 4096, "maxFileBytes": 8, "maxTotalFileBytes": 8, "maxFiles": 1, "readTimeoutMs": 750 },
+  "actions": {
+    "draft": {
+      "path": "/purchase/attachments",
+      "label": "Draft",
+      "output": { "type": "object", "additionalProperties": false, "required": ["receipt"], "properties": { "receipt": { "type": "string" } } }
+    },
+    "submit": {
+      "validation": { "requiredUploads": ["quotes"] },
+      "path": "/purchase/attachments",
+      "label": "Submit",
+      "output": { "type": "object", "additionalProperties": false, "required": ["receipt"], "properties": { "receipt": { "type": "string" } } }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# The reference contract is hashed by source bytes and generated files are checked byte-for-byte.
+/docs/design/v0.5/examples/order.boundary.json text eol=lf
+/src/generated/* text eol=lf
+/scripts/probes/alpha8-wire.json text eol=lf

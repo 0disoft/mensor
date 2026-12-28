@@ -1,0 +1,10 @@
+{
+  "format": "typehtml-wire-form/1",
+  "id": "profile.save",
+  "path": "/profile",
+  "fields": {
+    "person.name": { "type": "string", "required": true, "minLength": 1, "maxLength": 80 },
+    "newsletter": { "type": "boolean" }
+  },
+  "protocol": { "requestKey": "required" }
+}

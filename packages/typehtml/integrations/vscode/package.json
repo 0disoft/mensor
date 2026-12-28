@@ -1,0 +1,52 @@
+{
+  "name": "typehtml-doctor",
+  "displayName": "TypeHTML Doctor",
+  "description": "Doctor diagnostics for explicitly configured HTML snapshots and optional editor previews",
+  "version": "0.2.0",
+  "publisher": "0disoft",
+  "private": true,
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/0disoft/typehtml.git" },
+  "engines": { "vscode": "^1.91.0", "node": ">=22" },
+  "categories": ["Linters"],
+  "main": "./dist/extension.cjs",
+  "extensionKind": ["workspace"],
+  "activationEvents": ["onLanguage:html"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": { "supported": false, "description": "Runs the workspace's locally installed TypeHTML CLI." }
+  },
+  "contributes": {
+    "commands": [{ "command": "typehtml.previewAliases", "title": "TypeHTML: Preview Field Renames" }, { "command": "typehtml.restartDoctor", "title": "TypeHTML: Restart Saved-Snapshot Doctor" }],
+    "configuration": {
+      "title": "TypeHTML",
+      "properties": {
+        "typehtml.liveHtml": {
+          "type": "boolean", "default": false, "scope": "resource",
+          "description": "Send HTML buffers in this folder to the local TypeHTML 1.27+ CLI for preview diagnostics, definitions and quick fixes. Only configured documents are analyzed."
+        },
+        "typehtml.doctorConfig": {
+          "type": "string", "default": "", "scope": "resource",
+          "description": "Doctor configuration JSON, relative to this workspace folder. Empty disables diagnostics. Only HTML snapshots listed by this config are analyzed."
+        },
+        "typehtml.cliPath": {
+          "type": "string", "default": "node_modules/@0disoft/typehtml/dist/cli.js", "scope": "resource",
+          "description": "Local TypeHTML CLI JavaScript file, relative to this workspace folder. Requires an installed TypeHTML package and Node.js 22+."
+        },
+        "typehtml.nodePath": {
+          "type": "string", "default": "node", "scope": "application",
+          "description": "Node.js 22+ executable. This setting can only be configured in user settings; arguments are not accepted."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "bun build src/extension.ts --target=node --format=cjs --external=vscode --outfile=dist/extension.cjs",
+    "typecheck": "tsc --noEmit",
+    "vscode:prepublish": "npm run typecheck && node scripts/prepare.cjs && npm run build",
+    "package": "vsce package --no-dependencies --out ../../artifacts/typehtml-vscode-0.2.0.vsix"
+  },
+  "dependencies": { "vscode-languageclient": "^12" },
+  "devDependencies": { "@types/node": "^22", "@types/vscode": "^1", "@vscode/vsce": "^4", "typescript": "^7" },
+  "overrides": { "minimatch": "^11.0.9" }
+}
