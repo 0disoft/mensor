@@ -27,8 +27,8 @@ function reject(code: string, message: string): CompileProjectFailure {
 
 // The ordinary form checker verifies linked forms. Publication must also
 // account for unlinked forms and submitters outside the form element.
-export function submissions(html: string, page: string) {
-  const stack: DefaultTreeAdapterTypes.ChildNode[] = [...parse(html).childNodes];
+export function submissions(document: DefaultTreeAdapterTypes.Document, page: string) {
+  const stack: DefaultTreeAdapterTypes.ChildNode[] = [...document.childNodes];
   const forms = new Map<string, string>();
   while (stack.length) {
     const node = stack.pop()!;
@@ -84,7 +84,7 @@ export function selectManifest(
     emitted.add(page.path);
     const digest = createContentDigest(page.html);
     let forms;
-    try { forms = submissions(page.html, page.path); }
+    try { forms = submissions(parse(page.html), page.path); }
     catch { forms = undefined; }
     if (!forms?.size) return reject("partial.page_unverified", "Cannot prove static submissions on " + page.path + ".");
     for (const [id, path] of forms) {

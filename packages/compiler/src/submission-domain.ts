@@ -55,10 +55,13 @@ function optionsOf(select: Element): string[] | undefined {
 // Native, constraint-valid submissions. Keep per-name cardinalities and
 // alternatives independent, never enumerate a Cartesian product of values.
 export function pageSubmissions(page: RuntimePage): Submission[] | undefined {
-  let routes;
-  try { routes = submissions(page.html, page.path); } catch { return; }
+  let document, routes;
+  try {
+    document = parse(page.html);
+    routes = submissions(document, page.path);
+  } catch { return; }
   if (!routes) return;
-  const index = collectElementIndex(parse(page.html).childNodes);
+  const index = collectElementIndex(document.childNodes);
   const forms = new Map<Element, Submission>();
   const radio = new Map<Submission, Map<string, RadioGroup>>();
   for (const form of index.forms) {

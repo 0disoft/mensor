@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { Parser } from "parse5";
 import { compareDeployments, compilePartialProject } from "@0disoft/mensor-compiler";
 import { serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
@@ -223,4 +224,15 @@ test("readonly checkboxes may be omitted despite required", async () => {
   input.formCodec.bindings[0].decode = { kind: "checkbox", trueValues: ["red"], missing: false };
   assert.equal(compare(version, version).status, "compatible");
   assert.equal(await submit(version, ""), 200);
+});
+
+test("route and field inspection parse each distinct page just once", t => {
+  const parse = t.mock.method(Parser, "parse");
+  const before = release();
+  const after = release({ name: "renamed" });
+  const report = compare(before, after);
+  assert.deepEqual(report.pairs.map(pair => pair.status),
+    ["compatible", "incompatible", "incompatible", "compatible"]);
+  assert.deepEqual(parse.mock.calls.map(call => call.arguments[0]),
+    [before.pages[0].html, after.pages[0].html]);
 });
