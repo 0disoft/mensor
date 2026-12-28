@@ -282,3 +282,34 @@ function expectedInspection() {
     pidsLimit: 128,
   };
 }
+
+test("invalid UTF-8 after create triggers cleanup only for an owned container", async () => {
+  for (const foreignOwner of [false, true]) {
+    const plan = sandboxPlan();
+    const fake = fakeDocker(plan, { foreignOwner });
+    const port = createDockerCliExecutionPort({
+      nonceFactory: () => nonce,
+      processRunner: async command => {
+        const response = await fake.runner(command);
+        return command.args[1] === "create"
+          ? { ...response, stdout: Uint8Array.of(255), combinedOutputBytes: 1 }
+          : response;
+      },
+    });
+    await assert.rejects(port.create(plan, path.resolve("workspace"), new AbortController().signal), /UTF-8/);
+    assert.deepEqual(fake.events, foreignOwner ? ["create", "inspect"] : ["create", "inspect", "remove"]);
+  }
+});
+
+test("a failing diagnostic sink cannot bypass uncertain create cleanup", async () => {
+  const plan = sandboxPlan();
+  const fake = fakeDocker(plan, { createFails: true });
+  const port = createDockerCliExecutionPort({
+    nonceFactory: () => nonce,
+    processRunner: fake.runner,
+    onDiagnostic() { throw new Error("diagnostic sink failed"); },
+  });
+  await assert.rejects(port.create(plan, path.resolve("workspace"), new AbortController().signal),
+    /diagnostic sink failed/);
+  assert.deepEqual(fake.events, ["create", "inspect", "remove"]);
+});
