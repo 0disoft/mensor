@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.20.0] - Release candidate
+
+[Verify several rollout orders](docs/releasing/1.20.0.md) in one CLI or compiler invocation with a shared plan and independent candidate results.
+
 ## [1.19.0] - Release candidate
 
 [Deployment option recovery](docs/releasing/1.19.0.md) identifies incorrect retention inputs and omits unrecognized deployment flag names from parser errors.

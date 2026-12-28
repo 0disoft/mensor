@@ -1,5 +1,7 @@
 # System Boundary
 
+[Batch verification](../releasing/1.20.0.md) shares one rollout analysis per call. The bounded project reader reserves candidate bytes before reading. The compiler keeps ordered results and common evidence. The CLI chooses output format and exit priority.
+
 The [deployment CLI](../releasing/1.19.0.md) separates output conflicts and command routing in deployment-options.ts from retention input checks in retention.ts. Only strict parsing can dispatch a command. After an unknown option, the CLI may read positionals again solely to choose a safe error message.
 
 [Retention analysis](../releasing/1.18.0.md) prepares the two server registries once and processes historical manifests sequentially. It reuses the directional compatibility comparison and applies scope interpretation only to the new report.

@@ -23,6 +23,8 @@ mensor impact [root] --baseline <path> --current <path> [--file <path> --export 
 mensor snapshot [root] [--config <path>] [--json]
 mensor rollout [root] --baseline-bundle <dir> --current-bundle <dir> [--verify-order <path> | --order-template] [--renames <path>] [--json | --explain | --explain-json]
 mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> [--verify-order <path> | --order-template] [--renames <path>] [--json | --explain | --explain-json]
+mensor rollout [root] --baseline-bundle <dir> --current-bundle <dir> --verify-orders <path> ... [--renames <path>] [--json]
+mensor rollout [root] --baseline <manifest> --current <manifest> --baseline-index <index> --current-index <index> --verify-orders <path> ... [--renames <path>] [--json]
 mensor retention-check [root] --baseline <manifest> --current <manifest> --retained <manifest> ... [--retained-renames <n>:<baseline|current>:<file> ...] [--full-server <baseline|current> ...] [--json | --explain]
 mensor compatibility [root] --baseline <manifest> --current <manifest> [--renames <path>] [--json | --explain | --explain-json]
 mensor compare [root] --baseline <path> --current <path> [--renames <path>] [--json]
@@ -36,6 +38,7 @@ mensor index-ts-forms [root] --source <path> --tag <identifier> [--out <path>] [
 mensor index-hono-jsx-forms [root] --source <path> --jsx-config <path> --build-config <path> --renderer <path> [--out <path>] [--json]
 ```
 
+- [--verify-orders](../releasing/1.20.0.md) accepts 1 to 50 files with a 16 MiB individual and 32 MiB total limit. Use only the table or --json (rollout-order-batch v1). Batch exits in priority order are 3 for usage or I/O, 2 for invalid inputs or manual review, 1 for conflicts or blocked plans and 0 for all verified.
 - [Deployment usage errors](../releasing/1.19.0.md) identify invalid retention options with a fixed example on stderr. Unknown deployment option names are withheld in parser errors. The JSON failure code remains cli.usage_invalid with exit 2.
 - [retention-check](../releasing/1.18.0.md) checks 1–5 previous manifests against both servers. It returns 0 for compatible, 1 for incompatible, 2 for unknown or invalid input, and 3 for I/O or internal failure. Missing POST routes are uncertain unless the relevant inventory is declared complete.
 - [--explain-json](../releasing/1.16.0.md) emits deployment-explanation v1 with command, report and notes. Use it alone as the output mode for compatibility, rollout or --verify-order. Existing exit codes and v3 error envelopes apply. For --explain-json and retention-check, duplicate keys and schema instance paths are omitted from diagnostics. Use the issue code and available offsets or schema keywords.
@@ -200,7 +203,7 @@ The failure envelope is:
   "schemaVersion": 3,
   "producer": {
     "name": "mensor",
-    "version": "1.19.0"
+    "version": "1.20.0"
   },
   "status": "error",
   "failure": {

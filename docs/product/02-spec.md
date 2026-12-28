@@ -1,5 +1,7 @@
 # Product Specification
 
+[Rollout batches](../releasing/1.20.0.md) compare up to 50 proposals for a fixed release pair. Each proposal has an independent verdict. Common evidence failures stop verification before reviewing proposals.
+
 [Deployment argument recovery](../releasing/1.19.0.md) identifies the first invalid retention option with a correction example in human output. Automation can continue using error codes.
 
 [Retained page checks](../releasing/1.18.0.md) assess earlier static pages against both server inventories independently. Operators supply the retained revisions and confirm full coverage when known. Cache expiry and rollout approval remain separate decisions.

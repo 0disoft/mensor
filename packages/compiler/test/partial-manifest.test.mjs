@@ -214,6 +214,7 @@ test("full and shared-page bundles match explicit plans, templates and verificat
     await writeFile(path.join(root,"order.json"),template.stdout);
     for (const flags of [[],["--json"],["--explain"],["--order-template"],["--explain-json"],
       ["--verify-order","order.json","--explain-json"],
+      ["--verify-orders","order.json","--verify-orders","order.json","--json"],
       ["--verify-order","order.json","--json"],["--verify-order","order.json","--explain"]]) {
       const expected = await cli("rollout",...files,...flags);
       assert.equal(expected.code,0,expected.stderr);

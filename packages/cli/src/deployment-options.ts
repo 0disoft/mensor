@@ -42,6 +42,11 @@ export function deploymentOptions(command: string | undefined, values: Values, o
 function rolloutOptions(command: string | undefined, values: Values) {
   const orders = stringArray(values["verify-order"]) ?? [];
   const template = values["order-template"] === true;
+  const batch = stringArray(values["verify-orders"]);
+  if (batch?.length && (command !== "rollout" || batch.length > 50 || batch.some(file => !file) ||
+      orders.length || template || values["config"] !== undefined || values["explain"] || values["explain-json"] || values["sarif"])) {
+    return { error: "Use rollout --verify-orders <file> 1 to 50 times with optional --json. Omit --verify-order, --order-template and explanation flags." };
+  }
   if (template && (command !== "rollout" || orders.length || values["explain"] === true)) {
     return { error: "Use --order-template with rollout without --verify-order or --explain." };
   }
@@ -55,9 +60,9 @@ function rolloutOptions(command: string | undefined, values: Values) {
         ["baseline","current","baseline-index","current-index","config"].some(key => values[key] !== undefined)) {
       return { error: "Use rollout with --baseline-bundle and --current-bundle once each, without individual paths or --config." };
     }
-    return { template, order: orders[0], bundles: { baselineBundle: left[0], currentBundle: right[0] } };
+    return { template, batch, order: orders[0], bundles: { baselineBundle: left[0], currentBundle: right[0] } };
   }
-  return { template, order: orders[0] };
+  return { template, batch, order: orders[0] };
 }
 
 export function stringArray(value: unknown): readonly string[] | undefined {

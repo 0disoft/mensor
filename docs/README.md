@@ -1,5 +1,7 @@
 # Documentation
 
+[Compare rollout candidates](releasing/1.20.0.md) using a single invocation and one row per proposal.
+
 [Correct deployment command arguments](releasing/1.19.0.md) using the first reported option and its example.
 
 [Check retained page submissions](releasing/1.18.0.md) before switching or reverting servers. See the [1.18 release review](releasing/1.18.0-review.md) for local results and outstanding release conditions.

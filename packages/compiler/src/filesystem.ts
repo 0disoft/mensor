@@ -83,10 +83,11 @@ export async function readProjectFile(
   relativePath: string,
   maxFileBytes: number,
   operations: ProjectFileOperations = nodeProjectFileOperations,
+  reserveBytes?: (size: number) => void,
 ): Promise<string> {
   const safePath = assertRelativePosixPath(relativePath, "File path");
   await assertParentPathHasNoSymlink(root, safePath, operations);
-  return readOpenedProjectFile(root, safePath, maxFileBytes, operations);
+  return readOpenedProjectFile(root, safePath, maxFileBytes, operations, undefined, reserveBytes);
 }
 
 export async function readOptionalProjectFile(root: string, relativePath: string, maxFileBytes: number) {
@@ -120,6 +121,7 @@ async function readOpenedProjectFile(
   maxFileBytes: number,
   operations: ProjectFileOperations,
   expected?: ProjectFileIdentity,
+  reserveBytes?: (size: number) => void,
 ): Promise<string> {
   let handle: ProjectFileHandle | undefined;
   let primaryError: unknown;
@@ -137,6 +139,7 @@ async function readOpenedProjectFile(
       );
     }
     assertFileSize(before.size, safePath, maxFileBytes);
+    reserveBytes?.(Number(before.size));
     const bytes = await readBounded(handle, Number(before.size));
     const after = await handle.stat();
     if (expected === undefined) {

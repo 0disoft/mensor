@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createReferenceRuntime } from "../../reference-runtime/dist/src/index.js";
 import { createPerformanceProject } from "../../../scripts/lib/performance-projects.mjs";
 import assert from "node:assert/strict";
@@ -5,7 +6,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, prepareRolloutVerification, serializeRolloutOrder, verifyRolloutOrder, traceImpact } from "@0disoft/mensor-compiler";
+import { compareDeployments, compileDeploymentArtifacts, compilePartialProject, indexProjectImpact, planRollout, prepareRolloutVerification, serializeRolloutOrder, verifyRolloutOrder, verifyRolloutOrdersFiles, traceImpact } from "@0disoft/mensor-compiler";
 import { compareEvidence, parseCheckOutputV3, parseEvidenceSnapshot, parseRuntimeManifestV2, parseImpactIndex, serializeRuntimeManifestV2 } from "@0disoft/mensor-contract";
 import { orderedComponents } from "../dist/src/rollout-graph.js";
 import { runCli } from "../../cli/dist/src/index.js";
@@ -471,6 +472,7 @@ test("all 24 orders in each direction agree with two independent narrowing POST 
   }
   const prepared = prepareRolloutVerification(inputs(a,b));
   assert.ok(prepared.ok);
+  const candidates = [], expected = [];
   const orders = permutations(routes);
   assert.equal(orders.length,24);
   for (const direction of ["forward","rollback"]) {
@@ -496,10 +498,20 @@ test("all 24 orders in each direction agree with two independent narrowing POST 
       assert.ok(result.ok,JSON.stringify(result));
       assert.equal(result.value.status,failure ? "conflict" : "verified");
       assert.deepEqual(result.value.conflict,failure ?? null);
+      const file = "candidate-" + candidates.length;
+      const text = JSON.stringify(proposed);
+      await writeFile(path.join(root,file),text);
+      candidates.push(file);
+      expected.push({number:candidates.length, digest:"sha256:"+createHash("sha256").update(text).digest("hex"),
+        status:result.value.status,conflict:result.value.conflict});
       if (!failure) accepted++;
     }
     assert.equal(accepted,6);
   }
+  const cli = await templateCli(root,inputs(a,b));
+  const batch = await cli(...batchFlags(candidates),"--json");
+  assert.equal(batch.code,1);
+  assert.deepEqual(JSON.parse(batch.stdout).candidates,expected);
 });
 
 async function templateCli(root, pair) {
@@ -555,6 +567,13 @@ test("manual and blocked plans diagnose without issuing an order", async t => {
     const report = plan(a,b);
     assert.equal(report.status,status);
     assert.equal(serializeRolloutOrder(report),undefined);
+    await writeFile(path.join(root,"empty"),JSON.stringify(orderOf(report)));
+    const batch = await cli("--verify-orders","empty","--json");
+    assert.equal(batch.code,code);
+    const doc = JSON.parse(batch.stdout);
+    assert.equal(doc.candidates[0].status,status);
+    assert.deepEqual(doc.findings,report.findings);
+    assert.deepEqual(doc.manualChecks,report.manualChecks);
     const human = await cli("--order-template");
     assert.equal(human.code,code);
     assert.equal(human.stdout,"");
@@ -693,4 +712,103 @@ test("unknown option handling distinguishes a deployment command from a root nam
     assert.match(stderr,pattern);
     assert.doesNotMatch(stderr,/private/);
   }
+});
+
+const batchFlags = files => files.flatMap(file => ["--verify-orders",file]);
+const batchSource = root => ({root,baseline:"baseline",current:"current",
+  baselineIndex:"baselineIndex",currentIndex:"currentIndex"});
+
+test("batch candidates preserve input order, isolate failures and aggregate exit priorities", async t => {
+  const {root,release} = await setup(t);
+  const a = await release(["red","blue"]), b = await release(["red"]);
+  const cli = await templateCli(root,inputs(a,b));
+  const order = orderOf(plan(a,b));
+  const text = JSON.stringify(order);
+  const bad = '{"private":1,"private":2}';
+  await writeFile(path.join(root,"ok"), text);
+  await writeFile(path.join(root,"bad"), bad);
+  await writeFile(path.join(root,"conflict"), JSON.stringify({...order,rollback:order.forward}));
+  const digest = value => "sha256:" + createHash("sha256").update(value).digest("hex");
+  const all = ["conflict","bad","absent-private","ok"];
+  for (const [orders,exit] of [[["ok"],0],[["conflict","ok"],1],[["bad","conflict","ok"],2],[all,3]]) {
+    const result = await cli(...batchFlags(orders),"--json");
+    assert.equal(result.code,exit);
+    assert.equal(result.stderr,"");
+    assert.doesNotMatch(result.stdout,/private/);
+    const doc = JSON.parse(result.stdout);
+    const api = await verifyRolloutOrdersFiles({...batchSource(root),orders});
+    assert.deepEqual(api,{ok:true,report:doc});
+    assert.equal(doc.kind,"rollout-order-batch");
+    assert.equal(doc.schemaVersion,1);
+    assert.equal(doc.candidates.length,orders.length);
+    assert.deepEqual(doc.candidates.at(-1),{number:orders.length,status:"verified",digest:digest(text),conflict:null});
+    if (exit === 3) {
+      assert.equal(doc.candidates[0].conflict.direction,"rollback");
+      assert.deepEqual(doc.candidates[1],{number:2,digest:digest(bad),status:"invalid",code:"jsonc.duplicate_key"});
+      assert.deepEqual(doc.candidates[2],{number:3,digest:null,status:"io-error",code:"path.missing"});
+    }
+  }
+  const human = await cli(...batchFlags(all));
+  assert.equal(human.code,3);
+  assert.equal(human.stderr,"");
+  assert.doesNotMatch(human.stdout,/private/);
+  assert.match(human.stdout,/1 +conflict .*rollback step 1/);
+  assert.match(human.stdout,/4 +verified/);
+  const stale = JSON.stringify({...order,current:order.baseline});
+  await writeFile(path.join(root,"stale"),stale);
+  const invalid = await cli(...batchFlags(["stale","../private","ok"]),"--json");
+  assert.equal(invalid.code,2);
+  assert.doesNotMatch(invalid.stdout,/private/);
+  assert.deepEqual(JSON.parse(invalid.stdout).candidates,[
+    {number:1,digest:digest(stale),status:"invalid",code:"schema.violation"},
+    {number:2,digest:null,status:"invalid",code:"path.invalid"},
+    {number:3,digest:digest(text),status:"verified",conflict:null},
+  ]);
+  const many = Array(50).fill("ok");
+  const limit = await cli(...batchFlags(many),"--json");
+  assert.equal(limit.code,0);
+  assert.equal(JSON.parse(limit.stdout).candidates[49].number,50);
+  for (const orders of [[],[""],Array(1),[...many,"ok"]]) {
+    const result = await verifyRolloutOrdersFiles({...batchSource(root),orders});
+    assert.equal(result.failure.code,"orders.inputs_invalid");
+  }
+  for (const extra of [["--verify-order","ok"],["--order-template"],["--explain"],["--explain-json"],
+    ["--verify-orders",""],batchFlags(many),["--config","x"]]) {
+    const usage = await cli("--verify-orders","ok",...extra);
+    assert.equal(usage.code,3);
+    assert.match(usage.stderr+usage.stdout,/--verify-orders/);
+  }
+  assert.equal((await cli("--verify-orders")).code,3);
+  const mixed = await cli("--verify-orders=ok","--order-template","--json");
+  assert.equal(mixed.code,3);
+  assert.equal(mixed.stderr,"");
+  assert.equal(JSON.parse(mixed.stdout).failure.code,"cli.usage_invalid");
+  const apiConflict = await verifyRolloutOrdersFiles({...batchSource(root),order:"ok",orders:["ok"]});
+  assert.equal(apiConflict.failure.code,"orders.inputs_invalid");
+  await writeFile(path.join(root,"baseline"),bad);
+  const common = await cli("--verify-orders","missing","--json");
+  assert.equal(common.code,2);
+  assert.equal(JSON.parse(common.stdout).failure.code,"comparison.incomparable");
+  assert.doesNotMatch(common.stdout,/private|candidates/);
+});
+
+test("batch candidate budgets count raw bytes including failed UTF-8 decoding", async t => {
+  const {root,release} = await setup(t);
+  const a = await release(["red"]);
+  const cli = await templateCli(root,inputs(a,a));
+  const text = JSON.stringify(orderOf(plan(a,a)));
+  const limit = 16 * 1024 * 1024;
+  await writeFile(path.join(root,"exact"),text.padEnd(limit));
+  await writeFile(path.join(root,"over"),text.padEnd(limit+1));
+  await writeFile(path.join(root,"encoding"),Buffer.alloc(limit,255));
+  await writeFile(path.join(root,"ok"),text);
+  const verify = async files => {
+    const result = await cli(...batchFlags(files),"--json");
+    assert.equal(result.code,3);
+    return JSON.parse(result.stdout).candidates.map(row=>row.code ?? row.status);
+  };
+  assert.deepEqual(await verify(["over","exact","exact","ok"]),
+    ["file.size_limit_exceeded","verified","verified","orders.total_limit_exceeded"]);
+  assert.deepEqual(await verify(["encoding","ok","exact","ok"]),
+    ["file.encoding_invalid","verified","orders.total_limit_exceeded","orders.total_limit_exceeded"]);
 });

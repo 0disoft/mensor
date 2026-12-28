@@ -1,3 +1,4 @@
+import { verifyCandidates, type RolloutBatch } from "./verify-orders.js";
 import { compareRetained, type RetentionInputs, type RetentionReport } from "./retention.js";
 import { verifyRolloutOrder } from "./verify-order.js";
 import { planRollout, type RolloutInputs } from "./rollout.js";
@@ -32,6 +33,7 @@ export interface RolloutBundles {
 }
 
 type RolloutSource = RolloutFiles | RolloutBundles;
+type ArtifactReader = (file: string, limit: number, reserveBytes?: (size: number) => void) => Promise<string>;
 const artifactLimit = 16 * 1024 * 1024;
 
 export function planRolloutFiles(options: RolloutSource, notes?: DeploymentExplanation[]) {
@@ -40,6 +42,19 @@ export function planRolloutFiles(options: RolloutSource, notes?: DeploymentExpla
 
 export function verifyRolloutOrderFiles(options: RolloutSource & { readonly order: string }, notes?: DeploymentExplanation[]) {
   return readRollout(options, async (inputs, read) => verifyRolloutOrder(inputs, await read(options.order, artifactLimit), notes));
+}
+
+export async function verifyRolloutOrdersFiles(options: RolloutSource & { readonly orders: readonly string[] }): Promise<
+  { readonly ok: true; readonly report: RolloutBatch } | CheckProjectFailure
+> {
+  const orders = options.orders;
+  if (!Array.isArray(orders) || orders.length < 1 || orders.length > 50 ||
+      Array.from(orders).some(file => typeof file !== "string" || !file) || "order" in options) {
+    return { ok: false, failure: { kind: "configuration", code: "orders.inputs_invalid",
+      message: "Supply 1 to 50 non-empty candidate paths without a single order." } };
+  }
+  const candidates = [...orders];
+  return readRollout(options, (inputs, read) => verifyCandidates(inputs, candidates, read));
 }
 
 function bundlePaths(directory: string) {
@@ -52,7 +67,7 @@ function bundlePaths(directory: string) {
 }
 
 async function readRollout<T>(options: RolloutSource,
-  evaluate: (inputs: RolloutInputs, read: (file: string, limit: number) => Promise<string>)
+  evaluate: (inputs: RolloutInputs, read: ArtifactReader)
     => ContractResult<T> | Promise<ContractResult<T>>,
 ): Promise<{ readonly ok: true; readonly report: T } | CheckProjectFailure> {
   let files: RolloutFiles;
@@ -142,12 +157,12 @@ export async function traceImpactFiles(options: Inputs & { readonly symbol?: Sym
 }
 
 async function readPair<T>(options: Inputs,
-  compare: (a: string, b: string, renames: string | undefined, read: (file: string, limit: number) => Promise<string>, root: string)
+  compare: (a: string, b: string, renames: string | undefined, read: ArtifactReader, root: string)
     => ContractResult<T> | Promise<ContractResult<T>>,
 ): Promise<{ readonly ok: true; readonly value: T } | CheckProjectFailure> {
   try {
     const root = await assertProjectRoot(options.root);
-    const read = (file: string, limit: number) => readProjectFile(root, file.replaceAll("\\", "/"), limit);
+    const read: ArtifactReader = (file, limit, reserveBytes) => readProjectFile(root, file.replaceAll("\\", "/"), limit, undefined, reserveBytes);
     const result = await compare(
       await read(options.baseline, artifactLimit),
       await read(options.current, artifactLimit),

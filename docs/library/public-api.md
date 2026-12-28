@@ -1,5 +1,7 @@
 # Public API
 
+The compiler exports [verifyRolloutOrdersFiles](../releasing/1.20.0.md), RolloutBatch and RolloutCandidate. Supply the same inputs as planRolloutFiles plus orders, a readonly array of 1 to 50 project-relative paths. The promise resolves to { ok: true, report: RolloutBatch } or CheckProjectFailure. Inspect every candidate status even when ok is true.
+
 The [1.19 CLI update](../releasing/1.19.0.md) leaves compiler exports and public result types unchanged. Usage errors remain in the CLI.
 
 The compiler exports `checkRetentionFiles(options: RetentionInputs)` returning a promise of `{ ok: true, report: RetentionReport }` or CheckProjectFailure. Each RetainedManifest specifies manifest and optional baselineRenames and currentRenames paths. Optional fullServers lists complete inventories. Validation failures identify the server or one-based retained position and include the target for rename errors. Use issue codes for automation. See [RetentionComparison and scope semantics](../releasing/1.18.0.md).

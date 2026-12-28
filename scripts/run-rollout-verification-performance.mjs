@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -57,8 +59,61 @@ async function fixture(size) {
   }
 }
 
+async function compareCli(inputs, orders) {
+  const root = await mkdtemp(path.join(tmpdir(), "mensor-cli-orders-"));
+  try {
+    const bin = fileURLToPath(new URL("../packages/cli/dist/src/bin.js", import.meta.url));
+    const flags = [bin, "rollout", root, "--baseline", "baseline", "--current", "current",
+      "--baseline-index", "baselineIndex", "--current-index", "currentIndex", "--json"];
+    for (const [name, text] of Object.entries(inputs)) await writeFile(path.join(root, name), text);
+    const files = orders.map((_, i) => "order-" + i);
+    for (const [i, text] of orders.entries()) await writeFile(path.join(root, files[i]), text);
+    const run = (exit, args) => {
+      const child = spawnSync(process.execPath, [...flags, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+      assert.equal(child.status, exit, child.stderr);
+      return JSON.parse(child.stdout);
+    };
+    const times = { single: [], batch: [] };
+    const batchArgs = files.flatMap(name => ["--verify-orders", name]);
+    for (let i = -4; i < 20; i++) {
+      const start = performance.now();
+      const rows = files.map((name, n) => run(n % 2, ["--verify-order", name]));
+      const middle = performance.now();
+      const batch = run(1, batchArgs);
+      const end = performance.now();
+      assert.equal(batch.candidates.length, files.length);
+      for (const [n, row] of rows.entries()) {
+        const candidate = batch.candidates[n];
+        assert.equal(candidate.number, n + 1);
+        assert.equal(candidate.status, row.status);
+        assert.deepEqual(candidate.conflict, row.conflict);
+        assert.equal(candidate.digest, "sha256:" + createHash("sha256").update(orders[n]).digest("hex"));
+        for (const key of ["baseline","current","baselineIndex","currentIndex","findings","manualChecks"]) {
+          assert.deepEqual(batch[key], row[key]);
+        }
+      }
+      if (i >= 0) {
+        times.single.push(middle - start);
+        times.batch.push(end - middle);
+      }
+      if ((i+1) % 4 === 0) console.error("CLI warmup complete, timed pairs:", i+1);
+    }
+    for (const [mode, samples] of Object.entries(times)) {
+      samples.sort((a,b) => a-b);
+      console.log(JSON.stringify({ mode, orders: files.length, median: (samples[9]+samples[10])/2, p95: samples[18] }));
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 if (mode === "generate") {
   await writeFile(file, JSON.stringify(await fixture(count)), { flag: "wx" });
+} else if (mode === "cli") {
+  const { inputs, orders, size } = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(size, 300);
+  assert.equal(count, 10);
+  await compareCli(inputs, orders.slice(0, count));
 } else {
   assert.ok(["single", "prepared"].includes(mode) && [1, 10, 50].includes(count));
   const { inputs, orders, size } = JSON.parse(await readFile(file, "utf8"));

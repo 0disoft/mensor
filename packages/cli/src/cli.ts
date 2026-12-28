@@ -22,6 +22,7 @@ import {
   planRolloutFiles,
   serializeRolloutOrder,
   verifyRolloutOrderFiles,
+  verifyRolloutOrdersFiles,
   compareDeploymentFiles,
   type CompilerFailure,
   type DeploymentExplanation,
@@ -44,6 +45,7 @@ import {
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
+import { batchExitCode, formatBatch } from "./rollout-batch.js";
 import { deploymentOptions, outputOptions, stringArray } from "./deployment-options.js";
 import { retentionOptions } from "./retention.js";
 import { explanationFailure, formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
@@ -104,6 +106,7 @@ Options:
   --file <path>      Select a project-relative symbol file for impact.
   --export <name>    Select an export in --file, even if unchanged.
   --order-template         Print an editable JSON order for a planned rollout.
+  --verify-orders <path>   Check 1 to 50 orders. Repeat per file, optionally with --json.
   --verify-order <path>    Verify a proposed rollout and rollback order.
   --baseline-bundle <dir>  Baseline deployment bundle for rollout.
   --current-bundle <dir>   Current deployment bundle instead of four file paths.
@@ -146,6 +149,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       file: { type: "string", multiple: true },
       export: { type: "string", multiple: true },
       "order-template": { type: "boolean" },
+      "verify-orders": { type: "string", multiple: true },
       "verify-order": { type: "string", multiple: true },
       "baseline-bundle": { type: "string", multiple: true },
       "current-bundle": { type: "string", multiple: true },
@@ -426,6 +430,15 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     const notes: DeploymentExplanation[] | undefined = explain || explainJson ? [] : undefined;
     if (source.rollout) {
       const files = { ...common, ...source.rollout };
+      if (mode.batch?.length) {
+        const batch = await verifyRolloutOrdersFiles({ ...files, orders: mode.batch });
+        if (!batch.ok) {
+          writeFailure(options, explanationFailure(batch.failure), json, reportVersion);
+          return batch.failure.kind === "configuration" && batch.failure.code !== "bundle.inputs_invalid" ? 2 : 3;
+        }
+        options.stdout(json ? JSON.stringify(batch.report, null, 2) + "\n" : formatBatch(batch.report));
+        return batchExitCode(batch.report);
+      }
       const result = mode.order ? await verifyRolloutOrderFiles({ ...files, order: mode.order }, notes)
         : await planRolloutFiles(files, notes);
       if (!result.ok) {
@@ -811,6 +824,10 @@ function writeUsageFailure(
     json,
     reportVersion,
   );
+  for (const arg of options.argv) {
+    if (arg === "--") break;
+    if (arg === "--verify-orders" || arg.startsWith("--verify-orders=")) return 3;
+  }
   return 2;
 }
 
