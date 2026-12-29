@@ -1,3 +1,5 @@
+import {compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";
+export {ownerMessage,type Owner,type Approval} from "./moves.js";
 export {migrateReviewed,type MigrationInput} from "./migration.js";
 import {verify as verifySignature,createPublicKey} from "node:crypto";
 import {decodeStrictJson} from "@0disoft/typehtml/contract";
@@ -7,7 +9,7 @@ import {checkReview,compileManifest,compileAction,immutable,renderForm,type Proj
 export function parseProject(text:string){
   return decodeStrictJson(text,{integerOnly:true,maxBytes:1048576,maxDepth:32});
 }
-const policy="mensor-3.0.0";
+const policy="mensor-3.1.0";
 export async function analyzeProject(source:unknown){
   const manifest=await compileManifest(source);
   const diagnostics:{action:string;source:string;code:string}[]=[];
@@ -65,9 +67,10 @@ export async function buildRevision(source:unknown,baseline:unknown){
   const order={schemaVersion:3,forward,rollback:[...forward].reverse()};
   const recovery={schemaVersion:2,start,target,rollback:start};
   const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
-  const marker={schemaVersion:2,context,order,recovery,compiler:"3.0.0",codec:"typehtml-transport/4",
+  const marker={schemaVersion:2,context,order,recovery,compiler:"3.1.0",codec:"typehtml-transport/4",
     baselineDigest:await hash(before),currentDigest:await hash(after)};
-  return immutable({releaseId:await hash(marker),marker,before,after});
+  const moves=await compareMoves(left.project,right.project);
+  return immutable({releaseId:await hash(marker),marker,before,after,moves});
 }
 export type Revision=Awaited<ReturnType<typeof buildRevision>>;
 export interface Observation {
@@ -81,8 +84,9 @@ export interface Review {
   evidence:Record<string,Verification>;
   observation?:Observation;
   signature?:string;
+  approvals?:Approval[];
 }
-export interface Trust {environment:string;observer:string;publicKey:string}
+export interface Trust {environment:string;observer:string;publicKey:string;owners?:Owner[];revoked?:string[]}
 
 type Outcome=Observation["results"][number]["forward"];
 type Stage="registration"|"forward"|"rollback";
@@ -117,6 +121,10 @@ export function assertReview(value:unknown):asserts value is Review {
   checkReview(value);
 }
 export async function reviewRelease(source:unknown,baseline:unknown,input:Review,trust:Trust){
+  return (await selectRouting(source,baseline,input,trust)).review;
+}
+
+export async function selectRouting(source:unknown,baseline:unknown,input:Review,trust:Trust){
   const supplied=structuredClone(input);
   assertReview(supplied);
   const revision=await buildRevision(source,baseline);
@@ -159,11 +167,22 @@ export async function reviewRelease(source:unknown,baseline:unknown,input:Review
       }
     }
   }
+  const {rows,created,retired}=revision.moves;
+  if(created.length||retired.length) reasons.add("unsupported-transition");
+  const approvals=supplied.approvals??[];
+  if(approvals.some(a=>!rows.some(row=>row.moveId===a.moveId))) throw new TypeError("Unknown move.");
+  const transfers=[];
+  for(const row of rows){
+    const decision=await authorizeMove(row,releaseId,environment,trust.owners??[],approvals,trust.revoked??[]);
+    transfers.push(decision);
+    if(decision.status!=="approved") reasons.add(row.id+":move-"+decision.status);
+    if(["conflict","invalid","revoked"].includes(decision.status)) blocked=true;
+  }
   const proofs=[];
   for(const entry of active){
     const {action:a}=entry,id=a.persistentId;
     const prior=old.find(e=>e.action.persistentId===id);
-    if(!prior||prior.planId!==entry.planId||prior.action.scope!==a.scope) reasons.add(id+":unsupported-transition");
+    if(!prior||(prior.planId!==entry.planId&&!transfers.some(t=>t.action===id&&t.status==="approved"))||prior.action.scope!==a.scope) reasons.add(id+":unsupported-transition");
     const config=evidence[id];
     if(!config||!Object.hasOwn(evidence,id)||!config.evidence?.length){reasons.add(id+":missing-evidence");continue;}
     if(config.environment!==environment||config.build!==marker.context.current){reasons.add(id+":foreign-build");continue;}
@@ -187,8 +206,9 @@ export async function reviewRelease(source:unknown,baseline:unknown,input:Review
     }
   }
   if(observation && observation.expiresAt<=Date.now()) reasons.add("stale-observation");
-  const body={schemaVersion:2,releaseId,context:marker.context,environment,observer:trust.observer,
+  const routing=blocked||reasons.size?before.snapshot.manifest:after.snapshot.manifest;
+  const body={schemaVersion:2,transfers,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
     observationId,expiresAt:observation?.expiresAt??null,policy,scope:"deployment-and-recovery",
     status:blocked?"blocked":reasons.size?"hold":"checks-passed",reasons:[...reasons],proofs};
-  return immutable({...body,reviewId:await hash(body)});
+  return immutable({review:{...body,reviewId:await hash(body)},manifest:routing});
 }

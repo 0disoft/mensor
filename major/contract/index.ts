@@ -1,4 +1,4 @@
-import {projectSchema,reviewSchema} from "./schema.js";
+import {projectSchema,reviewSchema,registrySchema} from "./schema.js";
 export {projectSchema,featureSchema} from "./schema.js";
 import { Ajv } from "ajv";
 import { defineForm, hash, formProps, type Fields, type Graph, type Plan } from "@0disoft/typehtml/v4";
@@ -18,6 +18,8 @@ export interface Project {
   features:{version:3;id:string;actions:Action[]}[];
 }
 
+export interface Owner {feature:string;provider:string;owner:string;publicKey:string}
+export const validRegistry=new Ajv({strict:true,ownProperties:true}).compile<{owners:Owner[];revoked:string[]}>(registrySchema);
 const validateReview=new Ajv({strict:true,ownProperties:true}).compile(reviewSchema);
 export function checkReview(value:unknown){
   if(!validateReview(value)) throw new TypeError("Invalid review input at "+(validateReview.errors?.[0]?.instancePath||"/"));

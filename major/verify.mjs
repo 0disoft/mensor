@@ -4,7 +4,7 @@ import {generateKeyPairSync,sign} from "node:crypto";
 import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
-import {migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
+import {selectRouting,ownerMessage,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
 import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
 import {compileManifest,compileAction} from "@0disoft/mensor-contract";
 import {analyzeProject,parseProject,buildRevision,reviewRelease} from "@0disoft/mensor-compiler";
@@ -245,4 +245,117 @@ test("legacy import requires reviewed identities, paused writes and a rollback f
       assert.equal((await current(old,plan,id)).writer,"paused");
     }
   }
+});
+
+test("one-to-one moves require both owners, real probes and a non-revoked decision",async()=>{
+  const source=structuredClone(order);
+  source.generation=2;
+  source.retired=["orders","orderForm"];
+  source.features[0].id="checkout";
+  const action=source.features[0].actions[0],id=action.persistentId;
+  Object.assign(action,{formId:"checkoutForm",path:"/checkout",name:"pay"});
+  Object.assign(action.fields[0],{name:"amount",wire:"f18"});
+  const revision=await buildRevision(source,order);
+  const {releaseId,moves,before,after}=revision;
+  assert.equal(moves.rows.length,1);
+  const move=moves.rows[0];
+  assert.deepEqual(move.fields,[{id:"quantity",logicalName:{from:"qty",to:"amount"},wire:{from:"f17",to:"f18"}}]);
+  assert.equal(move.from.path,"/orders");
+  assert.equal(move.to.path,"/checkout");
+  const build=after.snapshot.manifest.buildId,environment="ci";
+  const {graph,plan}=await compileAction(action,2);
+  const evidence={[id]:{format:"typehtml-verify/8",build,environment,drafts:[],extensions:{},
+    evidence:[{format:"typehtml-evidence/3",build,environment,contract:graph.digest,action:id,actionDigest:plan.digest,
+      extensions:{},kind:"template",html:after.snapshot.templates[id]}]}};
+  const keys=generateKeyPairSync("ed25519");
+  const pem=pair=>pair.publicKey.export({format:"pem",type:"spki"});
+  const owners=[],approvals=[];
+  for(const feature of ["orders","checkout"]){
+    const pair=generateKeyPairSync("ed25519"),owner=feature+"Lead";
+    owners.push({feature,provider:"shop",owner,publicKey:pem(pair)});
+    const message=await ownerMessage(releaseId,environment,move.moveId,owner);
+    approvals.push({owner,moveId:move.moveId,signature:sign(null,Buffer.from(message),pair.privateKey).toString("base64")});
+  }
+  const trust={environment,observer:"runner",publicKey:pem(keys),owners};
+  const observation=await collectObservation(revision,environment,"runner",evidence,60000,async(stage,entry)=>{
+    const rollback=stage==="rollback";
+    const manifest=(rollback?before:after).snapshot.manifest;
+    const app=await createReferenceRuntime({...options,manifest,handlers:{"buy@1":ctx=>"/receipt/"+(rollback?ctx.input.qty:ctx.input.amount)}});
+    const url=entry.transport.action;
+    if(stage==="registration") assert.match(await (await app.fetch(new Request(origin+url))).text(),/name="f18"/);
+    else {
+      const res=await app.fetch(make(url,"_bc_csrf=test-token&"+(rollback?"f17":"f18")+"=3"));
+      assert.equal(res.status,303);
+      assert.equal(res.headers.get("location"),"/receipt/3");
+    }
+    return "passed";
+  });
+  const input={environment,evidence,observation,approvals,
+    signature:sign(null,Buffer.from(await hash(observation)),keys.privateKey).toString("base64")};
+  const review=(patch={},config={})=>reviewRelease(source,order,{...input,...patch},{...trust,...config});
+  for(const revoked of [[],[move.moveId]]){
+    const {manifest}=await selectRouting(source,order,input,{...trust,revoked});
+    const active=await createReferenceRuntime({...options,manifest});
+    const oldUrl=origin+before.snapshot.manifest.actions[0].transport.action;
+    const newUrl=origin+after.snapshot.manifest.actions[0].transport.action;
+    assert.equal((await active.fetch(new Request(oldUrl))).status,revoked.length?200:404);
+    assert.equal((await active.fetch(new Request(newUrl))).status,revoked.length?404:200);
+  }
+  const pass=await review();
+  assert.equal(pass.status,"checks-passed",JSON.stringify(pass.reasons));
+  assert.equal(pass.routing.generation,2);
+  assert.deepEqual(pass.transfers[0].owners,["ordersLead","checkoutLead"]);
+  for(const [result,status] of [
+    [await review({approvals:approvals.slice(1)}),"hold"],
+    [await review({approvals:[...approvals,approvals[0]]}),"blocked"],
+    [await review({approvals:[approvals[0],{...approvals[1],signature:approvals[0].signature}]}),"blocked"],
+    [await review({},{revoked:[move.moveId]}),"blocked"],
+    [await review({},{owners:[...owners,owners[0]]}),"blocked"],
+    [await review({evidence:{}}),"hold"]
+  ]){
+    assert.equal(result.status,status);
+    assert.equal(result.routing.buildId,before.snapshot.manifest.buildId);
+  }
+  mkdirSync("move",{recursive:true});
+  for(const [name,value] of Object.entries({source,order,input})) writeFileSync("move/"+name+".json",JSON.stringify(value));
+  writeFileSync("move.pem",trust.publicKey);
+  for(const revoked of [[],[move.moveId]]){
+    writeFileSync("owners.json",JSON.stringify({owners,revoked}));
+    const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","review",
+      "move/source.json","move/order.json","move/input.json"],{encoding:"utf8",env:{...process.env,
+      MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:"runner",MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/move.pem",
+      MENSOR_OWNERS_FILE:process.cwd()+"/owners.json"}});
+    assert.equal(cli.status,revoked.length?1:0,cli.stdout+cli.stderr);
+    assert.equal(JSON.parse(cli.stdout).routing.generation,revoked.length?1:2);
+  }
+});
+
+test("names never revive retired identities or authorize a wire collision",async()=>{
+  const source=structuredClone(order);
+  source.generation=2;
+  const a=source.features[0].actions[0];
+  a.fields[0].name="amount";
+  const renamed=await buildRevision(source,order);
+  assert.equal(renamed.moves.rows[0].fields[0].wire,null);
+  assert.equal(renamed.moves.rows[0].status,"review");
+  const renamedEdit=structuredClone(mixed);
+  renamedEdit.generation=2;
+  renamedEdit.features[0].actions[1].fields[0].name="amount";
+  assert.equal((await buildRevision(renamedEdit,mixed)).moves.rows[0].status,"manual");
+  assert.deepEqual(renamed.moves.created,[]);
+  source.retired=[post.persistentId,post.formId,"quantity"];
+  a.persistentId="act_00000003";
+  a.formId="replacement";
+  a.fields[0].id="count";
+  const replaced=await buildRevision(source,order);
+  assert.deepEqual(replaced.moves,{created:[a.persistentId],retired:[post.persistentId],rows:[]});
+  await assert.rejects(buildRevision({...order,generation:3},source),/Retired identity/);
+  const base=structuredClone(order);
+  base.features[0].actions[0].fields.push({...post.fields[0],id:"extra",name:"extraQty",wire:"f18"});
+  const swapped=structuredClone(base);
+  swapped.generation=2;
+  const fields=swapped.features[0].actions[0].fields;
+  fields[0].wire="f18";
+  fields[1].wire="f17";
+  assert.equal((await buildRevision(swapped,base)).moves.rows[0].status,"conflict");
 });
