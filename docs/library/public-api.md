@@ -401,3 +401,5 @@ The [3.1 compiler](../releasing/3.1.0.md) adds ownerMessage and selectRouting. b
 [3.7](../releasing/3.7.0.md) adds compiler createProjectAnalyzer, AnalysisScope and AnalysisMode plus contract recompileManifest. The analyzer starts in shadow mode and supports analyze, review, reviewDeployment and clear.
 
 [3.8](../releasing/3.8.0.md) adds sqliteHistory and Retention under @0disoft/mensor-reference-runtime/history. Its store opts into private DocumentState.journal capture. Only trusted server code may call preview, publish, restore, replay and undoDraft.
+
+[3.9](../releasing/3.9.0.md) adds rehearseRecovery and RecoveryFixture at @0disoft/mensor-reference-runtime/rehearsal. The server-side API returns a shadow result with approved set to false. The queue entry point retains openQueueJournal and Checkpoint.

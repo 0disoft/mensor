@@ -303,3 +303,5 @@ The [3.4 receipt protocol](../releasing/3.4.0.md) relies on a shared atomic docu
 [3.7](../releasing/3.7.0.md) keeps static analysis and template proof reuse in process. A trusted host declares custom field reads. Every deployment still verifies signatures, ownership, registrations and recovery evidence.
 
 [3.8](../releasing/3.8.0.md) keeps private patches and compressed receipts in the runtime SQLite database. The operator supplies the complete generation, provider and reconnect inventory. Compiler evidence receives no document journal.
+
+[3.9](../releasing/3.9.0.md) reuses the signed release and partial deployment checks, browser queue transitions, writer fences and SQLite history in an isolated runtime. No production provider adapter, business handler or database is accepted by the rehearsal.

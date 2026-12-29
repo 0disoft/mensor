@@ -676,3 +676,5 @@ The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for sca
 [3.7](../releasing/3.7.0.md) lets teams compare incremental checks with full results before opting in. Unknown custom validator reads trigger full analysis.
 
 [3.8](../releasing/3.8.0.md) packs only history released by every retention constraint. Unknown inventory or insufficient savings keeps the current representation. Undo creates a new guarded edit and retains prior receipts.
+
+[3.9](../releasing/3.9.0.md) reports the first failed recovery step and affected forms. Missing observations hold the release. A successful isolated replay still requires independent consumer trials and the existing release checks.

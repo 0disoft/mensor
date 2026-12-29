@@ -333,3 +333,5 @@ See [3.6 provider deployment](docs/releasing/3.6.0.md) for signed route assignme
 See [3.7 incremental verification](docs/releasing/3.7.0.md) to compare a long-lived analyzer against full checks.
 
 See [3.8 SQLite history](docs/releasing/3.8.0.md) for opt-in recovery journals, retention checks and the storage trial.
+
+See the [3.9 recovery rehearsal](docs/releasing/3.9.0.md) to replay a partial writer change, a delayed receipt and offline recovery without deploying.
