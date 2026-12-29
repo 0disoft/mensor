@@ -343,3 +343,5 @@ For [3.1 moves](docs/releasing/3.1.0.md), verify owner signatures, revoked routi
 For [3.2](docs/releasing/3.2.0.md), test both submission directions, stopped issuance, CSRF rotation and retained Chrome tabs. Use mensor rollout for the dual-routing gate.
 
 For [3.3](docs/releasing/3.3.0.md), run the Chrome IndexedDB scenario with two tabs, lost acknowledgement, restart, verified partial progress and restoration.
+
+For [3.4](docs/releasing/3.4.0.md), verify all four SQLite child-process exit points, writer rotation, revoked access and browser receipt lookup.

@@ -391,3 +391,5 @@ The [3.1 compiler](../releasing/3.1.0.md) adds ownerMessage and selectRouting. b
 [3.2](../releasing/3.2.0.md) adds an optional cross probe to collectObservation, rollout results and createRolloutRuntime via the reference runtime's /rollout export.
 
 [3.3](../releasing/3.3.0.md) adds optional following patches to documents.draft, prepareQueueTransfer in /handoff and browser-only openQueueJournal in /queue under the reference runtime.
+
+[3.4](../releasing/3.4.0.md) adds optional receipts settings and document lookup, pauseWriter and adoptWriter methods. Existing callers retain duplicate rejection.

@@ -293,3 +293,5 @@ The [3.1 ownership registry](../releasing/3.1.0.md) belongs to trusted deploymen
 The [3.2 rollout runtime](../releasing/3.2.0.md) controls one process. Operators coordinate cohorts, replicas, evidence refresh and the retention deadline.
 
 The [3.3 journal](../releasing/3.3.0.md) serializes queue claims in one IndexedDB partition. The host fences old senders and supplies authoritative document and actor information.
+
+The [3.4 receipt protocol](../releasing/3.4.0.md) relies on a shared atomic document store. Host operators fence older writers and reconcile pending work before rotation.
