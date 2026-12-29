@@ -63,6 +63,12 @@ export async function providerPlan(previous:Manifest,current:Manifest,config?:Pr
   }
   const writers=routes.filter(r=>r.role==="writer");
   if(writers.some(w=>!w.storage)) issues.add("missing-writer-boundary");
+  const stores=new Map<string,string>();
+  for(const writer of writers){
+    if(!writer.storage) continue;
+    if(stores.has(writer.action)&&stores.get(writer.action)!==writer.storage) issues.add("unshared-writer-boundary");
+    stores.set(writer.action,writer.storage);
+  }
   if(new Set(writers.map(w=>w.provider)).size>1&&new Set(writers.map(w=>w.storage)).size!==1)
     issues.add("unshared-writer-boundary");
   const digest=await hash(registry);

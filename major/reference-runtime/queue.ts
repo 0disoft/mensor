@@ -92,7 +92,7 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
       return transaction(copy,prior=>{
         fresh(copy);
         if(copy.verifiedOffset!==0) throw new Error("Resume the existing queue.");
-        if(prior&&(prior.state!=="complete"||prior.lastCommit>copy.lastCommit||prior.transfer.id===copy.id))
+        if(prior&&((prior.state!=="complete"&&prior.state!=="restored")||prior.lastCommit>copy.lastCommit||prior.transfer.id===copy.id))
           throw new Error("A queue already owns this document.");
         return {transfer:copy,state:"staged",offset:0,lastCommit:copy.lastCommit};
       });
@@ -102,7 +102,7 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
       return update(copy,current=>{
         fresh(copy);
         if(copy.verifiedOffset!==0||current.state!=="staged"||current.lastCommit!==copy.lastCommit) throw new Error("Queue is not staged.");
-        return {...current,state:"active",transfer:copy};
+        return {...current,state:"active",transfer:{...current.transfer,expiresAt:copy.expiresAt}};
       });
     },
     refresh(item:Transfer){

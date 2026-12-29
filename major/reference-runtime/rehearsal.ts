@@ -149,7 +149,7 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
     await stale(previous,queued.edit);
     forms=[edit.action.formId!];
     const transfer=await prepareQueueTransfer(source,baseline,full,trust,queued,head,actor);
-    if(transfer.status!=="ready") return report("hold",transfer.reason);
+    if(transfer.status!=="ready") return report(transfer.reason==="invalid-destination-values"?"blocked":"hold",transfer.reason);
     await journal.stage(transfer);
     await journal.activate(transfer);
     stage="late-response";
@@ -165,8 +165,10 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
     stage="rollback";
     const restoredQueue=await journal.restore(transfer);
     assertStep(restoredQueue.state==="restored"&&restoredQueue.offset===0);
+    forms=next.actions.filter(e=>deployment.forward.includes(e.action.atomicGroup)).map(e=>e.action.formId!);
     await controller.rollback();
     assertStep(await hash([...routes])===original);
+    forms=[edit.action.formId!];
     const restored=await host(rollback);
     head=await rotate(current,restored);
     await stale(current,transfer.pending[0]!.edit);

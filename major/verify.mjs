@@ -63,6 +63,16 @@ test("closed v3 declarations, identity and release boundaries",async()=>{
   assert.equal((await analyzeProject(external)).report.status,"manual");
   const cli="node_modules/@0disoft/mensor-cli/bin.js";
   const run=(...argv)=>spawnSync(process.execPath,[cli,...argv],{encoding:"utf8"});
+  for(const name of ["cli","compiler","contract","reference-runtime"]){
+    const pkg=JSON.parse(readFileSync("node_modules/@0disoft/mensor-"+name+"/package.json","utf8"));
+    assert.equal(pkg.version,revision.marker.compiler);
+  }
+  assert.equal(run("--version").stdout.trim(),revision.marker.compiler);
+  assert.equal(revision.marker.context.policy,"mensor-"+revision.marker.compiler);
+  const missingTrust=spawnSync(process.execPath,[cli,"review","order.json","order.json","legacy.json"],
+    {encoding:"utf8",env:{...process.env,MENSOR_OBSERVER:"",MENSOR_PROVIDERS_FILE:""}});
+  assert.equal(missingTrust.status,3);
+  assert.match(JSON.parse(missingTrust.stdout).detail,/MENSOR_OBSERVER/);
   const check=run("check","order.json");
   assert.equal(check.status,0,check.stderr+check.stdout);
   assert.deepEqual(JSON.parse(check.stdout),analysis.report);
@@ -288,12 +298,18 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       assert.notEqual(incompatible.releaseId,registered.releaseId);
       assert.notEqual((await reviewDeployment(source,baseline,payload,{...trust,providers:separateWriters})).status,"checks-passed");
       const oldDocs=previousApp.documents(edit.persistentId),newDocs=app.documents(edit.persistentId);
+      for(const binding of separateWriters.bindings) if(binding.role==="writer") binding.provider="sameWriter";
+      const splitStore=await buildRevision(source,baseline,separateWriters);
+      assert.ok(splitStore.providers.policy.issues.includes("unshared-writer-boundary"));
       const from=await oldDocs.initialize("offline","epoch",initial);
       const target=await newDocs.initialize("offline","epoch",initial);
       const draft=oldDocs.draft(from,"unsent",intent);
       const original=JSON.stringify(draft);
       const proof=await signed(observation);
       const prepare=(item,doc=target)=>prepareQueueTransfer(source,baseline,proof,trust,item,doc,"user");
+      const invalid=oldDocs.draft(from,"invalid",[{...intent[0],change:{...intent[0].change,values:["51"]}}]);
+      assert.deepEqual(await prepare(invalid),{status:"hold",reason:"invalid-destination-values"});
+      assert.equal((await newDocs.read("offline")).data.commit,0);
       const transfer=await prepare(draft);
       assert.equal(transfer.status,"ready",transfer.reason);
       assert.equal(JSON.stringify(draft),original);
@@ -335,7 +351,7 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       assert.equal(response.status,200);
       assert.deepEqual(await response.json(),transfer.pending[0].receipt);
       assert.equal((await prepare(draft,await newDocs.read("offline"))).reason,"receipt-reconciliation-required");
-      writeFileSync("offline.json",JSON.stringify({transfer,manifest:after.snapshot.manifest}));
+      writeFileSync("offline.json",JSON.stringify({transfer,replacement:await prepare(second),manifest:after.snapshot.manifest}));
       const editSession=createProjectAnalyzer("incremental");
       await editSession.review(source,baseline,await signed(observation),trust,scopeFor(mixed));
       const config=evidence[edit.persistentId];
@@ -369,14 +385,20 @@ test("legacy import requires reviewed identities, paused writes and a rollback f
   const old=legacyStore();
   const app=await createReferenceRuntime({...options,manifest:await compileManifest(migration.project),store:memoryStore()});
   const docs=app.documents(persistentId);
-  for(const id of ["unchanged","changed"]){
+  for(const id of ["unchanged","changed","uncertain"]){
     await initialize(old,plan,snapshot(plan,{documentId:id,epoch:"epoch"},initial));
     await assert.rejects(docs.importPaused(old,plan,id,(await current(old,plan,id)).version));
     await pauseWrites(old,plan,id);
     const paused=await current(old,plan,id);
     const saved=await docs.importPaused(old,plan,id,paused.version);
     assert.deepEqual(saved.data.entries,paused.snapshot.entries);
-    if(id==="unchanged"){
+    if(id==="uncertain"){
+      const pending=docs.draft(saved,"interrupted",intent);
+      await assert.rejects(docs.commit(pending.edit,"user",async()=>{throw new Error("lost");},async()=>true),/lost/);
+      assert.ok((await docs.read(id)).pending);
+      await assert.rejects(docs.fenceForRollback(id,saved.legacy.digest),/reconciliation/);
+      assert.equal((await current(old,plan,id)).writer,"paused");
+    }else if(id==="unchanged"){
       await docs.fenceForRollback(id,saved.legacy.digest);
       await assert.rejects(docs.read(id));
       await resumeWrites(old,plan,id);
@@ -1130,6 +1152,14 @@ test("history respects independent retention fences, CAS, archive recovery and d
     rules.undo=23;
     assert.equal((await preview()).reason,"below-savings-target");
     rules.undo=3;
+    const row=db.prepare("SELECT data FROM mensor_documents_v1").get().data;
+    const corrupt=JSON.parse(row);
+    corrupt.journal.patches.at(-1).batchId="otherBatch";
+    const replace=db.prepare("UPDATE mensor_documents_v1 SET data=?");
+    replace.run(JSON.stringify(corrupt));
+    await assert.rejects(history.replay(target,id,24),/History mismatch/);
+    await assert.rejects(history.undoDraft(target,id,"bad"),/History mismatch/);
+    replace.run(row);
     const report=await preview();
     assert.equal(report.through,21);
     assert.ok(!JSON.stringify(report).includes(id));
@@ -1235,6 +1265,7 @@ test("shadow rehearsal fences the rollback writer and never approves external de
   assert.equal(short.stage,"compact");
   const rejected=await run({...fixture,offline:change(51)});
   assert.equal(rejected.status,"blocked",JSON.stringify(rejected));
-  assert.equal(rejected.stage,"reconnect");
+  assert.equal(rejected.stage,"partial");
+  assert.equal(rejected.reason,"invalid-destination-values");
   assert.deepEqual(rejected.forms,[edit.formId]);
 },30000);

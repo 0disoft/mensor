@@ -103,7 +103,7 @@ export function documents(entry:Entry,plan:Plan,store:Store){
     },
     async fenceForRollback(id:string,sourceDigest:string){
       const doc=await read(id);
-      if(!doc.legacy||doc.legacy.digest!==sourceDigest||doc.legacy.commit!==doc.data.commit||doc.receipts.length)
+      if(doc.pending||!doc.legacy||doc.legacy.digest!==sourceDigest||doc.legacy.commit!==doc.data.commit||doc.receipts.length)
         throw new Error("Reverse migration and receipt reconciliation required.");
       if(!await store.exchange(key(target.scope,id),doc,{...doc,paused:true,revision:doc.revision+1}))
         throw new Error("Concurrent write during rollback.");

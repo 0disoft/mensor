@@ -180,5 +180,15 @@ try{
   },transfer);
   assert.equal(restored.state,"restored");
   assert.deepEqual(restored.transfer.original,transfer.original);
+  const {replacement}=JSON.parse(readFileSync("offline.json","utf8"));
+  assert.equal(replacement.status,"ready");
+  await rollback.evaluate(async item=>{
+    const {openQueueJournal}=await import("/journal.js");
+    window.queue=await openQueueJournal("user");
+    await window.queue.stage(item);
+    await window.queue.activate(item);
+  },replacement);
+  await assert.rejects(rollback.evaluate(item=>window.queue.sendNext(item,async()=>item.pending[0].receipt),transfer),/Stale/);
+  assert.equal((await rollback.evaluate(item=>window.queue.read(item),replacement)).state,"active");
   console.log("Chrome IndexedDB: offline staging, rollback, concurrent tabs, lost reply and restart passed.");
 }finally{await browser?.close();server.closeAllConnections();server.close();}

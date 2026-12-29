@@ -1,4 +1,4 @@
-import {applyPatch,checkSnapshot,hash,openEditQueue,type Patch} from "@0disoft/typehtml/v4";
+import {applyPatch,checkSnapshot,decode,hash,openEditQueue,type Patch} from "@0disoft/typehtml/v4";
 import {compileAction,immutable} from "@0disoft/mensor-contract";
 import {selectRouting,type Review,type Trust} from "@0disoft/mensor-compiler";
 import {binding,envelope,same} from "./binding.js";
@@ -56,7 +56,10 @@ export async function prepareQueueTransfer(source:unknown,baseline:unknown,input
         baseCommit:startCommit+index,changes:prior.changes.map(op=>({...op,
           change:{...op.change,name:wire(op.change.name)},
           reads:Object.fromEntries(Object.entries(op.reads).map(([k,v])=>[wire(k),v]))}))};
-      if(index>=verifiedOffset) base={...applyPatch(next,base,converted),commit:base.commit+1};
+      if(index>=verifiedOffset){
+        base={...applyPatch(next,base,converted),commit:base.commit+1};
+        if(decode(next,base.entries).issues.length) return hold("invalid-destination-values");
+      }
       const edit=envelope(to,converted);
       const receipt:Receipt={...after,format:"mensor-receipt/1",batch:converted.batchId,actor,
         commit:startCommit+index+1,digest:await hash(edit),epoch:base.epoch,documentId:base.documentId,

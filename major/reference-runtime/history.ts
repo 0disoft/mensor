@@ -123,6 +123,19 @@ export function sqliteHistory(db:Database,protect:(head:Head)=>Retention){
     if(plan.digest!==entry.planId) throw mismatch();
     checkSnapshot(plan,doc.data);
     await checkLedger(doc);
+    const log=doc.journal;
+    if(log){
+      const offset=log.base.commit-(doc.legacy?.commit??0);
+      if(offset<0||log.base.commit+log.patches.length!==doc.data.commit) throw mismatch();
+      const patches=log.patches;
+      for(const [i,patch] of patches.entries()){
+        const receipt=doc.receipts[offset+i];
+        if(!receipt) throw mismatch();
+        const edit={...envelope(entry,patch),generation:receipt.generation,planId:receipt.planId};
+        if(receipt.batch!==patch.batchId||patch.contractDigest!==receipt.planId||
+          patch.baseCommit!==log.base.commit+i||await hash(edit)!==receipt.digest) throw mismatch();
+      }
+    }
     return {address,doc,raw,plan};
   }
   function policy(doc:DocumentState){
@@ -171,13 +184,6 @@ export function sqliteHistory(db:Database,protect:(head:Head)=>Retention){
       const start=report.through-log.base.commit-segment.count;
       const patches=[...log.patches];
       for(const [i,patch] of copy.patches.entries()) patches[start+i]=patch;
-      for(const [i,patch] of patches.entries()){
-        const receipt=doc.receipts[i];
-        if(!receipt) throw mismatch();
-        const edit={...envelope(entry,patch),generation:receipt.generation,planId:receipt.planId};
-        if(receipt.batch!==patch.batchId||patch.contractDigest!==receipt.planId||
-          patch.baseCommit!==log.base.commit+i||await hash(edit)!==receipt.digest) throw mismatch();
-      }
       if(await hash(replay(plan,{...doc,journal:{...log,patches}},doc.data.commit))!==await hash(doc.data)) throw mismatch();
       db.exec("SAVEPOINT mensor_pack");
       try{
@@ -197,7 +203,7 @@ export function sqliteHistory(db:Database,protect:(head:Head)=>Retention){
     },
     async restore(entry:Entry,id:string,revision:number){
       const {doc,address,raw,plan}=await inspect(entry,id);
-      if(!raw.segments?.length||doc.revision!==revision||doc.pending||
+      if(doc.paused||!raw.segments?.length||doc.revision!==revision||doc.pending||
         await hash(replay(plan,doc,doc.data.commit))!==await hash(doc.data)||
         !table.exchange(address,doc,{...doc,revision:revision+1})) throw mismatch();
       return revision+1;

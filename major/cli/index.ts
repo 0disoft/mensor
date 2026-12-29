@@ -4,12 +4,14 @@ import {analyzeProject,buildRevision,reviewRelease,reviewDeployment,assertReview
 import {resolve,relative,isAbsolute} from "node:path";
 import {lstat,readFile,realpath} from "node:fs/promises";
 
+class InputError extends Error {}
 const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout|providers PROJECT BASELINE EVIDENCE\n"+
   "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 async function read(file:string){
   const stat=await lstat(file);
-  if(!stat.isFile()||stat.isSymbolicLink()) throw new TypeError("Expected a regular input file.");
+  if(!stat.isFile()||stat.isSymbolicLink()) throw new InputError("Expected a regular input file.");
+  if(stat.size>1048576) throw new InputError("Input exceeds the 1 MiB CLI limit. Use the compiler API for larger reviews.");
   return readStrictJson(file,{integerOnly:true,maxBytes:1048576,maxDepth:32});
 }
 export async function runCli(args:string[],out:(text:string)=>void,err:(text:string)=>void){
@@ -30,23 +32,23 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     const {MENSOR_OBSERVER:observer,MENSOR_ENVIRONMENT:environment,MENSOR_PUBLIC_KEY_FILE:key}=process.env;
 
     async function trustedFile(path:string){
-      if(!isAbsolute(path)) throw new TypeError("Absolute trust path required.");
+      if(!isAbsolute(path)) throw new InputError("Use an absolute path for CI trust files.");
       const keyFile=await realpath(path);
       const local=relative(await realpath(resolve(paths[0]!,"..")),keyFile);
       if(!local.startsWith(".."+(process.platform==="win32"?"\\":"/"))&&!isAbsolute(local))
-        throw new Error("Trust files must be outside the project.");
+        throw new InputError("Trust files must be outside the project directory.");
       return keyFile;
     }
     const providerFile=process.env["MENSOR_PROVIDERS_FILE"];
     const providers=providerFile?await read(await trustedFile(providerFile)):undefined;
-    if(providers!==undefined&&!validProviders(providers)) throw new TypeError("Invalid provider registry.");
+    if(providers!==undefined&&!validProviders(providers)) throw new InputError("Check MENSOR_PROVIDERS_FILE against provider-registry-v1.schema.json.");
     if(command==="release"){
       const revision=await buildRevision(project,baseline,providers);
       emit(revision);
       const states=[revision.before.report.status,revision.after.report.status];
       return states.includes("failed")?1:states.includes("manual")||revision.succession.issues.length||revision.providers.policy?.issues.length?2:0;
     }
-    if(!observer||!environment||!key||!isAbsolute(key)) throw new Error("Missing trusted CI configuration.");
+    if(!observer||!environment||!key||!isAbsolute(key)) throw new InputError("Set MENSOR_OBSERVER, MENSOR_ENVIRONMENT and an absolute MENSOR_PUBLIC_KEY_FILE outside the project directory.");
     const keyFile=await trustedFile(key);
     const file=process.env["MENSOR_OWNERS_FILE"];
     const registry=file?await read(await trustedFile(file)):{owners:[],revoked:[]};
@@ -65,7 +67,8 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     emit(result);
     return result.status==="checks-passed"?0:result.status==="blocked"?1:2;
   } catch(error){
-    const detail=error instanceof TypeError&&/^(Invalid Mensor project|Duplicate, reserved|Unreviewed identity|Retired identity|Expected a newer)/.test(error.message)
+    const detail=error instanceof InputError?error.message:
+      error instanceof TypeError&&/^(Invalid Mensor project|Duplicate, reserved|Unreviewed identity|Retired identity|Expected a newer|Invalid observation signature)/.test(error.message)
       ?error.message:"Check v3 schema, input files, owner and provider registries, trusted observation and proof bindings.";
     emit({schemaVersion:5,status:"error",approved:false,code:"input.invalid",detail});
     return 3;
