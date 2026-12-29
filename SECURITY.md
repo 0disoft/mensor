@@ -12,6 +12,11 @@ Reports should identify the affected package version and commit when known.
 
 ## Reporting a Vulnerability
 
+This reporting channel also covers the TypeHTML sources maintained here
+and unpublished candidates. Include the package name and indicate whether
+you used a registry version or a local archive. For a local build include
+the commit and archive checksum when available.
+
 Do not disclose a suspected vulnerability in a public issue, discussion, pull
 request, or social post.
 

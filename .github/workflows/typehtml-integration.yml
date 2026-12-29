@@ -33,7 +33,13 @@ jobs:
       - working-directory: packages/typehtml
         run: bun install --frozen-lockfile && bun run pack
       - name: Check independent Mensor 3 candidate archives
-        run: npm run pack:major && npm run test:major
+        run: |
+          if [ "${{ matrix.node }}" = "24" ]; then
+            npm install --prefix "$RUNNER_TEMP/mensor-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+            export MENSOR_PLAYWRIGHT="$RUNNER_TEMP/mensor-browser/node_modules/playwright-core/index.mjs"
+          fi
+          npm run pack:major
+          npm run test:major
       - run: |
           node packages/html-analysis/sync.mjs
           bun fixtures/typehtml/compare.mjs

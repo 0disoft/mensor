@@ -19,10 +19,16 @@ and include the installed package version. Follow [SECURITY.md](SECURITY.md)
 for private reports. See the [release and migration status](docs/releasing/3.9.0-review.md#release-decision-and-fallback)
 before installing a candidate.
 
-[TypeHTML](packages/typehtml/README.md) remains a separately installed Bun project with its original package name and CLI. Mensor uses pnpm and does not install TypeHTML. The [optional connector](packages/typehtml-integration/README.md) uses reviewed IDs and static artifacts. Its [local acceptance and rollback log](docs/releasing/typehtml-integration.md) distinguishes installed tarballs from registry releases.
+[TypeHTML](packages/typehtml/README.md) retains its package name and CLI.
+The 2.x pnpm workspace runs independently of TypeHTML. Its
+[optional connector](packages/typehtml-integration/README.md) uses reviewed IDs
+and static artifacts. The separate **3.9.0 candidate** under `major/` requires
+TypeHTML 4.9.0. Follow the [local installation steps](docs/releasing/3.9.0.md)
+in a fresh consumer because 2.x and 3.x use the same four package names.
 
 ## Status
 
+For the pnpm workspace, the release status is as follows.
 Version `2.14.0` is the current release candidate. The last published preview
 documented here is 0.10.2. See [the migration guide](docs/releasing/2.0.0.md).
 A v2 project must explicitly choose manifest or external deployment.
