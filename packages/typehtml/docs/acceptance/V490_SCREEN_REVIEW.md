@@ -1,5 +1,7 @@
 # TypeHTML 4.9 standalone UI review
 
+For the integrated Mensor candidate see the [standalone UI review](MENSOR_39_UI_REVIEW.md).
+
 This review supersedes the layout choices in V390_SCREEN_REVIEW.md for newly rendered HTML. Existing generated projects retain their own templates. Embedded controls and host-provided pages remain host-owned. The VS Code integration uses native editor UI.
 
 The local comparison gallery uses A for the selected layout on each screen. Scores are design judgments out of 100, equally weighting readability, usability, visual finish, distinctiveness and task efficiency. They are not measured user outcomes.
