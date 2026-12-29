@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { appendFile, writeFile } from "node:fs/promises";
 import { assertReleaseCi } from "./lib/release-ci-gate.mjs";
 import { verifyReleaseArtifacts } from "./pack-release-artifacts.mjs";
 
@@ -28,6 +28,12 @@ if (record) {
 }
 const main = await get("git/ref/heads/main");
 const evidence = assertReleaseCi({ sha, ref, repository, mainSha: main.object.sha, runs: result.workflow_runs });
+if (process.env.GITHUB_ENV && process.env.GITHUB_WORKFLOW === "Unified npm release") {
+  for (const [file, key] of [["typehtml.yml", "TYPEHTML_RUN"], ["typehtml-integration.yml", "MENSOR_RUN"]]) {
+    const { runId } = evidence.checks.find(check => check.workflow === file);
+    await appendFile(process.env.GITHUB_ENV, key + "=" + runId + "\n");
+  }
+}
 if (record) {
   const recordData = { ...evidence, version: process.env.RELEASE_VERSION };
   await writeFile("dist/release/ci.json", JSON.stringify(recordData, null, 2) + "\n", { flag: "wx" });

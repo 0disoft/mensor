@@ -1,0 +1,27 @@
+[
+  {
+    "name": "@0disoft/typehtml",
+    "version": "4.9.0",
+    "integrity": "sha512-uEW+Rhxqlgxvem6eYu7PTcg35lPUjMz+mGgHkI8eTX1S4oUs0hW5RPpRKQZZxLpkYQpKSYTefhoudkAJXTxmlw=="
+  },
+  {
+    "name": "@0disoft/mensor-contract",
+    "version": "3.9.0",
+    "integrity": "sha512-kJzJk7il3vmjRgj21g1dxA1KdhVwrrqG8au618TryPPk+TXippogYIo2iHVSWCw/ZE4wSM5ACp+/jm7lvq513w=="
+  },
+  {
+    "name": "@0disoft/mensor-compiler",
+    "version": "3.9.0",
+    "integrity": "sha512-5CPxPM2dG/UxXs5f9kwk41oYqJ/h+dGTV6H8KAXWV6rPS8h6ypz8hJu5hMvkEZtBmPEueqKJnr/IhD2gTPNN0w=="
+  },
+  {
+    "name": "@0disoft/mensor-reference-runtime",
+    "version": "3.9.0",
+    "integrity": "sha512-Kte4Ns1vXAwMlknuCKm1UM0gAUBaSGWVI3bJTH2htOru6xQXUKPLpLp3S0x0762zCFtvAQNXaxsMxQbM3Z+Slw=="
+  },
+  {
+    "name": "@0disoft/mensor-cli",
+    "version": "3.9.0",
+    "integrity": "sha512-KkAAgMyS5osus+vkmKcN/rSR5MbAdX8wAPvfBWKJr5cpfqbmWrHi5+RqKMKbtvkOdrbPBjJp8ifgVcFDXrV2Xg=="
+  }
+]

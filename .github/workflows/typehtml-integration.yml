@@ -52,3 +52,9 @@ jobs:
           npm pack ./packages/typehtml-integration --pack-destination "$consumer" --ignore-scripts
           npm install --prefix "$consumer" --ignore-scripts "${packages[@]}" "$consumer"/*.tgz
           node packages/typehtml-integration/smoke.mjs "$consumer"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.node == 24 && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: mensor-major-package
+          path: major/dist/archives/*.tgz
+          if-no-files-found: error
