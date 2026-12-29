@@ -144,6 +144,12 @@ try{
   assert.equal(saved.data.commit,1);
   const confirm=receipt=>reopened.evaluate(([item,receipt])=>window.queue.reconcile(item,receipt),[transfer,receipt]);
   await assert.rejects(confirm({...saved.receipts[0],actor:"other"}),/matching/);
+  await assert.rejects(reopened.evaluate(([item,receipt])=>{
+    const pending=window.queue.reconcile(item,receipt);
+    receipt.actor="user";
+    return pending;
+  },[transfer,{...saved.receipts[0],actor:"other"}]),/matching/);
+  assert.equal((await reopened.evaluate(item=>window.queue.read(item),transfer)).state,"uncertain");
   const verified=await reopened.evaluate(async item=>{
     const edit=item.pending[0].edit;
     const response=await fetch(item.url,{method:"POST",body:new URLSearchParams({_bc_csrf:"live",_bc_receipt:"lookup",
@@ -189,6 +195,13 @@ try{
     await window.queue.activate(item);
   },replacement);
   await assert.rejects(rollback.evaluate(item=>window.queue.sendNext(item,async()=>item.pending[0].receipt),transfer),/Stale/);
+  const race=await rollback.evaluate(async([old,next])=>{
+    let calls=0;
+    const pending=window.queue.sendNext(old,async()=>{calls++;throw new Error("Unexpected send");});
+    Object.assign(old,next);
+    return [await pending.catch(error=>error.message),calls];
+  },[transfer,replacement]);
+  assert.deepEqual(race,["Stale queue.",0]);
   assert.equal((await rollback.evaluate(item=>window.queue.read(item),replacement)).state,"active");
   console.log("Chrome IndexedDB: offline staging, rollback, concurrent tabs, lost reply and restart passed.");
 }finally{await browser?.close();server.closeAllConnections();server.close();}

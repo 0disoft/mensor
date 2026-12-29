@@ -68,8 +68,9 @@ export async function openQueueJournal(actor:string){
 
 export function queueTransitions(transaction:(item:Transfer,change?:(prior:Checkpoint|undefined)=>Checkpoint)=>Promise<Checkpoint>){
   function update(item:Transfer,change:(current:Checkpoint)=>Checkpoint){
+    const id=item.id;
     return transaction(item,current=>{
-      if(!current||current.transfer.id!==item.id) throw new Error("Stale queue.");
+      if(!current||current.transfer.id!==id) throw new Error("Stale queue.");
       return change(current);
     });
   }
@@ -77,9 +78,10 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
     if(!Number.isSafeInteger(item.expiresAt)||item.expiresAt<=Date.now()) throw new Error("Refresh transfer evidence.");
   }
   function reconcile(item:Transfer,receipt:Receipt){
+    const confirmation=structuredClone(receipt);
     return update(item,current=>{
       const expected=current.transfer.pending[current.offset]?.receipt;
-      if(current.state!=="uncertain"||!expected||!matches(receipt,expected))
+      if(current.state!=="uncertain"||!expected||!matches(confirmation,expected))
         throw new Error("No matching confirmed receipt.");
       const offset=current.offset+1;
       return {...current,offset,lastCommit:expected.commit,state:offset===current.transfer.pending.length?"complete":"active"};
@@ -115,10 +117,11 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
       });
     },
     restore(item:Transfer){
-      return update(item,current=>{
+      const copy=structuredClone(item);
+      return update(copy,current=>{
         if(current.state!=="staged"){
-          fresh(item);
-          if(current.state!=="active"||current.offset||current.lastCommit!==item.lastCommit)
+          fresh(copy);
+          if(current.state!=="active"||current.offset||current.lastCommit!==copy.lastCommit)
             throw new Error("Reconcile destination commits before restoring.");
         }
         return {...current,state:"restored"};
