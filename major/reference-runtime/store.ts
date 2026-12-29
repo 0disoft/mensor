@@ -78,7 +78,11 @@ export function documents(entry:Entry,plan:Plan,store:Store){
   return {
     read,
     ...writerControls(entry,plan,store,read),
-    lookup(edit:Edit,actor:string,allow:AllowReceipt){return lookupReceipt(entry,plan,read,edit,actor,allow);},
+    async lookup(edit:Edit,actor:string,allow:AllowReceipt){
+      const request=immutable(structuredClone(edit));
+      const doc=await read(request.patch.documentId);
+      return lookupReceipt(entry,plan,read,doc,request,actor,allow);
+    },
     async initialize(id:string,epoch:string,entries:Snapshot["entries"]){
       const data=snapshot(plan,{documentId:id,epoch},entries);
       const doc:DocumentState={...target,format:"mensor-snapshot/1",revision:0,data,receipts:[]};
@@ -120,7 +124,7 @@ export function documents(entry:Entry,plan:Plan,store:Store){
       const request=immutable(structuredClone(edit));
       const patch=request.patch;
       const doc=await read(patch.documentId);
-      if(replay&&doc.receipts.some(r=>r.batch===patch.batchId)) return lookupReceipt(entry,plan,read,request,actor,replay);
+      if(replay&&doc.receipts.some(r=>r.batch===patch.batchId)) return lookupReceipt(entry,plan,read,doc,request,actor,replay);
       if(!same(target,request)) throw new EditInputError(409);
       let digest;
       try {

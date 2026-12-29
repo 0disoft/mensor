@@ -26,10 +26,8 @@ export async function checkLedger(doc:DocumentState){
 }
 
 export async function lookupReceipt(entry:Entry,plan:Plan,read:(id:string)=>Promise<DocumentState>,
-  edit:Edit,actor:string,allow:AllowReceipt){
-  const request=immutable(structuredClone(edit));
+  doc:DocumentState,request:Edit,actor:string,allow:AllowReceipt){
   const {patch}=request;
-  const doc=await read(patch.documentId);
   if(patch.epoch!==doc.data.epoch) return conflict;
   const current=decode(plan,doc.data.entries);
   if(!actor||current.issues.length||await allow(immutable(current.value))!==true) return {status:403} as const;

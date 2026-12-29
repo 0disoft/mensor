@@ -708,8 +708,9 @@ const database=async file=>process.versions.bun?new (await import("bun:sqlite"))
 test("read-only receipt access, replay, revocation and writer A to B to A",async()=>{
   const db=await database(":memory:");
   try{
-    for(const store of [memoryStore(),sqliteStore(db)]){
-      let actor="user",allowed=true,canRead=true,executions=0;
+    for(const backing of [memoryStore(),sqliteStore(db)]){
+      let actor="user",allowed=true,canRead=true,executions=0,loads=0;
+      const store={...backing,load(key){loads++;return backing.load(key);}};
       const start=(manifest,mode="replay")=>createReferenceRuntime({...options,manifest,store,
         authenticate:()=>({principal:actor,csrf:"test-token"}),guards:{"member@1":()=>allowed},
         receipts:{mode,authorize:ctx=>canRead&&ctx.documentId==="ticket"&&ctx.epoch==="epoch"},
@@ -725,6 +726,10 @@ test("read-only receipt access, replay, revocation and writer A to B to A",async
       const raced=await Promise.all([submit(a),submit(a)]);
       assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
       const receipt=await raced.find(r=>r.status===200).json();
+      assert.equal(executions,1);
+      loads=0;
+      assert.deepEqual(await (await submit(a)).json(),receipt);
+      assert.equal(loads,2,"replay reads the document once and rechecks its revision after authorization");
       assert.equal(executions,1);
       assert.deepEqual(await (await submit(readOnly,change,true)).json(),receipt);
       assert.equal((await submit(readOnly)).status,409);
