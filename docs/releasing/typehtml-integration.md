@@ -1,6 +1,6 @@
 # TypeHTML integration log
 
-For current candidate measurements and decisions see [final local review](#final-local-review). Earlier numbers describe their original commits.
+See [action-specific release review](#action-specific-release-review) for the current decision and [final local review](#final-local-review) for performance results. Earlier numbers describe their original commits.
 
 Branch integration/typehtml. Mensor 2.14.0 base 85c1d99840922cb58125548750c5d08b484429c8 includes 95 local commits beyond d3d0631. TypeHTML 4.9.0 source 6489cab8923094adf22ee2526e911779a91310d2, annotated tag v4.9.0. Both main worktrees initially clean. No concurrent edits observed. Original checkout read only. No remote, publisher, settings or archive operations approved. npm latest 0.10.2 for each Mensor package and 2.38.1 for TypeHTML. TypeHTML 4.9.0 absent. No publisher authority established.
 
@@ -132,3 +132,33 @@ Zero output differences. Full p50 saved 52.7% and 44.8% against sequential. Warm
 ### Decision
 
 Keep the optional connector in local preview. The all-required policy cannot currently yield a positive joint approval for ordinary forms without an edit matrix or for unsupported patches. Never count off as passed. npm latest was 2.38.1 for TypeHTML and 0.10.2 for all four Mensor products. The connector returned 404. No candidate was published. Remote CI still refers to the two older heads above. Docker was unavailable. Next verify the integrated SHA in hosted CI after approval, resolve the relocation version and publisher, then perform separately authorized registry and rollback acceptance before considering archive.
+
+## Action-specific release review
+
+This update supersedes the joint approval and Docker holds recorded at cf3c50e. Local verification passed for f0bb5b6 on integration/typehtml. No publication or remote changes were made.
+
+### Stage 9
+
+The connector's src/release.ts adds the explicit by-action policy and baselineLink. See [the usage example](../../packages/typehtml-integration/README.md#action-specific-joint-approval). The default all-required policy, Mensor order and recovery requirements, TypeHTML native results, independent static checks and existing product packages remain intact. Restrict approval to reviewed builds and mappings provided by a trusted caller. No change to storage, runner, schema or existing product entry points.
+
+The installed tests in test/check.test.mjs and test/fixture.mjs exercised these decisions with real pinned revisions, forward and rollback plans, native receipts and collected recovery observations.
+
+| Scenario | Expected and observed |
+|---|---|
+| POST only, source-bound template, matching pins and no edit policy | checks-passed, edit recovery not applicable |
+| Explicit off, unknown baseline or reassigned ID | hold |
+| Edit with verified commit replay and complete required recovery | checks-passed, static edit reservation preserved in raw report |
+| Both kinds, both proofs | checks-passed |
+| Missing template, incomplete edit matrix, observe or wrong previous build | hold |
+| Recovery count mismatch or missing target route | blocked |
+| Corrupt commit replay or unknown policy | rejected input |
+
+The result applies only to the reviewed graph and deployment checks. Manual operational checks remain separate. To roll back, omit the new policy and return to the previous hold behavior, or revert f0bb5b6 and rebuild the connector against the same peers.
+
+### Stage 10
+
+- Connector strict typecheck and emit passed. Node 22.24.0 and 24.24.0 each passed all nine tests. The integration package is now 15413 bytes, SHA-256 b7fca82502f16225263292e8aef971891dcd543489e855c13cf90b69e7af7183.
+- Installed six local archives into each of two clean consumers, once with the relocated TypeHTML 4.9.0 and once with the original 4.9.0 fallback. Each passed smoke.mjs, all nine tests using installed imports and CLI, and Node and Bun surface probes. The relocated consumer also compiled under strict TypeScript. This verifies the local fallback, not a registry rollback.
+- Docker Desktop 29.10.2 was started for verification and stopped afterwards. The native Windows command rejected the per-user executable path. The unchanged runner built on Windows passed under Ubuntu WSL using the approved /usr/bin/docker path with node scripts/run-docker-integration.mjs. Success, timeout, output limit and nonzero exit all verified cleanup. Windows native execution still needs an approved installation.
+- Remote heads and npm latest versions still match the preceding review. The npm identity and maintainers matched 0disoft. Only the npm-release environment was visible on Mensor. No conflicting typehtml-v tag was observed. Registry write permissions and trusted publishing were not exercised.
+- Keep public release and archive on hold pending a version decision for the two different 4.9.0 artifacts, authorized push and hosted CI for this SHA, publisher confirmation, authorized release, integrity checks and fresh registry acceptance. The original checkout and original tag remain unchanged.
