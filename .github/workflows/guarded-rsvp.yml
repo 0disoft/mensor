@@ -3,15 +3,6 @@ name: Guarded RSVP
 on:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/guarded-rsvp.yml'
-      - 'examples/honox-guarded-rsvp/**'
-      - 'packages/**'
-      - 'internal/agent-runner/oracles/honox-rsvp-v1.test.mjs'
-      - 'scripts/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
   pull_request:
     paths:
       - '.github/workflows/guarded-rsvp.yml'

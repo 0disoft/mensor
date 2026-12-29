@@ -5,7 +5,7 @@ import { assertReleaseCi } from "../lib/release-ci-gate.mjs";
 const sha = "a".repeat(40);
 const valid = () => ({
   sha, ref: "refs/heads/main", repository: "0disoft/mensor", mainSha: sha,
-  runs: ["ci.yml", "guarded-rsvp.yml"].map((workflow, id) => ({
+  runs: ["ci.yml", "guarded-rsvp.yml", "typehtml.yml", "typehtml-integration.yml"].map((workflow, id) => ({
     id, path: `.github/workflows/${workflow}`, event: "push", head_branch: "main",
     head_sha: sha, status: "completed", conclusion: "success",
   })),
@@ -16,6 +16,22 @@ test("release CI gate accepts only successful required workflows for current mai
   for (const change of [{ ref: "refs/heads/other" }, { repository: "other/mensor" },
     { mainSha: "b".repeat(40) }, { sha: "invalid" }, { runs: [] }]) {
     assert.throws(() => assertReleaseCi({ ...valid(), ...change }));
+  }
+});
+
+test("release evidence identifies every required push and rejects a missing or failed lane", () => {
+  const input = valid();
+  const evidence = assertReleaseCi(input);
+  assert.equal(evidence.sha, sha);
+  assert.equal(evidence.repository, input.repository);
+  assert.deepEqual(evidence.checks, input.runs.map(run => ({
+    workflow: run.path.split("/").at(-1), runId: run.id,
+  })));
+  for (const run of input.runs) {
+    assert.throws(() => assertReleaseCi({ ...input, runs: input.runs.filter(item => item !== run) }));
+    assert.throws(() => assertReleaseCi({
+      ...input, runs: [...input.runs, { ...run, id: 101, conclusion: "failure" }],
+    }));
   }
 });
 

@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { assertReleaseCi } from "./lib/release-ci-gate.mjs";
 
 const { GITHUB_SHA: sha, GITHUB_REF: ref, GITHUB_REPOSITORY: repository, GH_TOKEN: token } = process.env;
@@ -19,5 +20,8 @@ async function get(resource) {
 }
 const main = await get("git/ref/heads/main");
 const result = await get(`actions/runs?head_sha=${sha}&event=push&per_page=100`);
-assertReleaseCi({ sha, ref, repository, mainSha: main.object.sha, runs: result.workflow_runs });
+const evidence = assertReleaseCi({ sha, ref, repository, mainSha: main.object.sha, runs: result.workflow_runs });
+if (process.argv.includes("--record")) {
+  await writeFile("dist/release/ci.json", JSON.stringify(evidence, null, 2) + "\n", { flag: "wx" });
+}
 console.log(`RELEASE_CI_VERIFIED ${sha}`);

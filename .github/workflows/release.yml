@@ -61,6 +61,18 @@ jobs:
         run: pnpm run check
       - name: Pack release artifacts
         run: pnpm run release:pack -- --version "$RELEASE_VERSION"
+      - name: Recheck main and record verified CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-release-ci.mjs --record
+      - name: Preserve verified CI runs and package checksums
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mensor-${{ inputs.version }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            dist/release/ci.json
+            dist/release/manifest.json
+          if-no-files-found: error
       - name: Publish contract package
         run: npm publish "./dist/release/0disoft-mensor-contract-${RELEASE_VERSION}.tgz" --tag "$RELEASE_TAG" --provenance
       - name: Publish compiler package

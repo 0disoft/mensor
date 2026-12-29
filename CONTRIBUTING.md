@@ -4,7 +4,24 @@ Mensor accepts focused bug fixes, tests, documentation improvements, and
 changes that preserve the product and architecture boundaries in this
 repository.
 
-## Before Opening a Pull Request
+## Working on main
+
+`main` is the only long-lived branch. Start with a clean tree and
+`git pull --ff-only` on main. If local work has diverged, preserve it and
+reconcile the changes before continuing. Never force-push main.
+
+Maintainers may commit a small, independently reversible change directly
+when repository rules permit it. Use a short-lived pull request for required
+reviews, public contract changes, data migrations, security-sensitive changes
+and publishing permissions. Check the final head, merge only after the
+required reviews and checks pass, and remove the branch after confirming
+the merge. Preserve any additional commits before removing a branch.
+
+After a push, verify the [four workflows](docs/releasing/runbook.md#later-releases)
+on the exact main SHA. If a regression reaches main, pause releases and revert
+the offending commit or apply a focused fix. Recheck the resulting SHA.
+
+## Before submitting a change
 
 1. Read `AGENTS.md` and the source-of-truth document for the area you are
    changing.

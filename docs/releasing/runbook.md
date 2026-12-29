@@ -115,18 +115,25 @@ release path and must be scoped, short-lived, and rotated independently.
 ## Later Releases
 
 1. Update the fixed workspace version, changelog, and matching migration note.
-2. Merge a commit that passes CI on every supported Node and operating-system
-   lane.
+2. Verify the exact main commit on every supported Node and operating-system
+   lane. Follow the [main branch policy](../../CONTRIBUTING.md#working-on-main).
 3. Manually dispatch `Publish npm release` with the exact version and `latest` or
    `next` dist-tag.
 4. The workflow rejects non-main dispatches, a changed main SHA, and missing,
-   pending, cancelled or failed push runs of `ci.yml` and `guarded-rsvp.yml`
-   for that exact SHA. GitHub `actions: read` is used only for this gate.
-5. It validates, builds, packs and directly publishes all four tarballs in
-   dependency order using short-lived OIDC credentials and provenance.
+   pending, cancelled or failed push runs of `ci.yml`, `guarded-rsvp.yml`,
+   `typehtml.yml` and `typehtml-integration.yml` for that exact SHA. The latest
+   run of each must pass. GitHub `actions: read` is used only for this gate.
+5. After packing, the workflow rechecks main and saves the SHA and run IDs
+   in `ci.json` alongside the package checksums in `manifest.json`. The
+   artifact name includes the version, SHA and attempt. It records the
+   pre-publication checks. Publication then proceeds in dependency order
+   using short-lived OIDC credentials and provenance.
 6. Verify registry metadata, install the CLI in a fresh consumer, create the
-   matching Git tag and GitHub release, and record the remote evidence in the
-   release-candidate audit.
+   annotated `v<version>` tag on the verified SHA and attach both JSON files
+   to the GitHub release before Actions artifacts expire. Record the registry
+   checks and workflow URL in the release audit. Never move a published tag.
+   Keep TypeHTML tags separate as `typehtml-v<version>`. This workspace
+   workflow does not publish TypeHTML or the isolated 3.x candidate.
 
 There is no per-package npm approval after the manual dispatch. Protect the
 workflow and `npm-release` environment: compromise of that authorized workflow
@@ -153,7 +160,22 @@ harmless test report, and verify the maintainer notification path before the
 first public release. Do not put vulnerability details in a public issue when
 the private reporting UI is unavailable.
 
-## Integration branch dependency verification
+## Dependency updates on main
+
+Use [Dependency Dashboard #4](https://github.com/0disoft/mensor/issues/4)
+to approve routine Renovate updates. Check existing PRs for the same package,
+affected manifests and fixed range before requesting a branch. Minor and
+patch updates to GitHub-maintained actions share one review. Keep major
+upgrades separate and do not auto-merge. Security updates bypass dashboard
+approval and the maintenance group.
+
+Keep Dependabot alerts enabled. If both bots propose a fix, compare the
+resolved versions across every affected lockfile. Retain the PR that covers
+the affected installations and passes CI. Close a redundant PR only after
+verifying the fix on main, linking the replacement commit. Keep any
+uncovered changes open. Check the dashboard again after the bots refresh.
+
+## Integrated dependency verification
 
 Use pnpm audit at the workspace root, bun audit in packages/typehtml and npm audit in both HonoX projects and packages/typehtml/integrations/vscode. Repeat npm audit in a clean consumer of the packed archives because workspace overrides do not propagate. Compare the affected version ranges in open Dependabot alerts to every resolved instance in the corresponding manifest. GitHub tracks alerts on the default branch separately.
 
