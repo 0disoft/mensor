@@ -1,3 +1,5 @@
+export {openQueueJournal,type Checkpoint} from "@0disoft/mensor-reference-runtime/queue";
+export {prepareQueueTransfer,type OfflineDraft,type Transfer} from "@0disoft/mensor-reference-runtime/handoff";
 export {createRolloutRuntime,type RolloutOptions,type Phase} from "@0disoft/mensor-reference-runtime/rollout";
 import {type Project,compileManifest} from "@0disoft/mensor-contract";
 import {createReferenceRuntime,type Options} from "@0disoft/mensor-reference-runtime";

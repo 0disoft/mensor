@@ -1,3 +1,4 @@
+import {prepareQueueTransfer} from "@0disoft/mensor-reference-runtime/handoff";
 import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
 import assert from "node:assert/strict";
 import {test} from "node:test";
@@ -137,7 +138,9 @@ test("one atomic commit, isolated generations, stale writes rejected",async()=>{
 test("trusted forward and rollback observations, edit replay and negative gates",async()=>{
   const keys=generateKeyPairSync("ed25519");
   const trust={environment:"ci",observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
-  for(const baseline of [order,mixed]){
+  const multi=structuredClone(mixed);
+  multi.features[0].actions[1].fields.push({id:"note",name:"note",wire:"f18",type:"string",required:false});
+  for(const baseline of [order,mixed,multi]){
     const source={...baseline,generation:2};
     const revision=await buildRevision(source,baseline);
     const {marker,after}=revision;
@@ -203,7 +206,80 @@ test("trusted forward and rollback observations, edit replay and negative gates"
     assert.equal((await reviewRelease(source,baseline,{environment,evidence},trust)).status,"hold");
     await assert.rejects(reviewRelease(source,baseline,{...await signed(observation),signature:"invalid"},trust));
     assert.equal((await check({...observation,results:results.map(r=>({...r,rollback:"failed"}))})).status,"blocked");
+    if(baseline===multi){
+      const oldDocs=previousApp.documents(edit.persistentId),newDocs=app.documents(edit.persistentId);
+      const base=await oldDocs.initialize("multiple","epoch",initial);
+      const doc=await newDocs.initialize("multiple","epoch",initial);
+      const note=oldDocs.draft(base,"noteBatch",[{opId:"writeNote",reads:["f18"],dependsOn:[],
+        change:{op:"set",name:"f18",values:["memo"]}}]);
+      const draft=oldDocs.draft(base,"amountBatch",intent,[note.edit.patch]);
+      const proof=await signed(observation);
+      const transfer=await prepareQueueTransfer(source,baseline,proof,trust,draft,doc,"user");
+      assert.equal(transfer.status,"ready",transfer.reason);
+      assert.deepEqual(transfer.pending.map(p=>p.edit.patch.baseCommit),[0,1]);
+      const first=await newDocs.commit(transfer.pending[0].edit,"user",async()=>true);
+      assert.equal(first.status,200);
+      const saved=await newDocs.read("multiple");
+      const refreshed=await prepareQueueTransfer(source,baseline,proof,trust,draft,saved,"user",1);
+      assert.equal(refreshed.id,transfer.id);
+      assert.equal(refreshed.verifiedOffset,1);
+      const wrong=await prepareQueueTransfer(source,baseline,proof,trust,draft,saved,"other",1);
+      assert.equal(wrong.reason,"unverified-prefix");
+      const last=await newDocs.commit(refreshed.pending[1].edit,"user",async()=>true);
+      assert.equal(last.status,200);
+      assert.deepEqual(structuredClone((await newDocs.read("multiple")).data.entries),[{key:"f17",value:"4"},{key:"f18",value:"memo"}]);
+      writeFileSync("multi.json",JSON.stringify({transfer,refreshed,first:first.receipt,last:last.receipt}));
+    }
     if(baseline===mixed){
+      const oldDocs=previousApp.documents(edit.persistentId),newDocs=app.documents(edit.persistentId);
+      const from=await oldDocs.initialize("offline","epoch",initial);
+      const target=await newDocs.initialize("offline","epoch",initial);
+      const draft=oldDocs.draft(from,"unsent",intent);
+      const original=JSON.stringify(draft);
+      const proof=await signed(observation);
+      const prepare=(item,doc=target)=>prepareQueueTransfer(source,baseline,proof,trust,item,doc,"user");
+      const transfer=await prepare(draft);
+      assert.equal(transfer.status,"ready",transfer.reason);
+      assert.equal(JSON.stringify(draft),original);
+      assert.equal(JSON.stringify(transfer.original),original);
+      assert.equal(transfer.pending[0].edit.generation,2);
+      assert.deepEqual(transfer.pending[0].edit.patch.changes,structuredClone(draft.edit.patch.changes));
+      assert.deepEqual(transfer.pending[0].edit.reads,["amount"]);
+      assert.equal(transfer.url,after.snapshot.manifest.actions.find(a=>a.action.kind==="edit").transport.action);
+      const unknown=structuredClone(draft);
+      unknown.queue.cursor.attempt=unknown.edit.patch;
+      assert.equal((await prepare(unknown)).reason,"unknown-attempt");
+      const stale=structuredClone(target);
+      stale.data.epoch="replacement";
+      assert.equal((await prepare(draft,stale)).reason,"stale-document");
+      const changed=structuredClone(target);
+      changed.data.entries[0].value="9";
+      assert.equal((await prepare(draft,changed)).status,"hold");
+      const row=structuredClone(target);
+      row.data.rows["items{one}"]="newEpoch";
+      assert.equal((await prepare(draft,row)).status,"hold");
+      const advanced=structuredClone(draft);
+      advanced.queue.cursor.confirmed=1;
+      advanced.queue.cursor.lastCommit=1;
+      assert.equal((await prepare(advanced)).reason,"behind-confirmation");
+      const current=structuredClone(target);
+      current.data.commit=1;
+      const remaining=await prepare(advanced,current);
+      assert.equal(remaining.status,"ready",remaining.reason);
+      assert.equal(remaining.confirmed,1);
+      assert.equal(remaining.pending.length,1);
+      assert.equal(remaining.pending[0].edit.patch.baseCommit,1);
+      const second=oldDocs.draft(from,"next",[{...intent[0],opId:"second"}]);
+      const collision=oldDocs.draft(from,"first",intent,[second.edit.patch]);
+      assert.equal((await prepare(collision)).status,"hold");
+      const denied=await prepareQueueTransfer(source,baseline,{environment,evidence},trust,draft,target,"user");
+      assert.equal(denied.reason,"unapproved-destination");
+      const response=await app.fetch(make(transfer.url,new URLSearchParams({_bc_csrf:"test-token",_bc_request:"unsent",
+        _bc_patch:JSON.stringify(transfer.pending[0].edit)})));
+      assert.equal(response.status,200);
+      assert.deepEqual(await response.json(),transfer.pending[0].receipt);
+      assert.equal((await prepare(draft,await newDocs.read("offline"))).reason,"receipt-reconciliation-required");
+      writeFileSync("offline.json",JSON.stringify({transfer,manifest:after.snapshot.manifest}));
       const config=evidence[edit.persistentId];
       config.recovery.evidence[0].commits=999;
       assert.equal((await check(observation)).status,"blocked");

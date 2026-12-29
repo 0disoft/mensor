@@ -49,16 +49,16 @@ export function sqliteStore(db:Database):Store {
   };
 }
 
-function binding(entry:Entry):Binding {
+export function binding(entry:Entry):Binding {
   const scope=entry.action.scope;
   if(!scope) throw new TypeError("Expected edit action.");
   return {owner:entry.action.persistentId,scope,planId:entry.planId,generation:entry.writerGeneration};
 }
-function same(left:Binding,right:Binding){
+export function same(left:Binding,right:Binding){
   return left.owner===right.owner && left.scope===right.scope && left.planId===right.planId && left.generation===right.generation;
 }
 const key=(scope:string,id:string)=>JSON.stringify([scope,id]);
-function envelope(entry:Entry,patch:Patch):Edit {
+export function envelope(entry:Entry,patch:Patch):Edit {
   const wire=new Map(entry.action.fields.map(f=>[f.wire,f.id]));
   const id=(name:string)=>{
     const field=wire.get(name);
@@ -114,10 +114,10 @@ export function documents(entry:Entry,plan:Plan,store:Store){
       if(!await store.exchange(key(target.scope,id),doc,{...doc,paused:true,revision:doc.revision+1}))
         throw new Error("Concurrent write during rollback.");
     },
-    draft(doc:DocumentState,batch:string,intents:readonly Intent[]){
+    draft(doc:DocumentState,batch:string,intents:readonly Intent[],following:readonly Patch[]=[]){
       if(!same(doc,target)) throw new TypeError("Wrong draft owner.");
       const patch=patchEnvelope(plan,doc.data,batch,intents);
-      const queue=captureEditQueue(plan,doc.data,[patch],{scope:target.scope,fields:entry.action.fields.map(f=>f.wire)});
+      const queue=captureEditQueue(plan,doc.data,[patch,...following],{scope:target.scope,fields:entry.action.fields.map(f=>f.wire)});
       return immutable({format:"mensor-draft/1",...target,base:doc.data,edit:envelope(entry,patch),
         queue:{format:"mensor-queue/1",...target,cursor:queue.extensions.queue}});
     },

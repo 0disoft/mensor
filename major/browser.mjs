@@ -4,12 +4,18 @@ import {createServer} from "node:http";
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {compileManifest} from "@0disoft/mensor-contract";
-import {createReferenceRuntime} from "@0disoft/mensor-reference-runtime";
+import {memoryStore,createReferenceRuntime} from "@0disoft/mensor-reference-runtime";
 
 const {chromium}=await import(pathToFileURL(process.env.MENSOR_PLAYWRIGHT));
 const manifest=await compileManifest(JSON.parse(readFileSync("order.json","utf8")));
 let app,origin;
 const server=createServer(async (req,res)=>{
+  if(req.url==="/journal.js"){
+    res.writeHead(200,{"Content-Type":"text/javascript"}).end(readFileSync("node_modules/@0disoft/mensor-reference-runtime/queue.js"));return;
+  }
+  if(req.url==="/offline"){
+    res.writeHead(200,{"Content-Type":"text/html"}).end("<title>Offline</title>");return;
+  }
   if(req.url.startsWith("/receipt/")){
     res.writeHead(200,{"Content-Type":"text/plain"}).end(req.url);return;
   }
@@ -64,4 +70,82 @@ try{
   await recent.waitForURL(origin+"/receipt/8");
   assert.deepEqual(purchases,[3,[2,7],[1,8]]);
   console.log("Chrome without JavaScript: retained tabs submitted once across rollout and rollback.");
+  const offline=JSON.parse(readFileSync("offline.json","utf8"));
+  const {transfer}=offline;
+  let writes=0;
+  app=await createReferenceRuntime({origin,manifest:offline.manifest,store:memoryStore(),
+    authenticate:()=>({principal:"user",csrf:"live"}),guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
+    handlers:{"buy@1":()=>"/receipt/1","edit@1":()=>{writes++;return true;}}});
+  const docs=app.documents(transfer.original.owner);
+  await docs.initialize("offline","epoch",transfer.original.base.entries);
+  const context=await browser.newContext();
+  async function open(){
+    const tab=await context.newPage();
+    await tab.goto(origin+"/offline");
+    await tab.evaluate(async()=>{
+      const {openQueueJournal}=await import("/journal.js");
+      window.queue=await openQueueJournal("user");
+    });
+    return tab;
+  }
+  const a=await open(),b=await open();
+  await context.setOffline(true);
+  await a.evaluate(item=>window.queue.stage(item),transfer);
+  const recovered=await b.evaluate(()=>window.queue.recover("saved","offline","epoch"));
+  assert.deepEqual(recovered.transfer.original,transfer.original);
+  await b.evaluate(item=>window.queue.activate(item),transfer);
+  await context.setOffline(false);
+  const send=tab=>tab.evaluate(async item=>{
+    let invoked=false;
+    try{
+      await window.queue.sendNext(item,async(url,edit)=>{
+        invoked=true;
+        const res=await fetch(url,{method:"POST",body:new URLSearchParams({_bc_csrf:"live",_bc_request:edit.patch.batchId,_bc_patch:JSON.stringify(edit)})});
+        if(res.status!==200) throw new Error("Write failed");
+        throw new Error("Lost reply");
+      });
+    }catch(error){return [invoked,error.message];}
+  },transfer);
+  const outcomes=await Promise.all([send(a),send(b)]);
+  assert.equal(outcomes.filter(([invoked])=>invoked).length,1);
+  assert.equal(outcomes.find(([invoked])=>invoked)[1],"Lost reply");
+  assert.equal(writes,1);
+  await a.close();await b.close();
+  const reopened=await open();
+  assert.equal((await reopened.evaluate(()=>window.queue.recover("saved","offline","epoch"))).state,"uncertain");
+  assert.equal((await send(reopened))[0],false);
+  await assert.rejects(reopened.evaluate(item=>window.queue.restore(item),transfer),/Reconcile/);
+  const saved=await docs.read("offline");
+  assert.equal(saved.data.commit,1);
+  const confirm=receipt=>reopened.evaluate(([item,receipt])=>window.queue.reconcile(item,receipt),[transfer,receipt]);
+  await assert.rejects(confirm({...saved.receipts[0],actor:"other"}),/matching/);
+  assert.equal((await confirm(saved.receipts[0])).state,"complete");
+  assert.equal((await send(reopened))[0],false);
+  assert.equal(writes,1);
+  const multi=JSON.parse(readFileSync("multi.json","utf8"));
+  const progress=await reopened.evaluate(async({transfer,refreshed,first,last})=>{
+    const q=window.queue;
+    await q.stage(transfer);
+    await q.activate(transfer);
+    await q.sendNext(transfer,async()=>first);
+    let stale=false,expired=false;
+    try{await q.refresh(transfer);}catch{stale=true;}
+    try{await q.refresh({...refreshed,expiresAt:0});}catch{expired=true;}
+    await q.refresh(refreshed);
+    const saved=await q.sendNext(refreshed,async()=>last);
+    return [stale,expired,saved.state,saved.offset,saved.lastCommit];
+  },multi);
+  assert.deepEqual(progress,[true,true,"complete",2,2]);
+  await context.close();
+  const rollback=await browser.newPage();
+  await rollback.goto(origin+"/offline");
+  const restored=await rollback.evaluate(async item=>{
+    const {openQueueJournal}=await import("/journal.js");
+    const journal=await openQueueJournal("user");
+    await journal.stage(item);
+    return journal.restore(item);
+  },transfer);
+  assert.equal(restored.state,"restored");
+  assert.deepEqual(restored.transfer.original,transfer.original);
+  console.log("Chrome IndexedDB: offline staging, rollback, concurrent tabs, lost reply and restart passed.");
 }finally{await browser?.close();server.closeAllConnections();server.close();}

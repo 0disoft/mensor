@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/mensor-cli",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -21,8 +21,8 @@
     "mensor": "./bin.js"
   },
   "dependencies": {
-    "@0disoft/mensor-contract": "3.2.0",
-    "@0disoft/mensor-compiler": "3.2.0",
+    "@0disoft/mensor-contract": "3.3.0",
+    "@0disoft/mensor-compiler": "3.3.0",
     "@0disoft/typehtml": "4.9.0"
   }
 }
