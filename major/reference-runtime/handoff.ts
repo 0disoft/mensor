@@ -1,7 +1,8 @@
 import {applyPatch,checkSnapshot,hash,openEditQueue,type Patch} from "@0disoft/typehtml/v4";
 import {compileAction,immutable} from "@0disoft/mensor-contract";
 import {selectRouting,type Review,type Trust} from "@0disoft/mensor-compiler";
-import {binding,envelope,same,type documents,type DocumentState,type Receipt} from "./store.js";
+import {binding,envelope,same} from "./binding.js";
+import type {documents,DocumentState,Receipt} from "./store.js";
 
 export type OfflineDraft=ReturnType<ReturnType<typeof documents>["draft"]>;
 export type Transfer=Extract<Awaited<ReturnType<typeof prepareQueueTransfer>>,{status:"ready"}>;
@@ -20,7 +21,7 @@ export async function prepareQueueTransfer(source:unknown,baseline:unknown,input
     return hold("owner-or-route-changed");
   const before=binding(from),after=binding(to);
   if(!actor||draft.format!=="mensor-draft/1"||draft.queue.format!=="mensor-queue/1"||
-     !same(draft,before)||!same(draft.queue,before)||!same(target,after)||target.paused||
+     !same(draft,before)||!same(draft.queue,before)||!same(target,after)||target.paused||target.pending||
      target.format!=="mensor-snapshot/1"||target.data.documentId!==draft.base.documentId||
      target.data.epoch!==draft.base.epoch) return hold("stale-document");
   const {plan:old}=await compileAction(from.action,before.generation);

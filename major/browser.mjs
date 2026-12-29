@@ -73,7 +73,7 @@ try{
   const offline=JSON.parse(readFileSync("offline.json","utf8"));
   const {transfer}=offline;
   let writes=0;
-  app=await createReferenceRuntime({origin,manifest:offline.manifest,store:memoryStore(),
+  app=await createReferenceRuntime({origin,manifest:offline.manifest,store:memoryStore(),receipts:{mode:"lookup",authorize:()=>true},
     authenticate:()=>({principal:"user",csrf:"live"}),guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
     handlers:{"buy@1":()=>"/receipt/1","edit@1":()=>{writes++;return true;}}});
   const docs=app.documents(transfer.original.owner);
@@ -119,7 +119,15 @@ try{
   assert.equal(saved.data.commit,1);
   const confirm=receipt=>reopened.evaluate(([item,receipt])=>window.queue.reconcile(item,receipt),[transfer,receipt]);
   await assert.rejects(confirm({...saved.receipts[0],actor:"other"}),/matching/);
-  assert.equal((await confirm(saved.receipts[0])).state,"complete");
+  const verified=await reopened.evaluate(async item=>{
+    const edit=item.pending[0].edit;
+    const response=await fetch(item.url,{method:"POST",body:new URLSearchParams({_bc_csrf:"live",_bc_receipt:"lookup",
+      _bc_request:edit.patch.batchId,_bc_patch:JSON.stringify(edit)})});
+    if(response.status!==200) throw new Error("No receipt");
+    return response.json();
+  },transfer);
+  assert.deepEqual(verified,saved.receipts[0]);
+  assert.equal((await confirm(verified)).state,"complete");
   assert.equal((await send(reopened))[0],false);
   assert.equal(writes,1);
   const multi=JSON.parse(readFileSync("multi.json","utf8"));

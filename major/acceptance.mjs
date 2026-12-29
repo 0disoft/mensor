@@ -12,7 +12,7 @@ try{
   if(packages.length!==4) throw Error("Expected four candidate packages.");
   run(process.execPath,[process.env.npm_execpath,"install","--ignore-scripts","--no-audit","--no-fund",
     resolve("../packages/typehtml/artifacts/0disoft-typehtml-4.9.0.tgz"),...packages]);
-  for(const f of ["order.json","verify.mjs","consumer.mts"]) copyFileSync(f,join(cwd,f));
+  for(const f of ["order.json","verify.mjs","consumer.mts","crash.mjs"]) copyFileSync(f,join(cwd,f));
   run(process.execPath,[resolve("../node_modules/@typescript/typescript6/bin/tsc6"),"--strict","--exactOptionalPropertyTypes",
     "--module","nodenext","--target","es2022","--typeRoots",resolve("../node_modules/@types"),"--types","node","--noEmit","consumer.mts"]);
   run(process.execPath,["--test","verify.mjs"]);

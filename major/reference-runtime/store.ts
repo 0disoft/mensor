@@ -1,9 +1,11 @@
+import {binding,same,key,envelope,EditInputError} from "./binding.js";
+import {checkLedger,lookupReceipt,writerControls,type AllowReceipt} from "./receipts.js";
 import { current, type AtomicStore, applyPatch, checkSnapshot, checkPatch, decode, hash, snapshot, patchEnvelope, captureEditQueue,
   type Snapshot, type Patch, type Intent, type Plan } from "@0disoft/typehtml/v4";
 import { immutable, type Entry } from "@0disoft/mensor-contract";
 
-type Binding={owner:string;scope:string;planId:string;generation:number};
-export type DocumentState=Binding & {format:"mensor-snapshot/1";revision:number;data:Snapshot;receipts:Receipt[];paused?:boolean;legacy?:{version:string;digest:string;commit:number;used:string[]}};
+export type Binding={owner:string;scope:string;planId:string;generation:number};
+export type DocumentState=Binding & {format:"mensor-snapshot/1";revision:number;data:Snapshot;receipts:Receipt[];paused?:boolean;writerPaused?:boolean;receiptSeal?:string;pending?:{batch:string;digest:string;actor:string};legacy?:{version:string;digest:string;commit:number;used:string[]}};
 export type Edit=Binding & {format:"mensor-patch/1";patch:Patch;fields:string[];reads:string[]};
 export type Receipt=Binding & {format:"mensor-receipt/1";batch:string;commit:number;actor:string;digest:string;
   documentId:string;epoch:string;fields:string[];reads:string[]};
@@ -49,30 +51,6 @@ export function sqliteStore(db:Database):Store {
   };
 }
 
-export function binding(entry:Entry):Binding {
-  const scope=entry.action.scope;
-  if(!scope) throw new TypeError("Expected edit action.");
-  return {owner:entry.action.persistentId,scope,planId:entry.planId,generation:entry.writerGeneration};
-}
-export function same(left:Binding,right:Binding){
-  return left.owner===right.owner && left.scope===right.scope && left.planId===right.planId && left.generation===right.generation;
-}
-const key=(scope:string,id:string)=>JSON.stringify([scope,id]);
-export function envelope(entry:Entry,patch:Patch):Edit {
-  const wire=new Map(entry.action.fields.map(f=>[f.wire,f.id]));
-  const id=(name:string)=>{
-    const field=wire.get(name);
-    if(!field) throw new TypeError("Unknown field in edit.");
-    return field;
-  };
-  return immutable({format:"mensor-patch/1",...binding(entry),patch,
-    fields:patch.changes.map(op=>id(op.change.name)),
-    reads:patch.changes.flatMap(op=>Object.keys(op.reads).map(id))});
-}
-
-export class EditInputError extends Error {
-  constructor(readonly status:400|409){super("Invalid or stale edit.");}
-}
 export function documents(entry:Entry,plan:Plan,store:Store){
   const target=binding(entry);
   if(plan.digest!==target.planId||plan.id!==target.owner||plan.documentScope!==target.scope) throw new TypeError("Incorrect edit plan.");
@@ -81,10 +59,13 @@ export function documents(entry:Entry,plan:Plan,store:Store){
     if(!doc||doc.paused||doc.format!=="mensor-snapshot/1"||!same(target,doc)||doc.data.documentId!==id||
       !Number.isSafeInteger(doc.revision)||doc.revision<0||!Array.isArray(doc.receipts)) throw new EditInputError(409);
     checkSnapshot(plan,doc.data);
+    await checkLedger(doc);
     return doc;
   }
   return {
     read,
+    ...writerControls(entry,plan,store,read),
+    lookup(edit:Edit,actor:string,allow:AllowReceipt){return lookupReceipt(entry,plan,read,edit,actor,allow);},
     async initialize(id:string,epoch:string,entries:Snapshot["entries"]){
       const data=snapshot(plan,{documentId:id,epoch},entries);
       const doc:DocumentState={...target,format:"mensor-snapshot/1",revision:0,data,receipts:[]};
@@ -121,29 +102,38 @@ export function documents(entry:Entry,plan:Plan,store:Store){
       return immutable({format:"mensor-draft/1",...target,base:doc.data,edit:envelope(entry,patch),
         queue:{format:"mensor-queue/1",...target,cursor:queue.extensions.queue}});
     },
-    async commit(edit:Edit,actor:string,authorize:(input:Readonly<Record<string,unknown>>)=>Promise<boolean>){
-      if(!actor||!same(target,edit)||edit.format!=="mensor-patch/1") throw new EditInputError(409);
+    async commit(edit:Edit,actor:string,authorize:(input:Readonly<Record<string,unknown>>)=>Promise<boolean>,replay?:AllowReceipt){
+      if(!actor||edit.format!=="mensor-patch/1") throw new EditInputError(409);
       const request=immutable(structuredClone(edit));
       const patch=request.patch;
+      const doc=await read(patch.documentId);
+      if(replay&&doc.receipts.some(r=>r.batch===patch.batchId)) return lookupReceipt(entry,plan,read,request,actor,replay);
+      if(!same(target,request)) throw new EditInputError(409);
       let digest;
       try {
         checkPatch(plan,patch);
         digest=await hash(request);
         if(digest!==await hash(envelope(entry,patch))) throw new EditInputError(400);
       } catch {throw new EditInputError(400);}
-      const doc=await read(patch.documentId);
-      if(patch.epoch!==doc.data.epoch||patch.baseCommit!==doc.data.commit||
+      if(doc.pending||patch.epoch!==doc.data.epoch||patch.baseCommit!==doc.data.commit||
          doc.legacy?.used.includes(patch.batchId)||doc.receipts.some(r=>r.batch===patch.batchId)||doc.data.commit>=Number.MAX_SAFE_INTEGER) return {status:409} as const;
       let next;
       try {next={...applyPatch(plan,doc.data,patch),commit:doc.data.commit+1};}
       catch {return {status:409} as const;}
       const input=decode(plan,next.entries);
       if(input.issues.length) return {status:422} as const;
-      if(!await authorize(immutable(input.value))) return {status:403} as const;
+      const address=key(target.scope,patch.documentId);
+      const expected=replay?{...doc,revision:doc.revision+1,pending:{actor,digest,batch:patch.batchId}}:doc;
+      if(replay&&!await store.exchange(address,doc,expected)) return {status:409} as const;
+      if(!await authorize(immutable(input.value))){
+        if(replay&&!await store.exchange(address,expected,{...doc,revision:expected.revision+1})) return {status:409} as const;
+        return {status:403} as const;
+      }
       const receipt:Receipt={...target,format:"mensor-receipt/1",batch:patch.batchId,commit:next.commit,actor,digest,
         documentId:patch.documentId,epoch:patch.epoch,fields:request.fields,reads:request.reads};
-      const saved={...doc,data:next,receipts:[...doc.receipts,receipt],revision:doc.revision+1};
-      if(!await store.exchange(key(target.scope,patch.documentId),doc,saved)) return {status:409} as const;
+      const receipts=[...doc.receipts,receipt];
+      const saved={...doc,data:next,receipts,receiptSeal:await hash(receipts),revision:expected.revision+1};
+      if(!await store.exchange(address,expected,saved)) return {status:409} as const;
       return {status:200,receipt:immutable(receipt)} as const;
     }
   };

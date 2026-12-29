@@ -533,3 +533,138 @@ test("names never revive retired identities or authorize a wire collision",async
   fields[1].wire="f17";
   assert.equal((await buildRevision(swapped,base)).moves.rows[0].status,"conflict");
 });
+
+const postEdit=(request,lookup=false)=>new URLSearchParams({_bc_csrf:"test-token",_bc_request:request.patch.batchId,
+  _bc_patch:JSON.stringify(request),...(lookup?{_bc_receipt:"lookup"}:{})}).toString();
+const provider=async(generation,name)=>{
+  const project=structuredClone(mixed);
+  project.generation=generation;
+  project.features[0].actions[1].provider=name;
+  return compileManifest(project);
+};
+const actionPath=manifest=>manifest.actions.find(e=>e.action.persistentId===edit.persistentId).transport.action;
+const database=async file=>process.versions.bun?new (await import("bun:sqlite")).Database(file):
+  new (await import("node:sqlite")).DatabaseSync(file);
+
+test("read-only receipt access, replay, revocation and writer A to B to A",async()=>{
+  const db=await database(":memory:");
+  try{
+    for(const store of [memoryStore(),sqliteStore(db)]){
+      let actor="user",allowed=true,canRead=true,executions=0;
+      const start=(manifest,mode="replay")=>createReferenceRuntime({...options,manifest,store,
+        authenticate:()=>({principal:actor,csrf:"test-token"}),guards:{"member@1":()=>allowed},
+        receipts:{mode,authorize:ctx=>canRead&&ctx.documentId==="ticket"&&ctx.epoch==="epoch"},
+        handlers:{...options.handlers,"edit@1":()=>{executions++;return true;}}});
+      const a=await start(await provider(1,"shop"));
+      const docs=a.documents(edit.persistentId);
+      const base=await docs.initialize("ticket","epoch",initial);
+      const change=docs.draft(base,"once",intent).edit;
+      const submit=(app,payload=change,lookup=false)=>app.fetch(make(actionPath(app.manifest),postEdit(payload,lookup)));
+      const readOnly=await start(a.manifest,"lookup");
+      assert.equal((await submit(readOnly,change,true)).status,409);
+      assert.equal((await docs.read("ticket")).revision,0);
+      const raced=await Promise.all([submit(a),submit(a)]);
+      assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+      const receipt=await raced.find(r=>r.status===200).json();
+      assert.equal(executions,1);
+      assert.deepEqual(await (await submit(readOnly,change,true)).json(),receipt);
+      assert.equal((await submit(readOnly)).status,409);
+      const altered=structuredClone(change);
+      altered.patch.changes[0].change.values=["5"];
+      assert.equal((await submit(a,altered)).status,409);
+      const wrongEpoch=structuredClone(change);
+      wrongEpoch.patch.epoch="replacement";
+      assert.equal((await submit(a,wrongEpoch)).status,409);
+      actor="other";
+      assert.equal((await submit(a)).status,409);
+      actor="user";
+      for(const lookup of [false,true]){
+        allowed=false;
+        const denied=await submit(a,change,lookup);
+        assert.equal(denied.status,403);
+        assert.equal(await denied.text(),"");
+        allowed=true;
+        canRead=false;
+        assert.equal((await submit(a,change,lookup)).status,403);
+        canRead=true;
+      }
+      let old=a;
+      for(const [generation,name] of [[2,"warehouse"],[3,"shop"]]){
+        const prior=old.documents(edit.persistentId);
+        const paused=await prior.pauseWriter("ticket");
+        assert.deepEqual(await prior.pauseWriter("ticket"),paused);
+        assert.equal((await submit(old)).status,409);
+        const next=await start(await provider(generation,name));
+        const writer=next.documents(edit.persistentId);
+        await assert.rejects(writer.adoptWriter("ticket",old.manifest,"wrong"));
+        const adopted=await writer.adoptWriter("ticket",old.manifest,paused.digest);
+        assert.equal(adopted.generation,generation);
+        assert.equal((await submit(old)).status,409);
+        assert.deepEqual(await (await submit(next)).json(),receipt);
+        const wrapped={...change,generation,planId:adopted.planId,patch:{...change.patch,contractDigest:adopted.planId}};
+        assert.deepEqual(await (await submit(next,wrapped,true)).json(),receipt);
+        assert.equal((await submit(next,altered)).status,409);
+        assert.equal((await writer.read("ticket")).data.commit,1);
+        assert.equal(executions,1);
+        old=next;
+      }
+      const latest=old.documents(edit.persistentId);
+      const doc=await latest.read("ticket");
+      const next=latest.draft(doc,"two",[{...intent[0],opId:"new"}]).edit;
+      assert.equal((await submit(old,next)).status,200);
+      assert.deepEqual(await (await submit(old)).json(),receipt);
+      assert.equal(executions,2);
+      const saved=await latest.read("ticket");
+      assert.equal(saved.receipts.length,2);
+      const corrupted=structuredClone(saved);
+      corrupted.receipts[0].actor="other";
+      assert.equal(await store.exchange(JSON.stringify(["saved","ticket"]),saved,corrupted),true);
+      actor="other";
+      assert.equal((await submit(old)).status,409);
+    }
+  }finally{db.close();}
+});
+
+test("SQLite process exits around commit and reply never repeat a confirmed edit",async()=>{
+  const manifest=await provider(1,"shop"),path=actionPath(manifest);
+  for(const point of ["before-save","after-save","before-response","after-response"]){
+    const file=(process.versions.bun?"bun":"node")+"-"+point+".sqlite";
+    const initialDb=await database(file);
+    const initialApp=await createReferenceRuntime({...options,manifest,store:sqliteStore(initialDb)});
+    const docs=initialApp.documents(edit.persistentId);
+    const state=await docs.initialize("ticket","epoch",initial);
+    const request=docs.draft(state,"lost",intent).edit;
+    const body=postEdit(request);
+    initialDb.close();
+    writeFileSync(file+".json",JSON.stringify({manifest,path,body}));
+    const child=spawnSync(process.execPath,["crash.mjs",file,point],{encoding:"utf8",timeout:20000});
+    assert.equal(child.status,71,point+child.stderr);
+    const db=await database(file);
+    try{
+      let executions=0;
+      const start=manifest=>createReferenceRuntime({...options,manifest,store:sqliteStore(db),
+        receipts:{mode:"replay",authorize:()=>true},handlers:{...options.handlers,"edit@1":()=>{executions++;return true;}}});
+      const app=await start(manifest);
+      const writer=app.documents(edit.persistentId);
+      const res=await app.fetch(make(path,body));
+      assert.equal(executions,0);
+      if(point==="before-save"){
+        assert.equal(res.status,409);
+        assert.equal((await writer.read("ticket")).data.commit,0);
+        const paused=await writer.pauseWriter("ticket");
+        const next=await start(await provider(2,"shop"));
+        const other=next.documents(edit.persistentId);
+        await assert.rejects(other.adoptWriter("ticket",manifest,paused.digest));
+        const restored=await other.adoptWriter("ticket",manifest,paused.digest,paused.interrupted.digest);
+        assert.equal(restored.data.commit,0);
+        assert.equal((await next.fetch(make(path,body))).status,409);
+      }else{
+        assert.equal(res.status,200);
+        const saved=await writer.read("ticket");
+        assert.equal(saved.data.commit,1);
+        assert.equal(saved.receipts.length,1);
+        assert.deepEqual(await res.json(),saved.receipts[0]);
+      }
+    }finally{db.close();}
+  }
+});

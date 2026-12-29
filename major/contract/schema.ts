@@ -38,10 +38,10 @@ const snapshot=record({schemaVersion:{const:3},report,manifest,templates:{type:"
 const impact=record({schemaVersion:{const:3},buildId:digest,
   actions:list(record({id:actionId,planId:digest,dependencies:ids(token),handler:ref,guard:ref,validator:ref,provider:token,atomicGroup:token}))});
 const routes=list(record({action:actionId,provider:token,group:token,url:text,plan:digest,kind:{enum:["post","edit"]}}));
-const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0","mensor-3.3.0"]},baseline:digest,current:digest});
+const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0","mensor-3.3.0","mensor-3.4.0"]},baseline:digest,current:digest});
 const recovery=record({schemaVersion:{const:2},start:routes,target:routes,rollback:routes});
 const order=record({schemaVersion:{const:3},forward:ids(token),rollback:ids(token)});
-const release=record({schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0","3.3.0"]},codec:{const:"typehtml-transport/4"},
+const release=record({schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0","3.3.0","3.4.0"]},codec:{const:"typehtml-transport/4"},
   baselineDigest:digest,currentDigest:digest});
 const result={enum:["passed","failed","manual"]};
 const observation=record({releaseId:digest,environment:text,observer:text,issuedAt:{type:"integer"},expiresAt:{type:"integer"},

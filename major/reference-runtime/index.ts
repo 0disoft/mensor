@@ -1,6 +1,7 @@
 import {decode,type Plan} from "@0disoft/typehtml/v4";
 import {compileAction,immutable,renderForm,verifyManifest,type Manifest,type Entry} from "@0disoft/mensor-contract";
-import {EditInputError,documents,type Edit,type Store} from "./store.js";
+import {EditInputError} from "./binding.js";
+import {documents,type Edit,type Store} from "./store.js";
 export {memoryStore,sqliteStore,type Store,type Edit,type Receipt,type DocumentState} from "./store.js";
 
 type Async<T>=T|Promise<T>;
@@ -9,6 +10,7 @@ type Rule=(context:Context)=>Async<boolean>;
 type Handler=(context:Context)=>Async<string|boolean>;
 export interface Options {
   manifest:Manifest; origin:string; store?:Store;
+  receipts?:{mode:"lookup"|"replay";authorize:Rule};
   authenticate(request:Request):Async<{principal:string;csrf:string}|null>;
   guards:Record<string,Rule>;validators:Record<string,Rule>;handlers:Record<string,Handler>;
 }
@@ -56,6 +58,9 @@ export async function createReferenceRuntime(options:Options){
   const manifest=await verifyManifest(options.manifest);
   if(manifest.manual.length) throw new TypeError("Unsupported actions require review.");
   const {origin,authenticate,store}=options;
+  const receipts=options.receipts&&{...options.receipts};
+  if(receipts&&(!["lookup","replay"].includes(receipts.mode)||typeof receipts.authorize!=="function"))
+    throw new TypeError("Receipt access requires a mode and authorization policy.");
   if(!manifest.actions.length||!/^https?:$/.test(new URL(origin).protocol)||new URL(origin).origin!==origin||
     typeof authenticate!=="function") throw new TypeError("Origin and authentication required.");
   const paths=new Map<string,{entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler}>();
@@ -94,6 +99,8 @@ export async function createReferenceRuntime(options:Options){
         signal:request.signal,input:immutable(input)});
       if(a.scope&&store){
         const raw=data.get("_bc_patch");
+        const lookupOnly=data.get("_bc_receipt")==="lookup";
+        if(lookupOnly&&receipts) data.delete("_bc_receipt");
         if(!raw||data.size!==2||!data.has("_bc_request")) return reply(400);
         let edit:Edit;
         try {edit=JSON.parse(raw);if(JSON.stringify(edit)!==raw||edit.patch.batchId!==data.get("_bc_request")) return reply(400);}
@@ -102,14 +109,19 @@ export async function createReferenceRuntime(options:Options){
         const {documentId,epoch}=edit.patch;
         let result;
         try {
-          result=await documents(entry,plan,store).commit(edit,session.principal,async input=>{
+          const docs=documents(entry,plan,store);
+          const allow=async(input:Context["input"])=>{
+            const ctx=Object.freeze({...context(input),documentId,epoch});
+            return !!receipts&&await guard(ctx)===true&&await receipts.authorize(ctx)===true;
+          };
+          result=lookupOnly?await docs.lookup(edit,session.principal,allow):await docs.commit(edit,session.principal,async input=>{
             const ctx=Object.freeze({...context(input),documentId,epoch});
             if(await guard(ctx)!==true||await validate(ctx)!==true) return false;
             request.signal.throwIfAborted();
             const accepted=await handler(ctx);
             request.signal.throwIfAborted();
             return accepted===true;
-          });
+          },receipts?.mode==="replay"?allow:undefined);
         }catch(error){
           if(error instanceof EditInputError) return reply(error.status);
           throw error;
