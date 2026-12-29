@@ -29,17 +29,26 @@ async function fields(request:Request,entry:Entry){
   const limit=entry.action.maxBytes;
   const data=new Uint8Array(limit);
   let size=0;
+  const {signal}=request;
+  const abort=()=>{void reader.cancel(signal.reason).catch(()=>{});};
+  signal.addEventListener("abort",abort,{once:true});
   let timedOut=false;
   const timer=setTimeout(()=>{timedOut=true;void reader.cancel().catch(()=>{});},entry.transport.limits.readTimeoutMs);
   try {
+    if(signal.aborted) abort();
     while(true){
       const {done,value}=await reader.read();
+      signal.throwIfAborted();
       if(timedOut) throw new Error("Read timeout.");
       if(done) break;
       if(size+value.byteLength>limit){void reader.cancel().catch(()=>{});throw new RangeError("Body too large.");}
       data.set(value,size);size+=value.byteLength;
     }
-  } finally {clearTimeout(timer);reader.releaseLock();}
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort",abort);
+    reader.releaseLock();
+  }
   const raw=new TextDecoder("utf-8",{fatal:true}).decode(data.subarray(0,size));
   const result=new Map<string,string>();
   const decodePart=(s:string)=>decodeURIComponent(s.replaceAll("+"," "));
@@ -100,7 +109,11 @@ async function runtime(options:Options,dispatch?:Dispatch){
       if(request.method==="GET") return reply(200,renderForm(entry,csrf));
       if(!/^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type")??"")) return reply(415);
       let data;
-      try {data=await fields(request,entry);} catch(e){return reply(e instanceof RangeError?413:e instanceof Error&&e.message==="Read timeout."?408:400);}
+      try {data=await fields(request,entry);} catch(e){
+        request.signal.throwIfAborted();
+        return reply(e instanceof RangeError?413:e instanceof Error&&e.message==="Read timeout."?408:400);
+      }
+      request.signal.throwIfAborted();
       if(data.get("_bc_csrf")!==csrf) return reply(403);
       data.delete("_bc_csrf");
       const context=(input:Context["input"])=>Object.freeze({principal,action:a.persistentId,

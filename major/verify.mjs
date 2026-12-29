@@ -156,6 +156,24 @@ test("local Unicode receipt paths survive the 303 response",async()=>{
   assert.equal(response.headers.get("location"),new URL(location,origin).href.slice(origin.length));
 });
 
+test("aborting a stalled POST cancels the reader before dispatch",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  let guards=0,cancelled=false;
+  const app=await createReferenceRuntime({...options,manifest,guards:{"member@1":()=>{guards++;return true;}}});
+  const controller=new AbortController();
+  const body=new ReadableStream({
+    pull(){controller.abort();},
+    cancel(){cancelled=true;}
+  },{highWaterMark:0});
+  const request=new Request(origin+path,{method:"POST",headers:make(path,"").headers,
+    body,duplex:"half",signal:controller.signal});
+  await assert.rejects(app.fetch(request),{name:"AbortError"});
+  assert.equal(cancelled,true);
+  assert.equal(request.body.locked,false);
+  assert.equal(guards,0);
+});
+
 test("native POST, rejection, no second execution and receipt",async()=>{
   const manifest=await compileManifest(order);
   const path=manifest.actions[0].transport.action;
