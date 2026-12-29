@@ -385,3 +385,5 @@ checkRecoveryBatch(rootPath: string, file: string) returns Promise<RecoveryBatch
 ## Mensor 3.0 candidate
 
 The [3.0 candidate](../releasing/3.0.0.md) reuses the four package names under major/ with separate 3.0.0 manifests. Install the matching archives together. The existing 2.x entry points retain their contracts.
+
+The [3.1 compiler](../releasing/3.1.0.md) adds ownerMessage and selectRouting. buildRevision returns moves. reviewRelease reports transfers and routing.

@@ -317,3 +317,5 @@ Mensor is licensed under the Apache License, Version 2.0. See
 ## Mensor 3.0 candidate
 
 For local evaluation of the unified order form, see the [3.0 candidate guide](docs/releasing/3.0.0.md). The default workspace still builds 2.14.0.
+
+Evaluate [3.1 one-to-one moves](docs/releasing/3.1.0.md) with the current candidate archives.

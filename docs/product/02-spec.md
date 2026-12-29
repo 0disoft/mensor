@@ -660,3 +660,5 @@ Reviewers can check 1–10 alternative schedules for a single mixed recovery sta
 ## Mensor 3.0 candidate
 
 The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for scalar order submissions and edits. Keep unsupported forms on their existing generation. Missing deployment evidence holds approval.
+
+[3.1](../releasing/3.1.0.md) tracks moved POST actions by permanent IDs and requires approval from both sides of an ownership change.
