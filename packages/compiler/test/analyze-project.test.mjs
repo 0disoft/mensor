@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { analyzeProject, buildRevision, checkProject, describeInputFailure,
+import { createProjectAnalyzer, analyzeProject, buildRevision, checkProject, describeInputFailure,
   indexProjectImpact, snapshotProject } from "@0disoft/mensor-compiler";
 import { runCli } from "../../cli/dist/src/public.js";
 import { AnalysisInputs } from "../dist/src/filesystem.js";
@@ -162,3 +162,25 @@ for (const change of ["template", "configuration", "new source", "deleted source
     });
   });
 }
+
+test("reused analysis matches fresh output across edits, discovery changes and failed reads", async t => {
+  const { root } = await fixture(t);
+  const analyze = createProjectAnalyzer();
+  const first = await analyze(root);
+  first.report.actions.length = 0;
+  const compare = async () => assert.deepEqual(await analyze(root), await analyzeProject({ root }));
+  await compare();
+  const file = path.join(root, template);
+  const original = await readFile(file, "utf8");
+  const stats = await fs.stat(file);
+  const edited = original.replace('value="x"', 'value="y"');
+  assert.notEqual(edited, original);
+  await writeFile(file, edited);
+  await fs.utimes(file, stats.atime, stats.mtime);
+  await compare();
+  await writeFile(file, original);
+  await writeFile(path.join(root, "src/added.ts"), "export const added = true;");
+  await compare();
+  await rm(path.join(root, config));
+  await assert.rejects(analyze(root));
+});

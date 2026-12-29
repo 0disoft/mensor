@@ -81,6 +81,8 @@ export async function assertProjectRoot(root: string): Promise<string> {
 }
 
 interface FileReadTracker {
+  content?(file: string, text: string): void;
+  directory?(file: string, entries: import("node:fs").Dirent[]): void;
   record(path: string, identity: ProjectFileIdentity): void;
 }
 
@@ -105,6 +107,43 @@ export class AnalysisInputs {
         }
       }
     }
+  }
+}
+
+function listing(entries: import("node:fs").Dirent[]) {
+  return JSON.stringify(entries.map(e => [e.name, e.isDirectory(), e.isFile(), e.isSymbolicLink()]));
+}
+
+// Keep one successful analysis in memory. Metadata alone cannot prove byte equality.
+export class ReusableInputs extends AnalysisInputs {
+  readonly #files = new Map<string, string>();
+  readonly #directories = new Map<string, string>();
+
+  content(file: string, text: string) {
+    if (this.#files.has(file) && this.#files.get(file) !== text) throw changedInput();
+    this.#files.set(file, text);
+  }
+
+  directory(file: string, entries: import("node:fs").Dirent[]) {
+    this.#directories.set(file, listing(entries));
+  }
+
+  async matches(root: string) {
+    const checks = [
+      ...Array.from(this.#directories, ([file, expected]) => async () => {
+        await assertPathHasNoSymlink(root, file, true);
+        const entries = await readdir(fromProjectPath(root, file), { withFileTypes: true });
+        return listing(entries.sort((a, b) => compareText(a.name, b.name))) === expected;
+      }),
+      ...Array.from(this.#files, ([file, text]) => async () =>
+        await readProjectFile(root, file, Buffer.byteLength(text)) === text),
+    ];
+    for (let start = 0; start < checks.length; start += 8) {
+      const results = await Promise.allSettled(checks.slice(start, start + 8).map(check => check()));
+      if (results.some(result => result.status === "rejected" || !result.value)) return false;
+    }
+    await this.verify();
+    return true;
   }
 }
 
@@ -211,10 +250,12 @@ async function readOpenedProjectFile(
       );
     }
     try {
-      return new TextDecoder("utf-8", {
+      const text = new TextDecoder("utf-8", {
         fatal: true,
         ignoreBOM: true,
       }).decode(bytes);
+      tracking?.content?.(safePath, text);
+      return text;
     } catch {
       throw new InputFailure(
         "filesystem",
@@ -434,6 +475,7 @@ export async function discoverProjectSnapshot(
     }
 
     entries.sort((left, right) => compareText(left.name, right.name));
+    tracking?.directory?.(relativeDirectory, entries);
     // Speculate only within a bounded batch. Consume errors and count bytes
     // in the original traversal order, including at directory boundaries.
     let batch = new Map<string, PromiseSettledResult<ProjectFileStat>>();
@@ -527,7 +569,7 @@ export async function discoverProjectSnapshot(
           safePath,
         );
       }
-      return readProjectSnapshotFile(root, safePath, maxFileBytes, identity);
+      return readOpenedProjectFile(root, safePath, maxFileBytes, nodeProjectFileOperations, identity, undefined, tracking);
     },
   };
 }

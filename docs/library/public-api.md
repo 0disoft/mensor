@@ -10,6 +10,8 @@ The internal readRevision path checks component byte budgets before reading file
 
 ## 2.8 combined analysis
 
+The optional createProjectAnalyzer() factory returns an async function taking a project root. It uses the default project settings and returns all three ProjectAnalysis outputs. Reuse that function within a trusted process to keep one passed result and its source text in memory. Directory membership, file contents and identities are checked again before returning independent copies. A changed input triggers a full analysis. Discard the function to release the cache. Use analyzeProject for custom settings or a fresh analysis. This cache is independent of release verification and persisted checkpoints.
+
 The compiler exports analyzeProject, ProjectAnalysis and AnalysisOutput. Supply ProjectOptions with an optional outputs array. Omission selects report (v4), snapshot (v2) and impact (v2). A literal selection narrows the returned keys. A dynamic array can return a partial result. Empty, duplicate and unknown selections reject. See [examples and consistency guarantees](../releasing/2.8.0.md).
 
 ## 2.7 SARIF output

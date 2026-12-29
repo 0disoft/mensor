@@ -6,7 +6,7 @@ import { persistentAnalysis } from "./check-project.js";
 import type { CompileProjectOptions } from "./types.js";
 import { comparisonIndex, projectIndex, requireValue, encode, object, list, name, strict } from "./revision.js";
 import { traceParsedImpact } from "./impact.js";
-import { AnalysisInputs, assertProjectRoot, readProjectFile } from "./filesystem.js";
+import { ReusableInputs, AnalysisInputs, assertProjectRoot, readProjectFile } from "./filesystem.js";
 
 export { buildRevision, rules, type BuildRevisionOptions } from "./revision.js";
 export { prepareReview, type RolloutOrderV2 } from "./review-context.js";
@@ -40,7 +40,10 @@ export async function analyzeProject(
     throw new Error("Select one or more distinct outputs: report, snapshot, impact.");
   }
   const selected = new Set(outputs);
-  const inputs = new AnalysisInputs();
+  return projectOutputs(options, selected, new AnalysisInputs());
+}
+
+async function projectOutputs(options: ProjectOptions, selected: ReadonlySet<AnalysisOutput>, inputs: AnalysisInputs) {
   const analysis = await persistentAnalysis(options, inputs);
   const impact = selected.has("impact") ? await analysis.index() : undefined;
   // Clone separately because impact embeds snapshot, which embeds report.
@@ -51,6 +54,23 @@ export async function analyzeProject(
   };
   await inputs.verify();
   return result;
+}
+
+export function createProjectAnalyzer() {
+  let last: { root: string; inputs: ReusableInputs; value: ProjectAnalysis } | undefined;
+  return async (directory: string): Promise<ProjectAnalysis> => {
+    const root = await assertProjectRoot(directory);
+    const cached = last;
+    if (cached?.root === root && await cached.inputs.matches(root).catch(() => false)) {
+      return structuredClone(cached.value);
+    }
+    const inputs = new ReusableInputs();
+    const { report, snapshot, impact } = await projectOutputs({ root }, new Set(allOutputs), inputs);
+    if (!report || !snapshot || !impact) throw new Error("Missing project analysis output.");
+    const value = { report, snapshot, impact };
+    if (report.status === "passed") last = { root, inputs, value: structuredClone(value) };
+    return value;
+  };
 }
 
 export function draftIdentityMap(text: string, handlerKeys: readonly string[]) {
