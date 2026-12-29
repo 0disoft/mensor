@@ -52,6 +52,21 @@ export async function openQueueJournal(actor:string){
       };
     });
   }
+  return {
+    close:()=>db.close(),
+    recover(scope:string,documentId:string,epoch:string){
+      return new Promise<Checkpoint|undefined>((resolve,reject)=>{
+        const tx=db.transaction(table,"readonly");
+        const request:IDBRequest<Checkpoint|undefined>=tx.objectStore(table).get([actor,scope,documentId,epoch]);
+        tx.oncomplete=()=>resolve(request.result);
+        tx.onabort=()=>reject(tx.error);
+      });
+    },
+    ...queueTransitions(transaction)
+  };
+}
+
+export function queueTransitions(transaction:(item:Transfer,change?:(prior:Checkpoint|undefined)=>Checkpoint)=>Promise<Checkpoint>){
   function update(item:Transfer,change:(current:Checkpoint)=>Checkpoint){
     return transaction(item,current=>{
       if(!current||current.transfer.id!==item.id) throw new Error("Stale queue.");
@@ -71,15 +86,6 @@ export async function openQueueJournal(actor:string){
     });
   }
   return {
-    close:()=>db.close(),
-    recover(scope:string,documentId:string,epoch:string){
-      return new Promise<Checkpoint|undefined>((resolve,reject)=>{
-        const tx=db.transaction(table,"readonly");
-        const request:IDBRequest<Checkpoint|undefined>=tx.objectStore(table).get([actor,scope,documentId,epoch]);
-        tx.oncomplete=()=>resolve(request.result);
-        tx.onabort=()=>reject(tx.error);
-      });
-    },
     read:(item:Transfer)=>transaction(item),
     stage(item:Transfer){
       const copy=structuredClone(item);

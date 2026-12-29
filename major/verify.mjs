@@ -1,3 +1,4 @@
+import {rehearseRecovery} from "@0disoft/mensor-reference-runtime/rehearsal";
 import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
 import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
 import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
@@ -140,6 +141,48 @@ test("one atomic commit, isolated generations, stale writes rejected",async()=>{
   }finally{db.close();}
 });
 
+async function recoveryProof(revision){
+  const {marker,after}=revision;
+  const {context}=marker;
+  const build=context.current,environment="ci",evidence={};
+  const app=await createReferenceRuntime({...options,store:memoryStore(),manifest:after.snapshot.manifest});
+  for(const {action:a} of after.snapshot.manifest.actions){
+    const {graph,plan}=await compileAction(a,after.snapshot.manifest.project.generation);
+    const action=a.persistentId;
+    const common={format:"typehtml-evidence/3",build,environment,contract:graph.digest,action,actionDigest:plan.digest,extensions:{}};
+    const config={format:"typehtml-verify/8",build,environment,drafts:[],extensions:{}};
+    if(a.kind==="post"){
+      evidence[action]={...config,evidence:[{...common,kind:"template",html:after.snapshot.templates[action]}]};
+    }else{
+      const docs=app.documents(action);
+      const state=await docs.initialize("doc","epoch",initial);
+      const base=state.data,patch=docs.draft(state,"batch",intent).edit.patch;
+      const approval=await reviewEditTransition({build:context.baseline,graph},{build,graph},action);
+      const policy={baseline:{build:context.baseline,definition:graph.definition},retention:2,fixtures:[{base,patch,approval}]};
+      const observed=await collectRecoveryEvidence(graph,{build,environment,policy});
+      evidence[action]={...config,evidence:[{...common,kind:"commit",receipt:{format:"typehtml-receipt/4",commit:1,patch},
+        floor:0,base,saved:{...applyPatch(plan,base,patch),commit:1}}],recovery:{mode:"required",policy,evidence:observed}};
+    }
+  }
+  const previousApp=await createReferenceRuntime({...options,store:memoryStore(),manifest:revision.before.snapshot.manifest});
+  const observation=await collectObservation(revision,environment,"runner",evidence,120000,async(stage,target,buildId)=>{
+    const instance=stage==="rollback"?previousApp:app;
+    assert.equal(instance.manifest.buildId,buildId);
+    const path=target.transport.action;
+    if(target.action.kind==="post"){
+      const res=stage==="registration"?await instance.fetch(new Request(origin+path)):await submit(instance,path,"3");
+      return res.status===(stage==="registration"?200:303)?"passed":"failed";
+    }
+    const docs=instance.documents(target.action.persistentId);
+    const doc=await docs.initialize("probe_"+stage,"epoch",initial);
+    const draft=docs.draft(doc,"batch",intent);
+    const body=new URLSearchParams({_bc_csrf:"test-token",_bc_request:"batch",_bc_patch:JSON.stringify(draft.edit)});
+    const response=await instance.fetch(make(path,body.toString()));
+    return response.status===200&&(await response.json()).commit===1?"passed":"failed";
+  });
+  return {observation,environment,evidence,app,previousApp};
+}
+
 test("trusted forward and rollback observations, edit replay and negative gates",async()=>{
   const keys=generateKeyPairSync("ed25519");
   const trust={environment:"ci",observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
@@ -148,44 +191,8 @@ test("trusted forward and rollback observations, edit replay and negative gates"
   for(const baseline of [order,mixed,multi]){
     const source={...baseline,generation:2};
     const revision=await buildRevision(source,baseline);
-    const {marker,after}=revision;
-    const {context}=marker;
-    const build=context.current,environment="ci",evidence={};
-    const app=await createReferenceRuntime({...options,store:memoryStore(),manifest:after.snapshot.manifest});
-    for(const {action:a} of after.snapshot.manifest.actions){
-      const {graph,plan}=await compileAction(a,2);
-      const action=a.persistentId;
-      const common={format:"typehtml-evidence/3",build,environment,contract:graph.digest,action,actionDigest:plan.digest,extensions:{}};
-      const config={format:"typehtml-verify/8",build,environment,drafts:[],extensions:{}};
-      if(a.kind==="post"){
-        evidence[action]={...config,evidence:[{...common,kind:"template",html:after.snapshot.templates[action]}]};
-      }else{
-        const docs=app.documents(action);
-        const state=await docs.initialize("doc","epoch",initial);
-        const base=state.data,patch=docs.draft(state,"batch",intent).edit.patch;
-        const approval=await reviewEditTransition({build:context.baseline,graph},{build,graph},action);
-        const policy={baseline:{build:context.baseline,definition:graph.definition},retention:2,fixtures:[{base,patch,approval}]};
-        const observed=await collectRecoveryEvidence(graph,{build,environment,policy});
-        evidence[action]={...config,evidence:[{...common,kind:"commit",receipt:{format:"typehtml-receipt/4",commit:1,patch},
-          floor:0,base,saved:{...applyPatch(plan,base,patch),commit:1}}],recovery:{mode:"required",policy,evidence:observed}};
-      }
-    }
-    const previousApp=await createReferenceRuntime({...options,store:memoryStore(),manifest:revision.before.snapshot.manifest});
-    const observation=await collectObservation(revision,environment,"runner",evidence,60000,async(stage,target,buildId)=>{
-      const instance=stage==="rollback"?previousApp:app;
-      assert.equal(instance.manifest.buildId,buildId);
-      const path=target.transport.action;
-      if(target.action.kind==="post"){
-        const res=stage==="registration"?await instance.fetch(new Request(origin+path)):await submit(instance,path,"3");
-        return res.status===(stage==="registration"?200:303)?"passed":"failed";
-      }
-      const docs=instance.documents(target.action.persistentId);
-      const doc=await docs.initialize("probe_"+stage,"epoch",initial);
-      const draft=docs.draft(doc,"batch",intent);
-      const body=new URLSearchParams({_bc_csrf:"test-token",_bc_request:"batch",_bc_patch:JSON.stringify(draft.edit)});
-      const response=await instance.fetch(make(path,body.toString()));
-      return response.status===200&&(await response.json()).commit===1?"passed":"failed";
-    });
+    const {after}=revision;
+    const {observation,environment,evidence,app,previousApp}=await recoveryProof(revision);
     const {results}=observation;
     const signed=async o=>({environment,evidence,observation:o,signature:sign(null,Buffer.from(await hash(o)),keys.privateKey).toString("base64")});
     const check=async o=>reviewRelease(source,baseline,await signed(o),trust);
@@ -1187,3 +1194,47 @@ test("history cannot reconstruct pre-journal commits from receipts",async()=>{
     await assert.rejects(old.read("prior"),/sqliteHistory/);
   }finally{db.close();}
 });
+
+test("shadow rehearsal fences the rollback writer and never approves external deployment",async()=>{
+  const baseline={...mixed,generation:2,features:[...mixed.features,{version:3,id:"other",actions:[
+    {...post,persistentId:"act_00000007",formId:"otherForm",path:"/other",atomicGroup:"other",
+      fields:[{...post.fields[0],id:"otherValue"}]}]}]};
+  const source={...baseline,generation:3};
+  const providers=await registryFor(await buildRevision(source,baseline));
+  const revision=await buildRevision(source,baseline,providers);
+  const {observation,environment,evidence}=await recoveryProof(revision);
+  const keys=generateKeyPairSync("ed25519");
+  const trust={environment,observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"}),providers};
+  const signed=async groups=>{
+    const o={...observation,providers:await observeProviders(revision.providers,groups,async row=>[row])};
+    return {environment,evidence,observation:o,signature:sign(null,Buffer.from(await hash(o)),keys.privateKey).toString("base64")};
+  };
+  const full=await signed(revision.marker.order.forward),partial=await signed(["orders"]);
+  const change=n=>[{...intent[0],change:{...intent[0].change,values:[String(n)]}}];
+  const fixture={edit:edit.persistentId,post:post.persistentId,initial,fields:{f17:"4"},
+    history:Array.from({length:10},(_,i)=>change(i+1)),delayed:change(12),offline:change(13)};
+  const run=(f=fixture,p=partial)=>rehearseRecovery(source,baseline,full,p,trust,f);
+  for(let trial=0;trial<3;trial++){
+    const result=await run();
+    assert.equal(result.status,"replayed",JSON.stringify(result));
+    assert.equal(result.stage,"reconnect");
+    assert.equal(result.approved,false);
+    assert.deepEqual(result.forms,[post.formId,edit.formId]);
+    assert.equal((await run(fixture,{environment,evidence})).status,"hold");
+    const forged=await run(fixture,{...partial,signature:"invalid"});
+    assert.equal(forged.status,"blocked");
+    assert.equal(forged.stage,"review");
+    const bad=await run({...fixture,fields:{f17:"private-invalid-value"}});
+    assert.equal(bad.status,"blocked");
+    assert.equal(bad.stage,"submit");
+    assert.deepEqual(bad.forms,[post.formId]);
+    assert.ok(!JSON.stringify(bad).includes("private-invalid-value"));
+  }
+  const short=await run({...fixture,history:[]});
+  assert.equal(short.status,"hold");
+  assert.equal(short.stage,"compact");
+  const rejected=await run({...fixture,offline:change(51)});
+  assert.equal(rejected.status,"blocked",JSON.stringify(rejected));
+  assert.equal(rejected.stage,"reconnect");
+  assert.deepEqual(rejected.forms,[edit.formId]);
+},30000);

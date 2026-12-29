@@ -16,7 +16,7 @@ import {checkReview,compileAction,immutable,type Project,type Entry} from "@0dis
 export function parseProject(text:string){
   return decodeStrictJson(text,{integerOnly:true,maxBytes:1048576,maxDepth:32});
 }
-const policy="mensor-3.8.0";
+const policy="mensor-3.9.0";
 function route(entry:Entry){
   return {action:entry.action.persistentId,provider:entry.action.provider,group:entry.action.atomicGroup,
     url:entry.transport.action,plan:entry.planId,kind:entry.action.kind};
@@ -54,7 +54,7 @@ async function composeRevision(before:Analysis,after:Analysis,registry?:Provider
   const order={schemaVersion:3,forward,rollback:[...forward].reverse()};
   const recovery={schemaVersion:2,start,target,rollback:start};
   const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
-  const marker={...(providers.policy?{providerDigest:providers.policy.digest}:{}),schemaVersion:2,context,order,recovery,compiler:"3.8.0",codec:"typehtml-transport/4",
+  const marker={...(providers.policy?{providerDigest:providers.policy.digest}:{}),schemaVersion:2,context,order,recovery,compiler:"3.9.0",codec:"typehtml-transport/4",
     baselineDigest:await hash(before),currentDigest:await hash(after)};
   const succession=await successionPlan(left.project,right.project);
   const moves=await compareMoves(left.project,right.project);
