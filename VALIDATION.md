@@ -128,7 +128,7 @@ See [impact acceptance](docs/releasing/1.2.0.md).
 
 ## 1.1 comparison
 
-The test suite covers evidence comparison, rename approval and unchanged check output. Package smoke invokes snapshot and compare from a local installation. The separate pull-request workflow job compares three maintained deployments with versioned baselines. See [comparison acceptance](docs/releasing/1.1.0.md).
+The test suite covers evidence comparison, rename approval and unchanged check output. Package smoke invokes snapshot and compare from a local installation. On pull requests and pushes to `main`, the CI job `evidence-comparison` requires `tiny-tasks`, `hono-static-tasks` and `node-static-rsvp` to pass comparison against `scripts/evidence-baselines`. Only pull requests run the optional impact summary. See [comparison acceptance](docs/releasing/1.1.0.md).
 
 ## 1.x contract baseline
 
