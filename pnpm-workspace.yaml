@@ -5,8 +5,5 @@ packages:
   - "!packages/typehtml-integration"
   - "!packages/html-analysis"
 
-minimumReleaseAgeExclude:
-  - '@types/node@26.5.0'
-
 overrides:
-  fast-uri: ^4.1.4
+  fast-uri: ^4.2.4

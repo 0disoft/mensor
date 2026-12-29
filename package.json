@@ -4,7 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "packageManager": "pnpm@12.3.4",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=22.13"
   },
@@ -39,8 +39,8 @@
     "mensor": "node packages/cli/dist/src/bin.js"
   },
   "devDependencies": {
-    "@types/node": "^26.5.0",
+    "@types/node": "^26.6.12",
     "@typescript/typescript6": "6.0.2",
-    "hono": "^4.13.7"
+    "hono": "^4.13.28"
   }
 }
