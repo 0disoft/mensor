@@ -12,18 +12,18 @@ action input contracts, optional source-bound route facts, source-file roles,
 import boundaries, and feature ownership, then reports violations in stable
 JSON that a person, CI job, or coding agent can act on.
 
-## TypeHTML integration preview
+## TypeHTML maintenance
 
 For TypeHTML questions or bugs, use [Mensor issues](https://github.com/0disoft/mensor/issues)
 and include the installed package version. Follow [SECURITY.md](SECURITY.md)
 for private reports. See the [release and migration status](docs/releasing/3.9.0-review.md#release-decision-and-fallback)
-before installing a candidate.
+before changing versions. Install the standalone package with `npm install @0disoft/typehtml`.
 
 [TypeHTML](packages/typehtml/README.md) retains its package name and CLI.
 The 2.x pnpm workspace runs independently of TypeHTML. Its
 [optional connector](packages/typehtml-integration/README.md) uses reviewed IDs
-and static artifacts. The separate **3.9.0 candidate** under `major/` requires
-TypeHTML 4.9.0. Follow the [local installation steps](docs/releasing/3.9.0.md)
+and static artifacts. The separate **3.9.0 release** under `major/` requires
+TypeHTML 4.9.0. Test the [published versions](docs/releasing/3.9.0-review.md)
 in a fresh consumer because 2.x and 3.x use the same four package names.
 
 ## Status

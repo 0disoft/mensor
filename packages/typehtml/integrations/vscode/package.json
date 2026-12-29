@@ -6,7 +6,7 @@
   "publisher": "0disoft",
   "private": true,
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/0disoft/typehtml.git" },
+  "repository": { "type": "git", "url": "https://github.com/0disoft/mensor.git", "directory": "packages/typehtml/integrations/vscode" },
   "engines": { "vscode": "^1.91.0", "node": ">=22" },
   "categories": ["Linters"],
   "main": "./dist/extension.cjs",

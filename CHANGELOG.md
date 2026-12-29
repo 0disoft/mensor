@@ -1,5 +1,11 @@
 # Changelog
 
+## TypeHTML maintenance transfer
+
+TypeHTML 4.9.0 and Mensor 3.9.0 are on npm. The [TypeHTML package](packages/typehtml)
+keeps its name, MIT license and independent installation. See its
+[changelog](packages/typehtml/CHANGELOG.md) and the [release review](docs/releasing/3.9.0-review.md).
+
 ## [2.14.0] - Local release candidate
 
 The [release review](docs/releasing/2.14.0-review.md) restores single recovery error priority and improves opt-in guidance for invalid options, batch input limits and pack publication failures.

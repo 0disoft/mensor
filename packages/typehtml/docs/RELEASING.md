@@ -1,3 +1,7 @@
+# Publishing TypeHTML from Mensor
+
+Use the [unified workflow](../../../docs/releasing/3.9.0-review.md#unified-npm-release) for publication and tag promotion. The commands below document local packaging and historical release procedures. Do not run manual publish commands or the legacy four-package workflow.
+
 # Monorepo release preparation
 
 Run the steps below from packages/typehtml. Use the independent typehtml-vX.Y.Z namespace only after approval. See [the migration gates](../../../docs/releasing/typehtml-integration.md). Never include this package in the four-package Mensor publisher. Original tags remain in the original repository.

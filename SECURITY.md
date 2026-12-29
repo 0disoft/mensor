@@ -1,6 +1,13 @@
 # Security Policy
 
-## Supported Versions
+## TypeHTML
+
+Report issues affecting TypeHTML, including historical releases, through
+[Mensor private reporting](https://github.com/0disoft/mensor/security/advisories/new).
+Maintenance continues here. No fixed support period or backport commitment is
+published for older TypeHTML branches.
+
+## Supported Versions (original Mensor preview)
 
 | Version | Supported |
 | --- | --- |
