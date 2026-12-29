@@ -381,6 +381,7 @@ test('deployment requires exact environment, client and server builds, routes an
   expect(mixed).toContain('id="pair-1" class="initial"');
   expect(mixed).toContain('<a href="#pair-0">Next</a>');
   expect(mixed).toContain('Keep this route available');
+  expect(mixed).toContain('Blocked: <a href="#pair-1">Forward</a>');
   expect(release(a, b, records.slice(1), deployment).decision).toBe('insufficient-evidence');
   expect(release(a, b, records, { ...deployment, environment: 'other' }).decision).toBe('insufficient-evidence');
   expect(release(a, b, records, { ...deployment, candidate: { build: 'b', routes: urls.slice(1) } }).decision).toBe(

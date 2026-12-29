@@ -64,8 +64,8 @@ export function renderStart(view: OrderPageView, csrfToken: string, beginPath: s
   return page(
     '주문 시작',
     `<h1>주문 시작</h1>
-<p class="guide">상품과 단가를 확인한 뒤 다음 화면에서 수량을 선택하세요.</p>
 ${productSummary(view)}
+<p class="guide">상품과 단가를 확인한 뒤 다음 화면에서 수량을 선택하세요.</p>
 <form id="begin-draft" method="post" action="${escapeHtml(beginPath)}" enctype="application/x-www-form-urlencoded" accept-charset="UTF-8">
 <input type="hidden" name="_bc_csrf" value="${escapeHtml(csrfToken)}">
 <input type="hidden" name="productId" value="${escapeHtml(view.productId)}">
@@ -145,9 +145,9 @@ export function renderErrorPage(
   return page(
     '요청을 처리할 수 없습니다',
     `<h1>요청을 처리할 수 없습니다</h1>
+<p class="status">상태: ${status}</p>
 <p role="alert">${escapeHtml(message)}</p>
 ${guidance === '' ? '' : `<p class="guide">${guidance}</p>`}
-<p class="status">상태: ${status}</p>
-${link === undefined ? '' : `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>`}`,
+${link === undefined ? '' : `<p class="return"><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>`}`,
   );
 }

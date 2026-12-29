@@ -136,7 +136,7 @@ function releasePage(report: ReturnType<typeof release>) {
   ] as const;
   const labels = ['Baseline', 'Forward', 'Rollback', 'Candidate'];
   const summary = (['block', 'unknown'] as const).map(status => {
-    const affected = directions.flatMap(([, , row], i) => row.status === status ? [labels[i]] : []);
+    const affected = directions.flatMap(([, , row], i) => row.status === status ? [`<a href="#pair-${i}">${labels[i]}</a>`] : []);
     if (!affected.length) return '';
     const heading = status === 'block' ? 'Blocked' : 'Missing evidence';
     return `<p data-state="${status}">${heading}: ${affected.join(', ')}</p>`;
@@ -196,6 +196,9 @@ for (const [value,label] of Object.entries({all:'All', block:'Blocked', unknown:
 if (filters.childElementCount > 2) {
   document.querySelector('#matrix').before(filters);
   filter('all');
+  document.querySelector('.summary')?.addEventListener('click', event => {
+    if (event.target.closest('a')) filter('all');
+  });
   window.addEventListener('hashchange', () => {
     const target = document.getElementById(location.hash.slice(1));
     if (target?.closest('tr[hidden]')) {

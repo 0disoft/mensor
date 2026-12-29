@@ -1,3 +1,4 @@
+import { comparison, fieldRule, limitText } from './comparison.ts';
 import { catalogStyle, reportStyle } from '../render/document-style.ts';
 import type { DefinedForm } from '../form/definition.ts';
 import type { DefinedSchemaForm } from '../form/schema-form.ts';
@@ -175,24 +176,28 @@ function presence(field: CatalogField): string {
 
 /** Read-only HTML, with no scripts, active forms, remote assets, or hidden sections. */
 export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): string {
-  serializeFormCatalog(catalog);
+  const sourceLength = serializeFormCatalog(catalog).length;
   const html = new CatalogHtml();
+  const panel = catalog.forms.length > 1 && sourceLength <= 512 * 1024
+    ? comparison(catalog.forms, presence) : undefined;
   html.append(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>`);
   html.text(catalog.title);
-  html.append(`</title><style>${reportStyle}${catalogStyle}</style></head>
+  html.append(`</title><style>${reportStyle}${catalogStyle}${panel?.css ?? ''}</style></head>
 <body><header><strong>TypeHTML</strong>${catalog.forms.length} registered form${catalog.forms.length === 1 ? "" : "s"}</header><main><h1>`);
   html.text(catalog.title);
   html.append('</h1><p>Only explicitly registered declarations are shown. Native submissions normally return HTML 422 for invalid input or a 303 redirect after success.</p>');
   if (catalog.forms.length > 1) {
     html.append('<div class="directory"><nav id="forms" aria-label="Jump to form"><strong>Forms</strong>');
+    if (panel) html.append('<a class="compare-link" href="#compare">Compare declarations</a>');
     catalog.forms.forEach((form, index) => {
       html.append('<a href="#form-' + index + '">'); html.text(form.id);
       html.append('<small>'); html.text(form.method); html.append(' '); html.text(form.path); html.append('</small></a>');
     });
     html.append('</nav><div>');
+    if (panel) html.append(panel.markup);
   }
   for (const [index, form] of catalog.forms.entries()) {
     if (index > 0) html.append('\n');
@@ -212,14 +217,14 @@ export function renderFormCatalog(catalog: FormCatalog | RichFormCatalog): strin
       html.append('<tr><th scope="row"><code>'); html.text(field.name);
       html.append('</code></th><td>'); html.text(presence(field));
       html.append('</td><td><pre>');
-      const schema = JSON.stringify(field.schema, null, 2);
+      const schema = fieldRule(field);
       html.text(schema.length < 110 ? schema.replace(/\n */g, ' ') : schema);
       html.append('</pre></td></tr>');
     }
     html.append('</tbody></table>\n<h3 id="limits-' + index + '" tabindex="-1">Transport limits</h3><dl class="limits">');
     for (const [key, value] of Object.entries(form.limits)) {
       html.append('<div><dt><code>'); html.text(key);
-      html.append('</code></dt><dd>'); html.text(String(value)); html.append('</dd></div>');
+      html.append('</code></dt><dd>'); html.text(limitText(key, value)); html.append('</dd></div>');
     }
     html.append('</dl>');
     for (const [label, value] of [

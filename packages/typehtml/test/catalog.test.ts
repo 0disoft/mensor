@@ -50,6 +50,19 @@ describe('read-only form catalog', () => {
     expect(html).toContain('HTML 422'); expect(html).toContain('303 redirect');
   });
 
+  it('compares bounded declarations without scripts, active forms or raw schema markup', () => {
+    const second = defineForm({ ...definition, id: 'profile.update', path: '/update',
+      input: { ...schema, properties: { name: { type: 'string', const: '</code><script>alert(1)</script>' } } } });
+    const html = renderFormCatalog(createFormCatalog([form, second]));
+    expect(html).toContain('<table id="compare-table">');
+    expect(html).toContain('Differences only');
+    expect(html).toContain('integer · 0 – 99');
+    expect(html).toContain('&lt;/code&gt;&lt;script&gt;');
+    for (const tag of ['<script', '<input', '<form', '<details']) expect(html).not.toContain(tag);
+    for (const i of [0, 1]) expect(html).toContain('id="form-' + i + '"');
+    expect(renderFormCatalog(createFormCatalog([form]))).not.toContain('<table id="compare-table">');
+  });
+
   it('rejects duplicate registrations and bounds forms, fields and output', () => {
     expect(() => createFormCatalog([form, form])).toThrow('duplicate');
     expect(() => createFormCatalog([])).toThrow('count');
