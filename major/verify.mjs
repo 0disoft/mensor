@@ -104,6 +104,30 @@ test("independent TypeHTML contracts agree with installed POST handlers",async()
   }
 });
 
+test("prototype-named wire keys render only submitted values in static, GET and 422 forms",async()=>{
+  for(const wire of ["toString","valueOf","hasOwnProperty"]){
+    const project=structuredClone(order);
+    project.features[0].actions[0].fields[0].wire=wire;
+    const {report,snapshot}=await analyzeProject(project);
+    assert.equal(report.status,"passed");
+    const empty='name="'+wire+'" value=""';
+    assert.ok(snapshot.templates[post.persistentId].includes(empty));
+    const app=await createReferenceRuntime({...options,manifest:snapshot.manifest});
+    const path=app.manifest.actions[0].transport.action;
+    const page=await app.fetch(new Request(origin+path));
+    assert.equal(page.status,200);
+    assert.ok((await page.text()).includes(empty));
+    const send=suffix=>app.fetch(make(path,"_bc_csrf=test-token"+suffix));
+    const missing=await send("");
+    assert.equal(missing.status,422);
+    assert.ok((await missing.text()).includes(empty));
+    const invalid=await send("&"+wire+"=0");
+    assert.equal(invalid.status,422);
+    assert.ok((await invalid.text()).includes('name="'+wire+'" value="0"'));
+    assert.equal((await send("&"+wire+"=4")).status,303);
+  }
+});
+
 test("native POST, rejection, no second execution and receipt",async()=>{
   const manifest=await compileManifest(order);
   const path=manifest.actions[0].transport.action;

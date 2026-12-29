@@ -136,7 +136,7 @@ export function renderForm(entry:Entry,csrf:string,values:Readonly<Record<string
   const esc=(v:string)=>v.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;");
   const a=entry.action;
   if(a.kind!=="post") throw new TypeError("Native form rendering requires a POST action.");
-  const inputs=a.fields.map(f=>'<label>'+esc(f.name)+'<input name="'+esc(f.wire)+'" value="'+esc(values[f.wire]??"")+'"'+
+  const inputs=a.fields.map(f=>'<label>'+esc(f.name)+'<input name="'+esc(f.wire)+'" value="'+esc(Object.hasOwn(values,f.wire)?values[f.wire]??"":"")+'"'+
     (f.type==="integer"?' type="number" step="1"':' type="text"')+(f.required?' required':'')+
     (f.min===undefined?"":" "+(f.type==="integer"?"min":"minlength")+'="'+f.min+'"')+
     (f.max===undefined?"":" "+(f.type==="integer"?"max":"maxlength")+'="'+f.max+'"')+'></label>').join("");
