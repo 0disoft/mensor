@@ -305,3 +305,5 @@ The [3.4 receipt protocol](../releasing/3.4.0.md) relies on a shared atomic docu
 [3.8](../releasing/3.8.0.md) keeps private patches and compressed receipts in the runtime SQLite database. The operator supplies the complete generation, provider and reconnect inventory. Compiler evidence receives no document journal.
 
 [3.9](../releasing/3.9.0.md) reuses the signed release and partial deployment checks, browser queue transitions, writer fences and SQLite history in an isolated runtime. No production provider adapter, business handler or database is accepted by the rehearsal.
+
+The [3.9 review](../releasing/3.9.0-review.md) requires continuity of writer storage for the same action across generations. A pending commit prevents direct legacy rollback. History reads for recovery validate the patch-to-receipt binding.

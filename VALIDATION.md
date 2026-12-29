@@ -355,3 +355,5 @@ For [3.7](docs/releasing/3.7.0.md), run npm run bench:major after packing. Keep 
 For [3.8](docs/releasing/3.8.0.md), run npm run pack:major, npm run test:major and npm run bench:history on Node 24. Require at least 25% savings on both serialized history and live SQLite pages, with every replay and undo check passing.
 
 For [3.9](docs/releasing/3.9.0.md), pack and run test:major with the Chrome checks on Node 22 and 24. Record local shadow results separately from the two independent consumer trials. A replay never authorizes deployment.
+
+Repeat the [3.9 final checks](docs/releasing/3.9.0-review.md) after changing the writer, queue or release policy. Verify a new transfer after restoration and reject an invalid final edit before any send.

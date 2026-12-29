@@ -403,3 +403,5 @@ The [3.1 compiler](../releasing/3.1.0.md) adds ownerMessage and selectRouting. b
 [3.8](../releasing/3.8.0.md) adds sqliteHistory and Retention under @0disoft/mensor-reference-runtime/history. Its store opts into private DocumentState.journal capture. Only trusted server code may call preview, publish, restore, replay and undoDraft.
 
 [3.9](../releasing/3.9.0.md) adds rehearseRecovery and RecoveryFixture at @0disoft/mensor-reference-runtime/rehearsal. The server-side API returns a shadow result with approved set to false. The queue entry point retains openQueueJournal and Checkpoint.
+
+In [3.9](../releasing/3.9.0.md), prepareQueueTransfer holds invalid destination values, including the last batch. A restored checkpoint accepts a distinct transfer without regressing its confirmation point. Exit codes and persisted formats are unchanged.
