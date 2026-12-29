@@ -17,10 +17,14 @@ On Windows x64 with Node 24.18.0, Hono 4.13.7, HonoX 0.1.61 and Vite 7.3.6:
   by the protected oracle. This does not claim exhaustive HTTP or browser testing.
 
 `original-response.json` preserves the initial source artifact. `evidence.json`
-records both attempts, exact dependency versions, input/artifact SHA-256 hashes,
+records the original attempts and the dependency recheck, exact dependency versions, input/artifact SHA-256 hashes,
 and the final TSX inventory with zero-based UTF-16 opening-element ranges.
 The evaluator supplies `package.json`, the dependency lock and `tsconfig.json`;
 the latter removes the initial build's missing-configuration warning.
+
+## Dependency recheck
+
+The repaired source was rebuilt with Node 24.24.0, Hono 4.13.28, HonoX 0.1.64 and Vite 7.3.8. All four HTTP checks passed. The additional attempt measures compatibility with the updated lockfile and does not represent a new author trial.
 
 ## Source Review
 

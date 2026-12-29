@@ -8,6 +8,7 @@
     "check": "node check.mjs",
     "test": "vite build && node --test test/*.test.mjs"
   },
-  "dependencies": { "hono": "^4.13.7", "honox": "^0.1.61" },
-  "devDependencies": { "vite": "^7.0.0" }
+  "dependencies": { "hono": "^4.13.28", "honox": "^0.1.64" },
+  "devDependencies": { "vite": "^7.3.8" },
+  "overrides": { "@hono/node-server": "2.2.0", "minimatch": "11.0.30" }
 }
