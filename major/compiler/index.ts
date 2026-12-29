@@ -9,7 +9,7 @@ import {checkReview,compileManifest,compileAction,immutable,renderForm,type Proj
 export function parseProject(text:string){
   return decodeStrictJson(text,{integerOnly:true,maxBytes:1048576,maxDepth:32});
 }
-const policy="mensor-3.1.0";
+const policy="mensor-3.2.0";
 export async function analyzeProject(source:unknown){
   const manifest=await compileManifest(source);
   const diagnostics:{action:string;source:string;code:string}[]=[];
@@ -67,15 +67,32 @@ export async function buildRevision(source:unknown,baseline:unknown){
   const order={schemaVersion:3,forward,rollback:[...forward].reverse()};
   const recovery={schemaVersion:2,start,target,rollback:start};
   const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
-  const marker={schemaVersion:2,context,order,recovery,compiler:"3.1.0",codec:"typehtml-transport/4",
+  const marker={schemaVersion:2,context,order,recovery,compiler:"3.2.0",codec:"typehtml-transport/4",
     baselineDigest:await hash(before),currentDigest:await hash(after)};
   const moves=await compareMoves(left.project,right.project);
-  return immutable({releaseId:await hash(marker),marker,before,after,moves});
+  const matrix=right.actions.map(current=>{
+    const id=current.action.persistentId;
+    const prior=left.actions.find(e=>e.action.persistentId===id);
+    const move=moves.rows.find(row=>row.id===id);
+    const compatible=prior&&current.action.kind==="post"&&prior.action.provider===current.action.provider&&
+      (prior.planId===current.planId||move?.status==="review");
+    const cross=compatible?(prior.planId===current.planId?"direct":"map-by-id"):"reenter";
+    return {action:id,group:current.action.atomicGroup,oldUrl:prior?.transport.action??null,newUrl:current.transport.action,
+      oldToOld:prior?"direct":"unavailable",oldToNew:cross,newToOld:cross,newToNew:"direct"};
+  });
+  const manual=[...left.manual,...right.manual];
+  const possible=matrix.length>0&&!manual.length&&!moves.created.length&&!moves.retired.length&&
+    matrix.every(row=>row.oldToNew!=="reenter");
+  const rollout={matrix,manual,
+    forward:possible?["baseline","canary","active","settled"]:[],
+    rollback:possible?["stop-issuing","drain","restored"]:[]};
+  return immutable({releaseId:await hash(marker),marker,before,after,moves,rollout});
 }
 export type Revision=Awaited<ReturnType<typeof buildRevision>>;
 export interface Observation {
   releaseId:string;environment:string;observer:string;issuedAt:number;expiresAt:number;
   order:Revision["marker"]["order"]; recovery:Revision["marker"]["recovery"];
+  cross?:{action:string;oldToNew:Outcome;newToOld:Outcome}[];
   results:{action:string;forward:"passed"|"failed"|"manual";rollback:"passed"|"failed"|"manual";
     registration:"passed"|"failed"|"manual";evidenceId:string}[];
 }
@@ -92,7 +109,8 @@ type Outcome=Observation["results"][number]["forward"];
 type Stage="registration"|"forward"|"rollback";
 export async function collectObservation(revision:Revision,environment:string,observer:string,
   evidence:Review["evidence"],ttlMs:number,
-  probe:(stage:Stage,entry:Entry,buildId:string)=>Promise<Outcome>):Promise<Observation>{
+  probe:(stage:Stage,entry:Entry,buildId:string)=>Promise<Outcome>,
+  crossProbe?:(issuer:Entry,receiver:Entry)=>Promise<Outcome>):Promise<Observation>{
   if(!Number.isSafeInteger(ttlMs)||ttlMs<=0||ttlMs>86400000) throw new TypeError("Invalid observation lifetime.");
   const {marker,after,before,releaseId}=revision;
   const issuedAt=Date.now();
@@ -113,7 +131,16 @@ export async function collectObservation(revision:Revision,environment:string,ob
       }
     }
   }
-  return immutable({releaseId,environment,observer,issuedAt,expiresAt:issuedAt+ttlMs,order:marker.order,
+  const cross=[];
+  if(crossProbe){
+    for(const current of after.snapshot.manifest.actions){
+      const action=current.action.persistentId;
+      const old=before.snapshot.manifest.actions.find(e=>e.action.persistentId===action);
+      if(!old||revision.rollout.matrix.find(r=>r.action===action)?.oldToNew==="reenter") continue;
+      cross.push({action,oldToNew:await crossProbe(old,current),newToOld:await crossProbe(current,old)});
+    }
+  }
+  return immutable({...(crossProbe?{cross}:{}),releaseId,environment,observer,issuedAt,expiresAt:issuedAt+ttlMs,order:marker.order,
     recovery:marker.recovery,results});
 }
 
@@ -206,9 +233,22 @@ export async function selectRouting(source:unknown,baseline:unknown,input:Review
     }
   }
   if(observation && observation.expiresAt<=Date.now()) reasons.add("stale-observation");
+  const cross=observation?.cross??[];
+  if(new Set(cross.map(r=>r.action)).size!==cross.length||cross.some(r=>!ids.has(r.action)))
+    throw new TypeError("Invalid cross-generation observation coverage.");
+  const gaps:string[]=[];
+  for(const row of revision.rollout.matrix){
+    if(row.oldToNew==="reenter"){gaps.push(row.action+":reenter");continue;}
+    const observed=cross.find(r=>r.action===row.action);
+    for(const direction of ["oldToNew","newToOld"] as const){
+      if(observed?.[direction]!=="passed") gaps.push(row.action+":"+direction);
+      if(observed?.[direction]==="failed"){blocked=true;reasons.add(row.action+":"+direction);}
+    }
+  }
+  const rollout={...revision.rollout,gaps,ready:!blocked&&!reasons.size&&!gaps.length};
   const routing=blocked||reasons.size?before.snapshot.manifest:after.snapshot.manifest;
-  const body={schemaVersion:2,transfers,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
+  const body={schemaVersion:2,rollout,transfers,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
     observationId,expiresAt:observation?.expiresAt??null,policy,scope:"deployment-and-recovery",
     status:blocked?"blocked":reasons.size?"hold":"checks-passed",reasons:[...reasons],proofs};
-  return immutable({review:{...body,reviewId:await hash(body)},manifest:routing});
+  return immutable({review:{...body,reviewId:await hash(body)},manifest:routing,baseline:before.snapshot.manifest});
 }

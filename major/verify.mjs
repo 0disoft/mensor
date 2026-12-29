@@ -1,3 +1,4 @@
+import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {generateKeyPairSync,sign} from "node:crypto";
@@ -191,6 +192,11 @@ test("trusted forward and rollback observations, edit replay and negative gates"
           MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:trust.observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/observer.pem"}});
       assert.equal(cli.status,0,cli.stdout+cli.stderr);
       assert.equal(JSON.parse(cli.stdout).reviewId,pass.reviewId);
+      const dual=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","rollout",
+        "project/source.json","project/baseline.json","project/review.json"],{encoding:"utf8",env:{...process.env,
+          MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:trust.observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/observer.pem"}});
+      assert.equal(dual.status,2,dual.stdout+dual.stderr);
+      assert.equal(JSON.parse(dual.stdout).status,"hold");
     }
     assert.equal(pass.status,"checks-passed",JSON.stringify(pass.reasons));
     assert.equal((await check({...observation,expiresAt:Date.now()-1})).status,"hold");
@@ -289,6 +295,18 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
       assert.equal(res.headers.get("location"),"/receipt/3");
     }
     return "passed";
+  },async(issuer,receiver)=>{
+    const {plan}=await compileAction(issuer.action,issuer.writerGeneration);
+    const field=issuer.action.fields[0];
+    const parsed=decode(plan,[{key:field.wire,value:"3"}]);
+    assert.deepEqual(parsed.issues,[]);
+    const dest=receiver.action.fields.find(f=>f.id===field.id);
+    const manifest=(receiver.writerGeneration===1?before:after).snapshot.manifest;
+    const app=await createReferenceRuntime({...options,manifest,handlers:{"buy@1":ctx=>"/receipt/"+ctx.input[dest.name]}});
+    const res=await app.fetch(make(receiver.transport.action,"_bc_csrf=test-token&"+dest.wire+"="+parsed.value[field.name]));
+    assert.equal(res.status,303);
+    assert.equal(res.headers.get("location"),"/receipt/3");
+    return "passed";
   });
   const input={environment,evidence,observation,approvals,
     signature:sign(null,Buffer.from(await hash(observation)),keys.privateKey).toString("base64")};
@@ -302,6 +320,74 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
     assert.equal((await active.fetch(new Request(newUrl))).status,revoked.length?404:200);
   }
   const pass=await review();
+  assert.equal(pass.rollout.ready,true);
+  assert.equal(pass.rollout.matrix[0].oldToNew,"map-by-id");
+  assert.equal(pass.rollout.matrix[0].newToOld,"map-by-id");
+  const oldPath=before.snapshot.manifest.actions[0].transport.action;
+  const newPath=after.snapshot.manifest.actions[0].transport.action;
+  let permitted=true,csrf="test-token",useNew=false;
+  const calls=[];
+  const registrations=(generation,name)=>({
+    guards:{"member@1":ctx=>permitted&&ctx.principal==="live"&&Object.hasOwn(ctx.input,name)},
+    validators:{"stock@1":ctx=>ctx.input[name]!==2},
+    handlers:{"buy@1":ctx=>{calls.push([generation,ctx.input[name]]);return "/receipt/"+ctx.input[name];}}
+  });
+  const settings={origin,authenticate:()=>({principal:"live",csrf}),canary:()=>useNew,
+    previous:registrations(1,"qty"),current:registrations(2,"amount")};
+  const start=(proof=input)=>createRolloutRuntime(source,order,proof,trust,settings);
+  for(const cross of [[],[{action:id,oldToNew:"failed",newToOld:"passed"}],[{action:id,oldToNew:"passed",newToOld:"manual"}]]){
+    const obs={...observation,cross};
+    const patch={observation:obs,signature:sign(null,Buffer.from(await hash(obs)),keys.privateKey).toString("base64")};
+    const decision=await review(patch);
+    assert.equal(decision.rollout.ready,false);
+    if(cross[0]?.oldToNew==="failed") assert.equal(decision.status,"blocked");
+    await assert.rejects(start({...input,...patch}),/verified POST matrix/);
+  }
+  await assert.rejects(start({...input,approvals:[]}),/verified POST matrix/);
+  const live=await start();
+  const get=path=>live.fetch(new Request(origin+path));
+  const send=(path,wire,value)=>live.fetch(make(path,"_bc_csrf=test-token&"+wire+"="+value));
+  assert.equal((await get(oldPath)).status,200);
+  assert.equal((await get(newPath)).status,409);
+  assert.throws(()=>live.advance("active"));
+  live.advance("canary");
+  for(const receiver of [1,2]){
+    useNew=receiver===2;
+    for(const [path,wire] of [[oldPath,"f17"],[newPath,"f18"]]){
+      const response=await send(path,wire,"12");
+      assert.equal(response.status,303);
+      assert.deepEqual(calls.splice(0),[[receiver,12]]);
+    }
+  }
+  live.advance("active");
+  assert.equal((await get(oldPath)).status,409);
+  assert.equal((await get(newPath)).status,200);
+  permitted=false;
+  assert.equal((await send(oldPath,"f17","3")).status,403);
+  permitted=true;
+  csrf="rotated";
+  assert.equal((await send(oldPath,"f17","3")).status,403);
+  csrf="test-token";
+  assert.equal((await send(oldPath,"f18","3")).status,400);
+  const invalid=await send(oldPath,"f17","2");
+  assert.equal(invalid.status,422);
+  assert.match(await invalid.text(),/name="f17" value="2"/);
+  assert.deepEqual(calls,[]);
+  live.advance("stop-issuing");
+  assert.equal((await get(newPath)).status,409);
+  assert.equal((await get(oldPath)).status,200);
+  live.advance("drain");
+  const flight=send(newPath,"f18","5");
+  assert.throws(()=>live.advance("restored"),/busy/);
+  assert.equal((await flight).status,303);
+  assert.deepEqual(calls.splice(0),[[1,5]]);
+  live.advance("restored");
+  assert.equal((await send(newPath,"f18","5")).status,409);
+  const settled=await start();
+  for(const phase of ["canary","active","settled"]) settled.advance(phase);
+  assert.equal((await submit(settled,oldPath,"3")).status,409);
+  assert.deepEqual(calls,[]);
+  writeFileSync("rollout.json",JSON.stringify({source,order,input,trust,oldPath,newPath}));
   assert.equal(pass.status,"checks-passed",JSON.stringify(pass.reasons));
   assert.equal(pass.routing.generation,2);
   assert.deepEqual(pass.transfers[0].owners,["ordersLead","checkoutLead"]);
@@ -321,12 +407,15 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
   writeFileSync("move.pem",trust.publicKey);
   for(const revoked of [[],[move.moveId]]){
     writeFileSync("owners.json",JSON.stringify({owners,revoked}));
-    const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","review",
-      "move/source.json","move/order.json","move/input.json"],{encoding:"utf8",env:{...process.env,
-      MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:"runner",MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/move.pem",
-      MENSOR_OWNERS_FILE:process.cwd()+"/owners.json"}});
-    assert.equal(cli.status,revoked.length?1:0,cli.stdout+cli.stderr);
-    assert.equal(JSON.parse(cli.stdout).routing.generation,revoked.length?1:2);
+    for(const command of ["review","rollout"]){
+      const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js",command,
+        "move/source.json","move/order.json","move/input.json"],{encoding:"utf8",env:{...process.env,
+        MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:"runner",MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/move.pem",
+        MENSOR_OWNERS_FILE:process.cwd()+"/owners.json"}});
+      assert.equal(cli.status,revoked.length?1:0,cli.stdout+cli.stderr);
+      if(command==="review") assert.equal(JSON.parse(cli.stdout).routing.generation,revoked.length?1:2);
+      else assert.equal(JSON.parse(cli.stdout).rollout.ready,!revoked.length);
+    }
   }
 });
 
@@ -338,6 +427,15 @@ test("names never revive retired identities or authorize a wire collision",async
   const renamed=await buildRevision(source,order);
   assert.equal(renamed.moves.rows[0].fields[0].wire,null);
   assert.equal(renamed.moves.rows[0].status,"review");
+  const external=structuredClone(order);
+  Object.assign(external.features[0].actions[0],{kind:"external",formId:null,fields:[]});
+  const held=await buildRevision({...external,generation:2},external);
+  assert.deepEqual(held.rollout.forward,[]);
+  assert.ok(held.rollout.manual.length);
+  const externalReview=await reviewRelease({...external,generation:2},external,{environment:"ci",evidence:{}},
+    {environment:"ci",observer:"runner",publicKey:"unused"});
+  assert.equal(externalReview.status,"hold");
+  assert.equal(externalReview.rollout.ready,false);
   const renamedEdit=structuredClone(mixed);
   renamedEdit.generation=2;
   renamedEdit.features[0].actions[1].fields[0].name="amount";

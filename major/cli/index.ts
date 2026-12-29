@@ -4,7 +4,7 @@ import {analyzeProject,buildRevision,reviewRelease,assertReview} from "@0disoft/
 import {resolve,relative,isAbsolute} from "node:path";
 import {lstat,readFile,realpath} from "node:fs/promises";
 
-const help="mensor check|compile PROJECT | release PROJECT BASELINE | review PROJECT BASELINE EVIDENCE\n"+
+const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout PROJECT BASELINE EVIDENCE\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 async function read(file:string){
   const stat=await lstat(file);
@@ -13,10 +13,10 @@ async function read(file:string){
 }
 export async function runCli(args:string[],out:(text:string)=>void,err:(text:string)=>void){
   const [command,...paths]=args;
-  if(command==="--version"){out("3.1.0\n");return 0;}
+  if(command==="--version"){out("3.2.0\n");return 0;}
   if(command==="--help"){out(help);return 0;}
-  if(!command||paths.length!==(command==="review"?3:command==="release"?2:1)||
-     !["check","compile","release","review"].includes(command)){err(help);return 3;}
+  if(!command||paths.length!==(command==="review"||command==="rollout"?3:command==="release"?2:1)||
+     !["check","compile","release","review","rollout"].includes(command)){err(help);return 3;}
   function emit(value:unknown){out(JSON.stringify(value,null,2)+"\n");}
   try {
     const project=await read(paths[0]!);
@@ -50,6 +50,12 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     if(!input||typeof input!=="object"||Array.isArray(input)) throw new TypeError("Invalid review.");
     assertReview(input);
     const result=await reviewRelease(project,baseline,input,{observer,environment,owners:registry.owners,revoked:registry.revoked,publicKey:await readFile(keyFile,"utf8")});
+    if(command==="rollout"){
+      const status=result.status==="blocked"?"blocked":result.rollout.ready?"checks-passed":"hold";
+      emit({schemaVersion:1,releaseId:result.releaseId,reviewId:result.reviewId,scope:"dual-routing",
+        status,reasons:[...result.reasons,...result.rollout.gaps],rollout:result.rollout});
+      return status==="blocked"?1:status==="hold"?2:0;
+    }
     emit(result);
     return result.status==="checks-passed"?0:result.status==="blocked"?1:2;
   } catch(error){

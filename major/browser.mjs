@@ -1,3 +1,4 @@
+import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFileSync} from "node:fs";
@@ -43,4 +44,24 @@ try{
   await page.waitForURL(origin+"/receipt/3");
   assert.deepEqual(purchases,[3]);
   console.log("Chrome without JavaScript: 422 preserved, 303 receipt, single execution.");
+  const {source,order,input:proof,trust,oldPath,newPath}=JSON.parse(readFileSync("rollout.json","utf8"));
+  const registrations=(key,gen)=>({guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
+    handlers:{"buy@1":ctx=>{purchases.push([gen,ctx.input[key]]);return "/receipt/"+ctx.input[key];}}});
+  app=await createRolloutRuntime(source,order,proof,trust,{origin,authenticate:()=>({principal:"tester",csrf:"test-token"}),
+    previous:registrations("qty",1),current:registrations("amount",2),canary:()=>true});
+  await page.goto(origin+oldPath);
+  await input.fill("7");
+  app.advance("canary");
+  const recent=await browser.newPage({javaScriptEnabled:false});
+  await recent.goto(origin+newPath);
+  await recent.locator('[name="f18"]').fill("8");
+  app.advance("active");
+  await page.getByRole("button").click();
+  await page.waitForURL(origin+"/receipt/7");
+  app.advance("stop-issuing");
+  app.advance("drain");
+  await recent.getByRole("button").click();
+  await recent.waitForURL(origin+"/receipt/8");
+  assert.deepEqual(purchases,[3,[2,7],[1,8]]);
+  console.log("Chrome without JavaScript: retained tabs submitted once across rollout and rollback.");
 }finally{await browser?.close();server.closeAllConnections();server.close();}

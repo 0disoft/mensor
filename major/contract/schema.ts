@@ -38,14 +38,15 @@ const snapshot=record({schemaVersion:{const:3},report,manifest,templates:{type:"
 const impact=record({schemaVersion:{const:3},buildId:digest,
   actions:list(record({id:actionId,planId:digest,dependencies:ids(token),handler:ref,guard:ref,validator:ref,provider:token,atomicGroup:token}))});
 const routes=list(record({action:actionId,provider:token,group:token,url:text,plan:digest,kind:{enum:["post","edit"]}}));
-const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0"]},baseline:digest,current:digest});
+const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0"]},baseline:digest,current:digest});
 const recovery=record({schemaVersion:{const:2},start:routes,target:routes,rollback:routes});
 const order=record({schemaVersion:{const:3},forward:ids(token),rollback:ids(token)});
-const release=record({schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0"]},codec:{const:"typehtml-transport/4"},
+const release=record({schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0"]},codec:{const:"typehtml-transport/4"},
   baselineDigest:digest,currentDigest:digest});
 const result={enum:["passed","failed","manual"]};
 const observation=record({releaseId:digest,environment:text,observer:text,issuedAt:{type:"integer"},expiresAt:{type:"integer"},
-  order,recovery,results:list(record({action:actionId,forward:result,rollback:result,registration:result,evidenceId:digest}))});
+  cross:list(record({action:actionId,oldToNew:result,newToOld:result})),
+  order,recovery,results:list(record({action:actionId,forward:result,rollback:result,registration:result,evidenceId:digest}))},["releaseId","environment","observer","issuedAt","expiresAt","order","recovery","results"]);
 export const reviewSchema=record({environment:text,evidence:{type:"object",maxProperties:1024,propertyNames:actionId,
   additionalProperties:{type:"object"}},observation,signature:text,approvals:list(record({moveId:digest,owner:text,signature:text}))},["environment","evidence"]);
 export const registrySchema=record({owners:list(record({feature:token,provider:token,owner:text,publicKey:text})),revoked:ids(digest)});
