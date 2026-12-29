@@ -672,3 +672,5 @@ The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for sca
 [3.5](../releasing/3.5.0.md) routes a retained POST only when its intent and field ownership establish a single successor. Conflicting histories stop activation.
 
 [3.6](../releasing/3.6.0.md) allows independent groups to switch only after both complete provider inventories and the full release pass verification.
+
+[3.7](../releasing/3.7.0.md) lets teams compare incremental checks with full results before opting in. Unknown custom validator reads trigger full analysis.

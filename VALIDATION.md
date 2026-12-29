@@ -349,3 +349,5 @@ For [3.4](docs/releasing/3.4.0.md), verify all four SQLite child-process exit po
 For [3.5](docs/releasing/3.5.0.md), run the split and join tests with complete branch histories and the two-tab Chrome rollback check.
 
 For [3.6](docs/releasing/3.6.0.md), compare full and partial authorization. Test reversed order, provider drift, missing routes, writer boundaries and failed recovery.
+
+For [3.7](docs/releasing/3.7.0.md), run npm run bench:major after packing. Keep full verification enabled when parity, p95 or RSS targets fail.

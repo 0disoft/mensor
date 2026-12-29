@@ -329,3 +329,5 @@ See [3.4 lost-response recovery](docs/releasing/3.4.0.md) for staged receipt loo
 See [3.5 POST action splits and joins](docs/releasing/3.5.0.md) for intent mapping, duplicate handling and rollback.
 
 See [3.6 provider deployment](docs/releasing/3.6.0.md) for signed route assignments and dependency-aware rollback.
+
+See [3.7 incremental verification](docs/releasing/3.7.0.md) to compare a long-lived analyzer against full checks.
