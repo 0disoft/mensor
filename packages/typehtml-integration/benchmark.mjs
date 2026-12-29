@@ -5,10 +5,26 @@ import { inspectProject, createInspector,verifyLink } from "./dist/index.js";
 import { createHash } from "node:crypto";
 import { cpus } from "node:os";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 const mode=process.argv[2];
+const modes=["sequential","full","warm"];
+if (!mode) {
+  const results=modes.map(name=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(import.meta.url),name],{encoding:"utf8"})));
+  assert.equal(new Set(results.map(row=>row.hash)).size,1,"analysis outputs differ");
+  const [sequential,full,warm]=results;
+  console.log(JSON.stringify({results,fullSaving:1-full.p50/sequential.p50,warmSaving:1-warm.p50/full.p50,
+    peakGrowth:Math.max(full.peakKiB,warm.peakKiB)/sequential.peakKiB-1}));
+  process.exit(0);
+}
+assert.ok(modes.includes(mode));
 const cleanup=[];
 try {
   const req=await fixture({after:fn=>cleanup.push(fn)});
+  if (process.env.MENSOR_BENCH_DOCUMENT==="large") {
+    req.html=Array.from({length:1024},(_,i)=>'<p id="note-'+i+'">Task details for item '+i+'</p>').join("")+req.html;
+    await req.write(req.file,req.html);
+  }
   const {root,graph,file,html}=req;
   const warm=createInspector("local");
   const times=[];

@@ -65,7 +65,7 @@ export function verifyLink(text: string, graph: Graph, build: string, mapping: r
   return expected;
 }
 
-import { analyzeProject, readArtifact } from "@0disoft/mensor-compiler";
+import { createProjectAnalyzer, analyzeProject, readArtifact } from "@0disoft/mensor-compiler";
 import { doctor } from "@0disoft/typehtml/v4";
 import { createHash } from "node:crypto";
 
@@ -73,26 +73,31 @@ export type Request = {root:string; graph:Graph; build:string; mapping:readonly 
 export const digest = (data:string) => createHash("sha256").update(data).digest("hex");
 
 type Reports = Map<string,Awaited<ReturnType<typeof doctor>>>;
-export function createInspector(environment:string) {
+function validateEnvironment(environment:string) {
   if (!/^[a-zA-Z0-9_.-]{1,80}$/.test(environment)) throw new TypeError("Invalid environment.");
+}
+export function createInspector(environment:string) {
+  validateEnvironment(environment);
   // Only immutable compiled graphs share results in this module instance.
   const cache = new WeakMap<Graph,Reports>();
+  const analyze = createProjectAnalyzer();
   return async (request:Request) => {
     const graph = request.graph;
     let entries = cache.get(graph);
     if (!entries) { entries = new Map(); cache.set(graph,entries); }
-    return inspect(request,environment,entries);
+    return inspect(request,environment,entries,analyze);
   };
 }
 
 export function inspectProject(request:Request, environment="local") {
-  return createInspector(environment)(request);
+  validateEnvironment(environment);
+  return inspect(request,environment,new Map(),root=>analyzeProject({root}));
 }
 
-async function inspect(request: Request, environment:string, entries:Reports) {
+async function inspect(request: Request, environment:string, entries:Reports, analyze:ReturnType<typeof createProjectAnalyzer>) {
   const {root,graph,build,mapping,artifact} = request;
   const link = verifyLink(artifact,graph,build,mapping);
-  const analysis = await analyzeProject({root});
+  const analysis = await analyze(root);
   const { report } = analysis;
   const byId = new Map(report.actions.map(row=>[row.persistentId,row]));
   const documents = new Map<string,Awaited<ReturnType<typeof doctor>>>();
@@ -128,11 +133,16 @@ async function inspect(request: Request, environment:string, entries:Reports) {
     counts.set(key, {record:diagnostic,count:(counts.get(key)?.count ?? 0) + 1});
   }
   const diagnostics = [...counts.values()];
+  // Doctor problem strings carry no location. Keep their occurrence indices distinct.
+  const typehtmlDiagnostics = typehtml.flatMap(({file,report})=>[
+    ...report.problems.map((code,index)=>({file,stream:"problems",index,code})),
+    ...report.findings.map((finding,index)=>({file,stream:"findings",index,...finding})),
+  ]);
   const blocked = report.status === "failed" || typehtml.some(d=>d.report.problems.length);
   const status = blocked ? "blocked" : reasons.size || report.status !== "passed" || !typehtml.length ? "manual" : "checked";
   return {format:"mensor-typehtml-check/1",scope:"static-links-only",status,link,
     evidence:{environment,build,scope:"static-links-only",analysisId:report.analysisId,
       contract:graph.digest,documents:typehtml.map(d=>({file:d.file,source:d.report.source,format:d.report.format}))},
     snapshot:analysis.snapshot,impact:analysis.impact,
-    reasons:[...reasons],diagnostics,mensor:report,typehtml};
+    reasons:[...reasons],diagnostics,typehtmlDiagnostics,mensor:report,typehtml};
 }
