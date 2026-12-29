@@ -92,15 +92,18 @@ async function runtime(options:Options,dispatch?:Dispatch){
       const a=entry.action;
       if(request.method!=="POST" && !(request.method==="GET"&&a.kind==="post")) return reply(405);
       if(request.method==="POST" && request.headers.get("origin")!==origin) return reply(403);
-      const session=await authenticate(request);
-      if(!session?.principal||!session.csrf) return reply(403);
-      if(request.method==="GET") return reply(200,renderForm(entry,session.csrf));
+      const auth=authenticate(request);
+      const session=auth&&typeof auth==="object"&&"then" in auth?await auth:auth;
+      if(!session) return reply(403);
+      const {principal,csrf}=session;
+      if(!principal||!csrf) return reply(403);
+      if(request.method==="GET") return reply(200,renderForm(entry,csrf));
       if(!/^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type")??"")) return reply(415);
       let data;
       try {data=await fields(request,entry);} catch(e){return reply(e instanceof RangeError?413:e instanceof Error&&e.message==="Read timeout."?408:400);}
-      if(data.get("_bc_csrf")!==session.csrf) return reply(403);
+      if(data.get("_bc_csrf")!==csrf) return reply(403);
       data.delete("_bc_csrf");
-      const context=(input:Context["input"])=>Object.freeze({principal:session.principal,action:a.persistentId,
+      const context=(input:Context["input"])=>Object.freeze({principal,action:a.persistentId,
         signal:request.signal,input:immutable(input)});
       if(a.scope&&store){
         const raw=data.get("_bc_patch");
@@ -119,7 +122,7 @@ async function runtime(options:Options,dispatch?:Dispatch){
             const ctx=Object.freeze({...context(input),documentId,epoch});
             return !!receipts&&await guard(ctx)===true&&await receipts.authorize(ctx)===true;
           };
-          result=lookupOnly?await docs.lookup(edit,session.principal,allow):await docs.commit(edit,session.principal,async input=>{
+          result=lookupOnly?await docs.lookup(edit,principal,allow):await docs.commit(edit,principal,async input=>{
             const ctx=Object.freeze({...context(input),documentId,epoch});
             if(await guard(ctx)!==true||await validate(ctx)!==true) return false;
             request.signal.throwIfAborted();
@@ -136,7 +139,7 @@ async function runtime(options:Options,dispatch?:Dispatch){
       }
       if([...data.keys()].some(k=>!a.fields.some(f=>f.wire===k))) return reply(400);
       const parsed=decode(plan,Array.from(data,([key,value])=>({key,value})));
-      const invalid=()=>reply(422,renderForm(entry,session.csrf,Object.fromEntries(data),true));
+      const invalid=()=>reply(422,renderForm(entry,csrf,Object.fromEntries(data),true));
       if(parsed.issues.length) return invalid();
       const ctx=context(parsed.value);
       if(await guard(ctx)!==true) return reply(403);

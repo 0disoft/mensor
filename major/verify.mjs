@@ -128,6 +128,24 @@ test("prototype-named wire keys render only submitted values in static, GET and 
   }
 });
 
+test("concurrent POSTs keep each authenticated principal and CSRF token together",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  const session={principal:"",csrf:""};
+  const app=await createReferenceRuntime({...options,manifest,authenticate:request=>{
+    session.principal=request.headers.get("x-test-user");
+    session.csrf="token-"+session.principal;
+    return session;
+  },handlers:{"buy@1":ctx=>"/receipt/"+ctx.principal}});
+  const send=user=>{
+    const request=make(path,"_bc_csrf=token-"+user+"&f17=4");
+    request.headers.set("x-test-user",user);
+    return app.fetch(request);
+  };
+  const responses=await Promise.all([send("alice"),send("bob")]);
+  assert.deepEqual(responses.map(r=>[r.status,r.headers.get("location")]),[[303,"/receipt/alice"],[303,"/receipt/bob"]]);
+});
+
 test("native POST, rejection, no second execution and receipt",async()=>{
   const manifest=await compileManifest(order);
   const path=manifest.actions[0].transport.action;
