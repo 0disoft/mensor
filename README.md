@@ -327,3 +327,5 @@ See [3.3 offline draft and queue handoff](docs/releasing/3.3.0.md) before moving
 See [3.4 lost-response recovery](docs/releasing/3.4.0.md) for staged receipt lookup and replay.
 
 See [3.5 POST action splits and joins](docs/releasing/3.5.0.md) for intent mapping, duplicate handling and rollback.
+
+See [3.6 provider deployment](docs/releasing/3.6.0.md) for signed route assignments and dependency-aware rollback.

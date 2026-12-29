@@ -395,3 +395,5 @@ The [3.1 compiler](../releasing/3.1.0.md) adds ownerMessage and selectRouting. b
 [3.4](../releasing/3.4.0.md) adds optional receipts settings and document lookup, pauseWriter and adoptWriter methods. Existing callers retain duplicate rejection.
 
 [3.5](../releasing/3.5.0.md) adds optional action inheritance, revision.succession, reconcileBranches, createSuccessionRuntime, operationId, branchReceipts and sqliteClaims.
+
+[3.6](../releasing/3.6.0.md) adds a registry argument to buildRevision, observeProviders, reviewDeployment, the providers CLI command and createProviderDeployment under the runtime /providers export.

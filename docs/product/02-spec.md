@@ -670,3 +670,5 @@ The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for sca
 [3.4](../releasing/3.4.0.md) recovers confirmed edit results for an authorized actor after a lost response. Unknown outcomes require reconciliation.
 
 [3.5](../releasing/3.5.0.md) routes a retained POST only when its intent and field ownership establish a single successor. Conflicting histories stop activation.
+
+[3.6](../releasing/3.6.0.md) allows independent groups to switch only after both complete provider inventories and the full release pass verification.

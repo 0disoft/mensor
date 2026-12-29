@@ -347,3 +347,5 @@ For [3.3](docs/releasing/3.3.0.md), run the Chrome IndexedDB scenario with two t
 For [3.4](docs/releasing/3.4.0.md), verify all four SQLite child-process exit points, writer rotation, revoked access and browser receipt lookup.
 
 For [3.5](docs/releasing/3.5.0.md), run the split and join tests with complete branch histories and the two-tab Chrome rollback check.
+
+For [3.6](docs/releasing/3.6.0.md), compare full and partial authorization. Test reversed order, provider drift, missing routes, writer boundaries and failed recovery.

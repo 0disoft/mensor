@@ -297,3 +297,5 @@ The [3.3 journal](../releasing/3.3.0.md) serializes queue claims in one IndexedD
 The [3.4 receipt protocol](../releasing/3.4.0.md) relies on a shared atomic document store. Host operators fence older writers and reconcile pending work before rotation.
 
 [3.5](../releasing/3.5.0.md) requires a trusted inventory of each predecessor and a shared atomic claim across active and rollback routes. The host supplies the original operation identity.
+
+[3.6](../releasing/3.6.0.md) binds role ownership, permissions and recovery digests to the release. The host provides live inspection and atomic replacement of each group.
