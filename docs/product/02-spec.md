@@ -1,5 +1,136 @@
 # Product Specification
 
+## 2.10 composition explanations
+
+A reviewer can see which individual features cover a missing route and which other GET and POST routes each feature brings. Suggestions are advisory. A conflict blocks suggestions. Only actual verified parts can satisfy coverage.
+
+## 2.9 revision verification
+
+Each supplied release location must pass its own component verification. Stable reads reuse the original inventory, impact index and ledger. An observed file change blocks acceptance. Identical release IDs never authorize a different location.
+
+## 2.8 combined analysis
+
+A CI job requesting several artifacts can use analyzeProject to share one analysis. Each selected output is independent of caller edits to the others. A detected input change rejects the call. A failed check remains failed and cannot authorize publication.
+
+## 2.7 SARIF output
+
+Teams can review completed 2.x checks through an existing SARIF consumer. One result per diagnostic points to the primary file and ordered related locations. Unverified checks still block approval. Mensor does not upload results or change repository permissions.
+
+## 2.6 input diagnostics
+
+When an input blocks a 2.x check or build, --diagnose identifies the first actionable problem. It can distinguish a missing file, JSONC error, contract field, migration requirement or pinned release mismatch. A successful diagnosis does not override the verdict. See the [2.6 guide](../releasing/2.6.0.md).
+
+## 2.5 producer compatibility
+
+A package upgrade must prove that the candidate can read its own revisions and reviewed historical releases. Static comparisons require both producer versions to be explicitly approved, including same-version inputs. No new deployment rules or output schema are introduced.
+
+A user may edit a proposed rollout without changing the constraints used to judge it. Each review result preserves its own retained evidence. Legacy fixtures require explicit replay.
+
+## 2.4 mixed deployment recovery
+
+Recovery checks a proposed route sequence from observed mixed providers to an explicit target. Previously open and newly exposed pages remain active. Unknown ownership prevents approval. The checker never executes deployment or validates database or session recovery. See the [recovery guide](../releasing/2.4.0.md).
+
+## 2.3 packed review
+
+A portable review must preserve the original ordered evidence and verdicts. Repeated page content can travel once. A missing reference or mismatched release cannot authorize deployment. See the [packed review guide](../releasing/2.3.0.md).
+
+## 2.2 release composition
+
+Full coverage requires all selected providers together to match every method, path and registration in one pinned inventory and one identity history. Shared GET pages and identical POST actions count once. A coverage result does not replace release review. See the [composition guide](../releasing/2.2.0.md).
+
+## 2.1 action history
+
+History distinguishes a move from a new owner of a reused label. A missing intermediate release breaks continuity. Retired IDs cannot reappear. A stable ID does not establish compatibility with prior submissions. See the [history guide](../releasing/2.1.0.md).
+
+## 2.0 contract
+
+A release must identify each action independently of its label and prove coverage against its source inventory. Only a context-bound order and known retained history can authorize a static pass. Reusing a retired identity is an input error. See the [migration guide](../releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
+A [release review](../releasing/1.23.0.md) checks one proposed order and one to five earlier page sets against the same two server bundles. Confirmed failures take precedence over uncertainty. Static success does not authorize deployment.
+
+[Retention checks from bundles](../releasing/1.22.0.md) verify the supplied server artifacts and any selection evidence. Operators still name earlier manifests explicitly. Partial selections cannot establish full server inventories.
+
+[Rollout batches](../releasing/1.20.0.md) compare up to 50 proposals for a fixed release pair. Each proposal has an independent verdict. Common evidence failures stop verification before reviewing proposals.
+
+[Deployment argument recovery](../releasing/1.19.0.md) identifies the first invalid retention option with a correction example in human output. Automation can continue using error codes.
+
+[Retained page checks](../releasing/1.18.0.md) assess earlier static pages against both server inventories independently. Operators supply the retained revisions and confirm full coverage when known. Cache expiry and rollout approval remain separate decisions.
+
+Teams comparing several schedules for one pair of releases can [reuse the same analysis](../releasing/1.17.0.md). Each proposal is judged independently.
+
+PR automation can consume [structured deployment explanations](../releasing/1.16.0.md) and distinguish forward constraints from the direction of a verification conflict.
+
+Teams can [plan and verify from two bundles](../releasing/1.15.0.md). Missing inclusion evidence leaves selection scope unknown. Invalid inclusion evidence prevents planning.
+
+Teams can [generate a rollout order](../releasing/1.14.0.md) directly from four checked inputs. Only planned revisions issue a template.
+
+Teams can [verify planned route group permutations](../releasing/1.13.0.md) before rollout and rollback. Manual and blocked plans remain ineligible.
+
+[Submission explanations](../releasing/1.12.0.md) identify uncertain evidence, affected form fields and checks for the reviewer. They cannot turn a manual decision into approval.
+
+[Deployment bundles](../releasing/1.10.0.md) join one passing manifest analysis to its full impact index, including when only selected features ship.
+
+[Static form inspection](../releasing/1.9.0.md) lists existing HTML evidence before contract authoring without generating files or assigning handlers.
+
+## 1.8 rollout plans
+
+[Rollout planning](../releasing/1.8.0.md) orders deployed GET and POST
+changes by failed mixed submissions and registration uniqueness. Only
+mutually dependent changes must switch together. Hold unknown cases for
+manual review. The plan is advisory and never executes a deployment.
+
+## 1.7 deployment compatibility
+
+[Deployment compatibility](../releasing/1.7.0.md) compares actual emitted
+forms against both revisions of the POST registry. Report missing routes,
+action identity mismatches, required and unexpected fields, multiplicity
+and rejected values. Unbounded values cannot establish compatibility.
+
+## 1.6 partial manifests
+
+[Partial compilation](../releasing/1.6.0.md) checks one entire manifest app
+before projecting selected features. Every form on every emitted page must
+map to a verified POST. Include shared actions and keep HTML intact.
+Reject unverifiable links. The multi-app preflight remains deferred.
+
+## 1.4 split checks
+
+[Split checks](../releasing/1.4.0.md) require exact coverage of all planned
+features and actions, including passing actions. Missing, foreign or duplicate
+results cannot produce a merged verdict. The ordinary check remains the
+reference for canonical results and global diagnostics.
+
+## 1.3 incremental checks
+
+[Incremental checks](../releasing/1.3.0.md) must preserve all check verdicts,
+diagnostics, analysis identities and exit codes. Only passed analyses can
+seed reuse. Discovery includes empty files. Global collisions are checked
+on every invocation. Uncertain reuse falls back to full analysis.
+
+## 1.2 impact review
+
+[Impact review](../releasing/1.2.0.md) is an optional reverse traversal over
+two independent symbol graphs. indexProjectImpact captures the graph from the
+same inputs as the snapshot. traceImpact accepts JSON strings. traceImpactFiles
+uses the bounded file reader. Old and new action keys are paired only after
+separate traversal. Uncertain results cannot authorize skipping inspection.
+
+## 1.1 evidence comparison
+
+The optional [comparison step](../releasing/1.1.0.md) uses snapshotProject to capture the same parsed inputs as check. The compiler exposes compareEvidenceFiles for bounded file access. The contract package exposes compareEvidence, parseEvidenceSnapshot and parseActionRenames for in-memory consumers. Baselines and mappings are reviewed inputs. Existing check verdicts are independent of this step.
+
+## 1.x contract baseline
+
+One POST path can belong to only one action in either deployment. The
+external router profile requires one direct named import call on the POST
+path. A competing import or a call after an unconditional return or throw
+cannot verify a target. Static HTML evidence from an index must match facts
+extracted from the source.
+
+[The 1.0 contract and migration guide](../releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
+
 - Status: Active
 - Owner: Maintainer
 
@@ -39,9 +170,9 @@ that source alone cannot prove, including feature identity, architectural role,
 form-to-action linkage, field decoding, and enforced boundaries.
 
 The current machine-readable contract is defined by
-`packages/contract/spec/project-contract-v1.schema.json`,
+`packages/contract/spec/project-contract-v2.schema.json`,
 `packages/contract/spec/feature-contract-v1.schema.json`, and
-`packages/contract/spec/diagnostic-report-v1.schema.json`. The valid and invalid reference inputs
+`packages/contract/spec/check-output-v3.schema.json`. The valid and invalid reference inputs
 live under `fixtures/`.
 
 ## First Vertical Slice
@@ -185,7 +316,7 @@ snippets. Debug information belongs on an explicitly non-canonical stderr path.
 13. `mensor check --json` writes one JSON document and one LF to stdout and
     maps clean, diagnostic, configuration, and internal outcomes to exit codes
     `0`, `1`, `2`, and `3` without stdout contamination.
-14. `mensor compile` emits RuntimeManifest v1 only after a clean check and
+14. `mensor compile` emits RuntimeManifest v2 only after a clean check and
     atomically replaces one root-relative output. Diagnostic, configuration,
     and filesystem failures preserve existing output.
 15. Named file inputs, named submitters, and submitter route overrides emit
@@ -329,19 +460,19 @@ snippets. Debug information belongs on an explicitly non-canonical stderr path.
     blind spot opened the design gate for a serialized `RouteIndex`; it did not
     authorize framework execution, a generic plugin API, or a framework-specific
     extractor.
-53. The optional project `routeIndex` selects a canonical RouteIndex v1 artifact
-    containing static GET/POST paths, source files, SHA-256 digests, and UTF-16
+53. External projects require `routeIndex` and `routeSources`. Their RouteIndex v2
+    contains static GET/POST paths, source files, SHA-256 digests, and UTF-16
     ranges. The compiler validates freshness before semantic rules. Stale input
     fails with a `route_index.*` configuration failure, while a fresh index
     missing an action's exact route emits `route.missing`. The compiler never
     executes or discovers an index producer.
-54. The explicit `mensor index-hono-routes` command may produce RouteIndex v1
+54. The explicit `mensor index-hono-routes` command produces RouteIndex v2
     from caller-selected source files and receiver identifiers without changing
     the compiler boundary. It accepts only direct or chained static Hono `get`
     and `post` calls. Dynamic paths, mounted/composed routers, `on`, `all`,
-    optional chains, invalid source, and empty extraction fail before atomic
-    output replacement. The command is never discovered or launched by
-    `check` or `compile`.
+    optional chains and invalid source fail before atomic replacement. Files
+    with no registrations still appear in the coverage list. Neither `check`
+    nor `compile` launches the producer.
 55. The explicit `mensor index-ts-forms` command may produce FormIndex v1 from
     caller-selected TypeScript or JavaScript files and identifier tags. It
     indexes no-substitution templates through the same pure HTML extractor as
@@ -374,16 +505,15 @@ required `inspection` object with closed `checked`, `not-configured`, and
 `out-of-scope` states. It distinguishes missing optional RouteIndex, boundary,
 and ownership evidence from runtime semantics that Mensor never executes.
 
-Version `0.2.0` implements the accepted design. The CLI still emits revision 1
-by default and selects revision 2 only with
-`--json --report-version 2`. The contract schema, types, parsers, compiler
-derivation, exact v1 compatibility fixtures, v2 success and error fixtures,
-package exports, migration note, and consumer smokes are synchronized through
-`docs/architecture/check-output-v2.md`.
+The 1.x compiler requires Check Output v3. A passed check covers all declared
+actions in its deployment mode. External delivery requires explicit v2 route
+coverage and direct-target evidence. Manifest delivery checks generated
+dispatch and page conflicts before success. A missing target proof yields
+unverified and exit 2. Keep runtime application tests independent.
 
 ## Next Product Validation Gate
 
-The current public preview is `0.10.2`, with four published packages: contract,
+The last documented preview was `0.10.2`. Its four published packages were contract,
 compiler, CLI, and reference runtime. Release closure, exact release commit,
 same-SHA hosted checks, and publication evidence are recorded in
 `docs/releasing/0.10.2.md`. The manually dispatched release workflow directly
@@ -498,7 +628,7 @@ and cannot stand in for throughput evidence.
   another attestation or eligibility layer before the first agent-authored
   build trial.
 
-- Reference runtime: RuntimeManifest v1 and its bounded Request/Response
+- Reference runtime: RuntimeManifest v2 and its bounded Request/Response
   consumer are implemented. Authentication, CSRF policy, sessions,
   persistence, and deployment remain host-owned.
 - Dynamic template adapters: the public FormIndex ingestion boundary is
@@ -510,3 +640,43 @@ and cannot stand in for throughput evidence.
   output is implemented as a bounded projection only.
 - Public diagnostic compatibility: begins with the first published preview,
   not with private pre-implementation drafts.
+
+## History explanations (2.11)
+
+Reviewers can locate breaks in main and side histories. A comparison before a later main break is advisory and leaves the release decision unchanged.
+
+## Review pack publication (2.12)
+
+A review pack becomes visible at its chosen name only after stored bytes and review evidence pass verification. Existing outputs are preserved.
+
+## Rollout order comparison (2.13)
+
+Reviewers select a reference among 2–50 orders. Each valid alternative retains its own verdict and first violation. Shared retention status is visible even when changing an order cannot resolve it.
+
+## Recovery batches (2.14)
+
+Reviewers can check 1–10 alternative schedules for a single mixed recovery state. The checker returns each decision in input order without executing or optimizing recovery.
+
+## Mensor 3.0 candidate
+
+The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for scalar order submissions and edits. Keep unsupported forms on their existing generation. Missing deployment evidence holds approval.
+
+[3.1](../releasing/3.1.0.md) tracks moved POST actions by permanent IDs and requires approval from both sides of an ownership change.
+
+[3.2](../releasing/3.2.0.md) accepts compatible old and new POST forms during a verified canary and stops candidate issuance before rollback.
+
+[3.3](../releasing/3.3.0.md) preserves offline drafts and blocks replay until an uncertain submission has a verified receipt.
+
+[3.4](../releasing/3.4.0.md) recovers confirmed edit results for an authorized actor after a lost response. Unknown outcomes require reconciliation.
+
+[3.5](../releasing/3.5.0.md) routes a retained POST only when its intent and field ownership establish a single successor. Conflicting histories stop activation.
+
+[3.6](../releasing/3.6.0.md) allows independent groups to switch only after both complete provider inventories and the full release pass verification.
+
+[3.7](../releasing/3.7.0.md) lets teams compare incremental checks with full results before opting in. Unknown custom validator reads trigger full analysis.
+
+[3.8](../releasing/3.8.0.md) packs only history released by every retention constraint. Unknown inventory or insufficient savings keeps the current representation. Undo creates a new guarded edit and retains prior receipts.
+
+[3.9](../releasing/3.9.0.md) reports the first failed recovery step and affected forms. Missing observations hold the release. A successful isolated replay still requires independent consumer trials and the existing release checks.
+
+The [3.9 recovery check](../releasing/3.9.0.md) blocks invalid queued values before activation. Reconcile pending edits before rollback. Keep the restored sender fenced when staging replacement work.

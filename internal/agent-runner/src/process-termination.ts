@@ -41,7 +41,15 @@ export function createBoundedChildSettlement(
     }
     resolvePromise(result);
   };
-  child.once("error", () => settle({ kind: "spawn-error" }));
+  child.once("error", () => {
+    // Cancellation can race a pending spawn error before a PID is assigned.
+    if (terminationRequested && child.pid !== undefined) {
+      destroyProcessStreams(child);
+      settle({ kind: "termination-failed" });
+    } else {
+      settle({ kind: "spawn-error" });
+    }
+  });
   child.once("close", (code) => settle({
     kind: "closed",
     exitCode: Number.isSafeInteger(code) ? code as number : 1,
@@ -53,16 +61,25 @@ export function createBoundedChildSettlement(
         return;
       }
       terminationRequested = true;
-      (options.terminate ?? terminateProcessTree)(child);
-      graceTimer = setTimeout(() => {
+      const failed = (): void => {
         destroyProcessStreams(child);
         settle({ kind: "termination-failed" });
-      }, graceMs);
+      };
+      graceTimer = setTimeout(failed, graceMs);
+      try {
+        if (options.terminate) {
+          options.terminate(child);
+        } else {
+          terminateProcessTree(child, failed);
+        }
+      } catch {
+        failed();
+      }
     },
   };
 }
 
-function terminateProcessTree(child: ChildProcess): void {
+function terminateProcessTree(child: ChildProcess, failed: () => void): void {
   destroyProcessStreams(child);
   if (child.pid === undefined) {
     return;
@@ -80,6 +97,7 @@ function terminateProcessTree(child: ChildProcess): void {
         stdio: "ignore",
       },
     );
+    killer.once("error", failed);
     killer.unref();
     return;
   }

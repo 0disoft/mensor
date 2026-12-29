@@ -1,5 +1,174 @@
 # Changelog
 
+## [2.14.0] - Local release candidate
+
+The [release review](docs/releasing/2.14.0-review.md) restores single recovery error priority and improves opt-in guidance for invalid options, batch input limits and pack publication failures.
+
+[Recovery batches](docs/releasing/2.14.0.md) add checkRecoveryBatch and recovery-batch. Up to ten candidate schedules share verified release indexes. Each has an isolated simulation and a result in input order.
+
+## [2.13.0] - Local release candidate
+
+[Order comparisons](docs/releasing/2.13.0.md) add rollout --compare-to N and prepared.compareFiles. The opt-in report separates group differences, first conflicts, unchecked steps and shared retention status.
+
+## [2.12.0] - Local release candidate
+
+[Pack publication](docs/releasing/2.12.0.md) verifies staged v1 bytes and publishes through an exclusive hard link. Failed writes leave the destination available for retry. Use a local filesystem supporting hard links.
+
+## [2.11.0] - Local release candidate
+
+[History explanations](docs/releasing/2.11.0.md) expose verified intervals, missing pins and per-branch checks through explainHistory and HistoryExplanationV1. Advisory conflicts stay outside the existing history verdict.
+
+## [2.10.0] - Local release candidate
+
+[Composition explanations](docs/releasing/2.10.0.md) list feature candidates and accompanying routes for verified partial release gaps. The existing compose report and release bytes are unchanged for the same inputs.
+
+## [2.9.0] - Local release candidate
+
+[Revision verification](docs/releasing/2.9.0.md) reuses original component bytes within one read, checks file identities before returning, and enforces component budgets before reading bodies.
+
+## [2.8.0] - Local release candidate
+
+[Combined project analysis](docs/releasing/2.8.0.md) produces selected report, snapshot and impact outputs from one compiler pass. Detected input changes reject the entire request.
+
+## [2.7.0] - Local release candidate
+
+[Opt-in SARIF](docs/releasing/2.7.0.md) projects completed v4 checks into one SARIF 2.1.0 run, including related locations and project-relative encoded URIs.
+
+## [2.6.0] - Local release candidate
+
+[Opt-in input diagnostics](docs/releasing/2.6.0.md) identify common setup failures and the next corrective action. Default CLI errors and status codes are retained.
+
+## [2.5.0] - Local release candidate
+
+[Producer compatibility](docs/releasing/2.5.0.md) pins historical releases, checks candidate self-read and requires explicit approval for static comparisons. Compiler metadata and CLI help follow their package versions.
+
+## [2.4.0] - Local release candidate
+
+[Read-only recovery checks](docs/releasing/2.4.0.md) verify mixed route providers, active pages and explicit atomic transitions after an interrupted deployment.
+
+## [2.3.0] - Local release candidate
+
+[Packed review](docs/releasing/2.3.0.md) shares verified HTML and submission evidence across releases within one review.
+
+## [2.2.0] - Local release candidate
+
+[Compose pinned partial releases](docs/releasing/2.2.0.md) to verify coverage, report route conflicts and export a full release for review.
+
+## [2.1.0] - Local release candidate
+
+[Action history](docs/releasing/2.1.0.md) checks pinned ancestry, ownership changes, explicit branch joins and earlier submissions against one candidate.
+
+## [2.0.0] - Local release candidate
+
+[Persistent identities, release inventories and bound orders](docs/releasing/2.0.0.md) replace tuple registration and loose deployment inputs. External cutover remains on hold.
+
+## [1.23.0] - Release candidate
+
+[Review one order and retained submissions](docs/releasing/1.23.0.md) against the same validated server bundles with per-input digests and separate findings.
+
+Large malformed proposals no longer interrupt subsequent batch rows.
+Review diagnostics retain the failed input role, and batch-specific usage
+exits apply only to rollout.
+
+## [1.22.0] - Release candidate
+
+[Check retained pages against two bundles](docs/releasing/1.22.0.md) with shared evidence validation and per-server scope checks. The [1.21 trial](docs/performance/retention.md) was held.
+
+## [1.20.0] - Release candidate
+
+[Verify several rollout orders](docs/releasing/1.20.0.md) in one CLI or compiler invocation with a shared plan and independent candidate results.
+
+## [1.19.0] - Release candidate
+
+[Deployment option recovery](docs/releasing/1.19.0.md) identifies incorrect retention inputs and omits unrecognized deployment flag names from parser errors.
+
+## [1.18.0] - Release candidate
+
+[Check submissions from retained pages](docs/releasing/1.18.0.md) against baseline and candidate servers. Scope uncertainty is reported separately from raw compatibility.
+
+## [1.17.0] - Release candidate
+
+[Prepare a verifier once](docs/releasing/1.17.0.md) and reuse it for independent order candidates. Existing CLI behavior and wire formats are unchanged.
+
+## [1.16.0] - Release candidate
+
+Emit [structured explanations](docs/releasing/1.16.0.md) alongside unchanged compatibility, rollout and order verification reports using --explain-json.
+
+## [1.15.0] - Release candidate
+
+Accept [two deployment bundles](docs/releasing/1.15.0.md) for rollout and verify partial inclusion records when present.
+
+## [1.14.0] - Release candidate
+
+Generate [editable rollout orders](docs/releasing/1.14.0.md) with --order-template or serializeRolloutOrder.
+
+## [1.13.0] - Release candidate
+
+Verify proposed rollout and rollback groups with [--verify-order](docs/releasing/1.13.0.md). Existing plans and manifests are unchanged.
+
+## [1.12.0] - Release candidate
+
+Explain uncertain submissions, mixed-version failures and rollout dependencies
+with [--explain](docs/releasing/1.12.0.md). Existing verdicts and report formats are unchanged.
+
+## [1.11.0] - Release candidate
+
+Reuse validated manifest and impact inputs inside rollout planning. Public
+comparison APIs, report formats and deployment order remain unchanged.
+See the [1.11 rollout measurements](docs/releasing/1.11.0.md).
+
+## [1.10.0] - Release candidate
+
+Create matching deployment artifacts in one analysis with the compiler's
+compileDeploymentArtifacts API or the [bundle command](docs/releasing/1.10.0.md).
+Existing compile, impact-index and rollout commands remain available.
+
+## [1.9.0] - Release candidate
+
+Inspect a static HTML form before writing contracts. Human diagnostics now point
+to the method and target declarations. See [form inspection](docs/releasing/1.9.0.md).
+
+## [1.8.0] - Release candidate
+
+Plan ordered route changes, simultaneous groups and reverse steps from
+two manifests and their impact indexes. See [rollout plans](docs/releasing/1.8.0.md).
+
+## [1.7.0] - Release candidate
+
+Compare both generations of emitted HTML forms with both POST registries.
+See [deployment compatibility](docs/releasing/1.7.0.md).
+
+## [1.6.0] - Release candidate
+
+Compile selected static features and the other verified actions needed
+by their shared pages. See [partial manifests](docs/releasing/1.6.0.md).
+The multi-application 1.5 milestone remains deferred.
+
+## [1.4.0] - Release candidate
+
+Verify exact feature and action coverage in concurrent local checks and
+retain global validation. See [split checks](docs/releasing/1.4.0.md).
+
+## [1.3.0] - Release candidate
+
+Reuse verified actions in opt-in incremental checks. Private disk caching
+and a full-check comparison mode are available in the compiler and CLI.
+See [1.3](docs/releasing/1.3.0.md).
+
+## [1.2.0] - Release candidate
+
+Trace changed exports to forms across two revisions, including removed
+connections and uncertain references. See [impact review](docs/releasing/1.2.0.md).
+
+## [1.1.0] - Release candidate
+
+Add read-only evidence snapshots and comparison, explicit rename approvals
+and a separate pull-request gate. See [1.1](docs/releasing/1.1.0.md).
+
+## [1.0.0] - Release candidate
+
+Project v2, RouteIndex v2, RuntimeManifest v2 and Check Output v3 share qualified action keys. See [migration](docs/releasing/1.0.0.md).
+
 All notable changes to Mensor are documented in this file.
 
 ## [0.10.2] - 2026-09-12

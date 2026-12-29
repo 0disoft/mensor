@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import * as path from "node:path";
 
-import { extractStaticHtmlFormDocument } from "@0disoft/mensor-compiler";
+import { extractStaticHtmlFormDocument } from "@0disoft/mensor-compiler/migration-v1";
 import {
   serializeFormIndex,
   type FormIndex,

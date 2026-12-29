@@ -18,14 +18,14 @@ import {
   type IndexedFormFact,
   type UnsupportedReason,
 } from "./form-index.js";
+import { indexHtml, ownerOf, attribute, type Control as FormControlElement } from "./html-facts.js";
 import { compareText } from "./paths.js";
 
 const staticHtmlSourceKind = "mensor/static-html";
-const formControlTagNames = ["button", "input", "select", "textarea"] as const;
-type FormControlTagName = (typeof formControlTagNames)[number];
-type FormControlElement = DefaultTreeAdapterTypes.Element & {
-  readonly tagName: FormControlTagName;
-};
+interface ControlGroup {
+  count: number;
+  radioOnly: boolean;
+}
 
 interface ControlState {
   readonly disabled: boolean;
@@ -49,6 +49,7 @@ export interface StaticHtmlFormIndexProvider {
 }
 
 export function createStaticHtmlFormIndexProvider(options: {
+  readonly concurrency?: 1 | 2 | 4;
   readonly producerVersion: string;
   readonly readSource: (documentPath: string) => Promise<string>;
   readonly timing?: CompilerTiming;
@@ -90,8 +91,18 @@ export function createStaticHtmlFormIndexProvider(options: {
       if (index === undefined) {
         index = (async (): Promise<FormIndex> => {
           const indexedDocuments: FormDocumentFact[] = [];
-          for (const documentPath of uniquePaths) {
-            indexedDocuments.push(await getDocument(documentPath));
+          const width = options.concurrency ?? 1;
+          for (let i = 0; i < uniquePaths.length; i += width) {
+            if (width === 1) {
+              indexedDocuments.push(await getDocument(uniquePaths[i]!));
+              continue;
+            }
+            // Preserve the first failure in canonical path order.
+            const batch = await Promise.allSettled(uniquePaths.slice(i, i + width).map(getDocument));
+            for (const item of batch) {
+              if (item.status === "rejected") throw item.reason;
+              indexedDocuments.push(item.value);
+            }
           }
           const validate = (): FormIndex => {
             const serialized = serializeFormIndex({
@@ -126,7 +137,7 @@ export function extractStaticHtmlFormDocument(
   const index = collectElementIndex(document.childNodes);
   const controlStates = new Map<FormControlElement, ControlState>();
   const controlsByForm = new Map<DefaultTreeAdapterTypes.Element, FormControlElement[]>();
-  const groupsByForm = new Map<DefaultTreeAdapterTypes.Element, Map<string, FormControlElement[]>>();
+  const groupsByForm = new Map<DefaultTreeAdapterTypes.Element, Map<string, ControlGroup>>();
   for (const control of index.controls) {
     const owner = associatedForm(control, index);
     const inputType = controlInputType(control);
@@ -150,7 +161,10 @@ export function extractStaticHtmlFormDocument(
         groups = new Map();
         groupsByForm.set(owner, groups);
       }
-      appendMapArray(groups, name, control);
+      const group = groups.get(name) ?? { count: 0, radioOnly: true };
+      group.count++;
+      group.radioOnly &&= control.tagName === "input" && inputType === "radio";
+      groups.set(name, group);
     }
   }
 
@@ -171,7 +185,7 @@ export function extractStaticHtmlFormDocument(
 function indexedFormFact(
   form: DefaultTreeAdapterTypes.Element,
   ownedControls: readonly FormControlElement[],
-  nameGroups: ReadonlyMap<string, readonly FormControlElement[]>,
+  nameGroups: ReadonlyMap<string, ControlGroup>,
   controlStates: ReadonlyMap<FormControlElement, ControlState>,
 ): IndexedFormFact {
   return {
@@ -187,7 +201,7 @@ function indexedFormFact(
 
 function indexedControlFact(
   control: FormControlElement,
-  nameGroups: ReadonlyMap<string, readonly FormControlElement[]>,
+  nameGroups: ReadonlyMap<string, ControlGroup>,
   controlStates: ReadonlyMap<FormControlElement, ControlState>,
 ): IndexedControlFact {
   const range = elementStartTagRange(control);
@@ -282,26 +296,20 @@ function unsupportedControlReason(
 
 function controlMultiplicity(
   control: FormControlElement,
-  nameGroups: ReadonlyMap<string, readonly FormControlElement[]>,
+  nameGroups: ReadonlyMap<string, ControlGroup>,
   state: ControlState,
 ): "mutually-exclusive" | "repeated" | "scalar" {
   const name = attribute(control, "name");
   if (name === null || name.length === 0 || !state.successfulCandidate) {
     return "scalar";
   }
-  const group = nameGroups.get(name) ?? [];
-  if (
-    group.length > 0 &&
-    group.every(
-      (candidate) =>
-        candidate.tagName === "input" && controlInputType(candidate) === "radio",
-    )
-  ) {
+  const group = nameGroups.get(name);
+  if (group?.radioOnly) {
     return "mutually-exclusive";
   }
   if (
     (control.tagName === "select" && attribute(control, "multiple") !== null) ||
-    group.length > 1
+    (group?.count ?? 0) > 1
   ) {
     return "repeated";
   }
@@ -312,7 +320,7 @@ function known<T>(value: T, range: SourceRange): IndexedEvidence<T> {
   return { state: "known", value, range };
 }
 
-function controlInputType(element: DefaultTreeAdapterTypes.Element): string {
+export function controlInputType(element: DefaultTreeAdapterTypes.Element): string {
   if (element.tagName === "input") {
     const value = asciiLowercase(attribute(element, "type") ?? "text");
     return inputTypes.has(value) ? value : "text";
@@ -337,70 +345,11 @@ function asciiLowercase(value: string): string {
   );
 }
 
-function collectElementIndex(
+export function collectElementIndex(
   nodes: readonly DefaultTreeAdapterTypes.ChildNode[],
 ): HtmlElementIndex {
-  const controls: FormControlElement[] = [];
-  const disabledByAncestor = new Map<DefaultTreeAdapterTypes.Element, boolean>();
-  const firstElementById = new Map<string, DefaultTreeAdapterTypes.Element>();
-  const forms: DefaultTreeAdapterTypes.Element[] = [];
-  const nearestForm = new Map<FormControlElement, DefaultTreeAdapterTypes.Element>();
-  const stack = [...nodes].reverse().map((node) => ({
-    ancestorDisabled: false,
-    nearestForm: undefined as DefaultTreeAdapterTypes.Element | undefined,
-    node,
-  }));
-  while (stack.length > 0) {
-    const frame = stack.pop();
-    if (frame === undefined) {
-      continue;
-    }
-    const { node } = frame;
-    if (!("tagName" in node)) {
-      continue;
-    }
-    disabledByAncestor.set(node, frame.ancestorDisabled);
-    const id = attribute(node, "id");
-    if (id !== null && id.length > 0 && !firstElementById.has(id)) {
-      firstElementById.set(id, node);
-    }
-    const currentForm = node.tagName === "form" ? node : frame.nearestForm;
-    if (node.tagName === "form") {
-      forms.push(node);
-    }
-    if (isFormControl(node)) {
-      controls.push(node);
-      if (frame.nearestForm !== undefined) {
-        nearestForm.set(node, frame.nearestForm);
-      }
-    }
-    const disabledFieldset = node.tagName === "fieldset" &&
-      attribute(node, "disabled") !== null;
-    const firstLegend = disabledFieldset
-      ? node.childNodes.find(
-          (child): child is DefaultTreeAdapterTypes.Element =>
-            "tagName" in child && child.tagName === "legend",
-        )
-      : undefined;
-    for (let index = node.childNodes.length - 1; index >= 0; index -= 1) {
-      const child = node.childNodes[index];
-      if (child !== undefined) {
-        stack.push({
-          ancestorDisabled: frame.ancestorDisabled ||
-            (disabledFieldset && child !== firstLegend),
-          nearestForm: currentForm,
-          node: child,
-        });
-      }
-    }
-  }
+  const { controls, disabledByAncestor, firstElementById, forms, nearestForm } = indexHtml(nodes);
   return { controls, disabledByAncestor, firstElementById, forms, nearestForm };
-}
-
-function isFormControl(
-  element: DefaultTreeAdapterTypes.Element,
-): element is FormControlElement {
-  return formControlTagNames.some((tagName) => tagName === element.tagName);
 }
 
 function isSuccessfulFieldCandidate(
@@ -417,16 +366,11 @@ function isSuccessfulFieldCandidate(
   return !["button", "file", "image", "reset", "submit"].includes(inputType);
 }
 
-function associatedForm(
+export function associatedForm(
   control: FormControlElement,
   index: HtmlElementIndex,
 ): DefaultTreeAdapterTypes.Element | undefined {
-  const explicitForm = attribute(control, "form");
-  if (explicitForm !== null) {
-    const owner = index.firstElementById.get(explicitForm);
-    return owner?.tagName === "form" ? owner : undefined;
-  }
-  return index.nearestForm.get(control);
+  return ownerOf(control, index);
 }
 
 function appendMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -438,12 +382,7 @@ function appendMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   }
 }
 
-function attribute(
-  element: DefaultTreeAdapterTypes.Element,
-  name: string,
-): string | null {
-  return element.attrs.find((entry) => entry.name === name)?.value ?? null;
-}
+export { attribute };
 
 function elementStartTagRange(
   element: DefaultTreeAdapterTypes.Element,

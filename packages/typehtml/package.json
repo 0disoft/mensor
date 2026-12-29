@@ -1,0 +1,183 @@
+{
+  "name": "@0disoft/typehtml",
+  "version": "4.9.0",
+  "type": "module",
+  "description": "Typed native HTML forms, server validation, and form contract diagnostics",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/0disoft/mensor.git",
+    "directory": "packages/typehtml"
+  },
+  "homepage": "https://github.com/0disoft/mensor/tree/main/packages/typehtml#readme",
+  "bugs": {
+    "url": "https://github.com/0disoft/mensor/issues"
+  },
+  "keywords": [
+    "html",
+    "forms",
+    "typescript",
+    "validation",
+    "bun",
+    "hono"
+  ],
+  "sideEffects": false,
+  "main": "./dist/public.js",
+  "types": "./dist/public.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/public.d.ts",
+      "import": "./dist/public.js"
+    },
+    "./v1": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./v4": {
+      "types": "./dist/v4/index.d.ts",
+      "import": "./dist/v4/index.js"
+    },
+    "./v4/browser": {
+      "types": "./dist/v4/browser.d.ts",
+      "import": "./dist/v4/browser.js"
+    },
+    "./v3": {
+      "types": "./dist/v3/index.d.ts",
+      "import": "./dist/v3/index.js"
+    },
+    "./v3/browser": {
+      "types": "./dist/v3/browser.d.ts",
+      "import": "./dist/v3/browser.js"
+    },
+    "./v2": {
+      "types": "./dist/v2/index.d.ts",
+      "import": "./dist/v2/index.js"
+    },
+    "./contract": {
+      "types": "./dist/contract/index.d.ts",
+      "import": "./dist/contract/index.js"
+    },
+    "./doctor": {
+      "types": "./dist/doctor/index.d.ts",
+      "import": "./dist/doctor/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./testing/idempotency": {
+      "types": "./dist/testing/idempotency.d.ts",
+      "import": "./dist/testing/idempotency.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
+    "./fetch": {
+      "types": "./dist/fetch.d.ts",
+      "import": "./dist/fetch.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog/index.d.ts",
+      "import": "./dist/catalog/index.js"
+    },
+    "./reference/order": {
+      "types": "./dist/reference/order.d.ts",
+      "bun": "./dist/reference/order.js",
+      "default": "./dist/reference/unsupported.js"
+    },
+    "./package.json": "./package.json",
+    "./adapters/web": {
+      "types": "./dist/integrations/web.d.ts",
+      "import": "./dist/integrations/web.js"
+    },
+    "./adapters/node": {
+      "types": "./dist/integrations/node.d.ts",
+      "import": "./dist/integrations/node.js"
+    },
+    "./adapters/react": {
+      "types": "./dist/integrations/react.d.ts",
+      "import": "./dist/integrations/react.js"
+    },
+    "./adapters/svelte": {
+      "types": "./dist/integrations/svelte.d.ts",
+      "import": "./dist/integrations/svelte.js"
+    },
+    "./adapters/capture": {
+      "types": "./dist/integrations/capture.d.ts",
+      "import": "./dist/integrations/capture.js"
+    },
+    "./postgres/idempotency": {
+      "types": "./dist/adapter/postgres-receipts.d.ts",
+      "import": "./dist/adapter/postgres-receipts.js"
+    },
+    "./sqlite/idempotency": {
+      "types": "./dist/adapter/sqlite/idempotency-store.d.ts",
+      "bun": "./dist/adapter/sqlite/idempotency-store.js",
+      "default": "./dist/integrations/sqlite-unsupported.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs/GETTING_STARTED.md",
+    "docs/MIGRATING_V1.md",
+    "docs/MIGRATING_V2.md",
+    "docs/MIGRATING_V3.md",
+    "docs/MIGRATING_V4.md",
+    "docs/API.md",
+    "docs/FORM_INTEGRATIONS.md",
+    "docs/DEVELOPER_TOOLS.md",
+    "docs/UPLOADS.md",
+    "docs/FORM_UX.md",
+    "docs/FRAMEWORK_CAPTURE.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "test": "bun test",
+    "v4:smoke": "node scripts/v4-smoke.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "bun scripts/build.ts",
+    "prepack": "bun run build",
+    "pack": "bun scripts/pack.ts",
+    "starter:pack": "bun scripts/starter-kit.ts",
+    "starter:smoke": "bun scripts/starter-kit-smoke.ts",
+    "package:smoke": "bun scripts/package-smoke.ts",
+    "framework:smoke:production": "bun scripts/next-route-smoke.ts --production && bun scripts/next-route-smoke.ts --sveltekit",
+    "doctor": "bun src/cli.ts doctor",
+    "generate": "bun src/cli.ts generate --contract docs/design/v0.5/examples/order.boundary.json --out-dir src/generated",
+    "generate:check": "bun run generate --check",
+    "example": "bun examples/order-app.ts",
+    "bench": "bun scripts/order-benchmark.ts"
+  },
+  "dependencies": {
+    "hono": "^4.13.28",
+    "multipasta": "^0.2.9",
+    "parse5": "^8.1.1"
+  },
+  "bin": {
+    "typehtml": "dist/cli.js",
+    "boundary": "dist/cli.js"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "arktype": "^3.0.11",
+    "typescript": "^7.1.2",
+    "valibot": "^1.6.0",
+    "zod": "^4.6.7"
+  }
+}

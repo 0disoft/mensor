@@ -1,4 +1,4 @@
-import type { CompilerFailure } from "@0disoft/mensor-compiler";
+import type { CompilerFailure } from "@0disoft/mensor-compiler/migration-v1";
 
 export interface CliIo {
   readonly stdout: (text: string) => void;
@@ -11,7 +11,7 @@ export interface RunCliOptions extends CliIo {
 }
 
 export interface CliFailureEnvelope {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 3;
   readonly producer: {
     readonly name: "mensor";
     readonly version: string;

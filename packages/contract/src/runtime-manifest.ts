@@ -48,7 +48,7 @@ export function serializeRuntimeManifest(value: unknown): string {
   return `${JSON.stringify(canonicalRuntimeManifest(value), null, 2)}\n`;
 }
 
-function canonicalRuntimeManifest(value: RuntimeManifest): RuntimeManifest {
+export function canonicalRuntimeManifest(value: RuntimeManifest): RuntimeManifest {
   return {
     manifestVersion: 1,
     producer: {
@@ -121,7 +121,7 @@ function canonicalValue(value: unknown): unknown {
   return value;
 }
 
-function runtimeManifestSemanticIssues(value: RuntimeManifest): readonly ContractIssue[] {
+export function runtimeManifestSemanticIssues(value: RuntimeManifest): readonly ContractIssue[] {
   const issues: ContractIssue[] = [];
   const ids = new Set<string>();
   const routes = new Set<string>();

@@ -4,10 +4,11 @@ import path from "node:path";
 export async function prepareHonoJsxConsumerFixture(repositoryRoot, root) {
   const original = path.join(repositoryRoot, "fixtures/valid/tiny-tasks/src/features/tasks");
   const feature = JSON.parse(await readFile(path.join(original, "feature.mensor.jsonc"), "utf8"));
+  delete feature.actions[0].form.documentPath;
   feature.actions[0].form.template = "routes/index.tsx";
   const files = {
     "mensor.project.jsonc": JSON.stringify({
-      version: 1, sourceRoot: "app", featureContracts: ["app/feature.mensor.jsonc"],
+      version: 2, deployment: "manifest", sourceRoot: "app", featureContracts: ["app/feature.mensor.jsonc"],
       fileRoles: [{ role: "server", withinFeature: "server" }, { role: "view", withinFeature: "routes" }],
       formIndex: "mensor.form-index.json", formIndexEvidence: ["tsconfig.json", "vite.config.ts"],
     }),

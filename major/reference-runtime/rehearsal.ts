@@ -1,0 +1,193 @@
+import {DatabaseSync} from "node:sqlite";
+import {reviewDeployment,selectRouting,type Review,type Trust,type ProviderRoute} from "@0disoft/mensor-compiler";
+import {compileAction,compileManifest,immutable,type Manifest,type Entry} from "@0disoft/mensor-contract";
+import {applyPatch,hash,type Intent,type Snapshot} from "@0disoft/typehtml/v4";
+import {createReferenceRuntime,type Edit,type Receipt,type Options} from "./index.js";
+import {createProviderDeployment} from "./providers.js";
+import {sqliteHistory} from "./history.js";
+import {prepareQueueTransfer} from "./handoff.js";
+import {queueTransitions,type Checkpoint} from "./queue.js";
+import {envelope} from "./binding.js";
+
+export interface RecoveryFixture {
+  post:string;
+  fields:Record<string,string>;
+  edit:string;
+  initial:Snapshot["entries"];
+  history:Intent[][];
+  delayed:Intent[];
+  offline:Intent[];
+}
+type Stage="review"|"submit"|"disconnect"|"partial"|"late-response"|"compact"|"rollback"|"reconnect";
+const origin="https://rehearsal.invalid",actor="local",id="document";
+function assertStep(ok:unknown):asserts ok {
+  if(!ok) throw new Error("Rehearsal invariant failed.");
+}
+function request(entry:Entry,fields:Record<string,string>){
+  return new Request(origin+entry.transport.action,{method:"POST",headers:{origin,
+    "content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({...fields,_bc_csrf:"local"})});
+}
+
+export async function rehearseRecovery(source:unknown,baseline:unknown,full:Review,partial:Review,
+  trust:Trust,fixture:RecoveryFixture){
+  let stage:Stage="review";
+  let forms:string[]=[];
+  let releaseId:string|null=null;
+  const report=(status:"hold"|"blocked"|"replayed",reason:string)=>immutable({
+    status,reason,releaseId,stage,forms,approved:false as const,mode:"shadow" as const});
+  let db:DatabaseSync|undefined;
+  try{
+    [source,baseline,full,partial,trust,fixture]=structuredClone([source,baseline,full,partial,trust,fixture] as const);
+    const {review,baseline:old,manifest:next}=await selectRouting(source,baseline,full,trust);
+    releaseId=review.releaseId;
+    forms=old.actions.map(e=>e.action.formId!);
+    const selection=await reviewDeployment(source,baseline,partial,trust);
+    if(review.status==="blocked"||selection.status==="blocked") return report("blocked","review-blocked");
+    const deployment=selection.deployment;
+    if(review.status!=="checks-passed"||selection.status!=="checks-passed"||!deployment||
+       !review.expiresAt||!selection.expiresAt) return report("hold","missing-observation");
+    assertStep(selection.releaseId===review.releaseId&&deployment.providerDigest===review.deployment?.providerDigest);
+    const until=Math.min(review.expiresAt,selection.expiresAt);
+    const find=(m:Manifest,action:string)=>m.actions.find(e=>e.action.persistentId===action);
+    const post=find(old,fixture.post),edit=find(old,fixture.edit),candidate=find(next,fixture.edit);
+    assertStep(post?.action.kind==="post"&&edit?.action.kind==="edit"&&candidate?.action.kind==="edit");
+    const both=[post.action.formId!,edit.action.formId!];
+    forms=both;
+    const from=old.project.generation,to=next.project.generation;
+    if(from<2||to<=from||to>=2147483647||edit.planId!==candidate.planId||
+       !deployment.forward.includes(edit.action.atomicGroup)||
+       !deployment.routes.some(r=>!deployment.forward.includes(r.group)))
+      return report("hold","unsupported-writer-or-partition");
+    const routes=new Map<string,readonly ProviderRoute[]>();
+    for(const row of deployment.routes) if(row.side==="baseline")
+      routes.set(row.group,[...routes.get(row.group)??[],row]);
+    const original=await hash([...routes]);
+    const priorWriter=routes.get(edit.action.atomicGroup)?.find(r=>r.action===fixture.edit&&r.role==="writer");
+    const controller=await createProviderDeployment(source,baseline,partial,trust,{
+      async inspect(group){return routes.get(group)??[];},
+      async replace(group,expected,target){
+        assertStep(await hash(routes.get(group))===await hash(expected));
+        routes.set(group,target);
+      }
+    });
+    const retired=await compileManifest({...old.project,generation:from-1});
+    const rollback=await compileManifest({...old.project,generation:to+1});
+    const generations=[retired,old,next,rollback].map(m=>{
+      const e=find(m,fixture.edit)!;
+      return {generation:e.writerGeneration,planId:e.planId,provider:e.action.provider,
+        state:m===retired?"released" as const:"retained" as const,rollbackUntil:m===retired?0:until};
+    });
+    db=new DatabaseSync(":memory:");
+    const history=sqliteHistory(db,()=>({complete:true,validUntil:until,undo:1,generations,
+      queues:[{lastCommit:fixture.history.length+1,reconnectUntil:until}]}));
+    let posts=0,writes=0;
+    async function host(manifest:Manifest){
+      const handlers:Options["handlers"]={},guards:Options["guards"]={},validators:Options["validators"]={};
+      for(const {action} of manifest.actions){
+        guards[action.guard]=validators[action.validator]=()=>true;
+        handlers[action.handler]=ctx=>{
+          if(ctx.action===fixture.post){posts++;return "/receipt";}
+          assertStep(ctx.action===fixture.edit);
+          writes++;
+          return true;
+        };
+      }
+      const app=await createReferenceRuntime({manifest,origin,guards,validators,handlers,store:history.store,
+        authenticate:()=>({principal:actor,csrf:"local"}),receipts:{mode:"replay",authorize:()=>true}});
+      const docs=app.documents(fixture.edit);
+      const entry=find(manifest,fixture.edit)!;
+      return {app,docs,entry,async send(change:Edit){
+        const response=await app.fetch(request(entry,{_bc_request:change.patch.batchId,_bc_patch:JSON.stringify(change)}));
+        assertStep(response.status===200);
+        return response;
+      }};
+    }
+    stage="submit";
+    forms=[post.action.formId!];
+    const previous=await host(old);
+    assertStep((await previous.app.fetch(request(post,fixture.fields))).status===303&&posts===1);
+    forms=[edit.action.formId!];
+    const seed=await host(retired);
+    let head=await seed.docs.initialize(id,"epoch",fixture.initial);
+    for(const intents of fixture.history){
+      const draft=seed.docs.draft(head,"seed"+head.data.commit,intents);
+      await seed.send(draft.edit);
+      head=await seed.docs.read(id);
+    }
+    const rotate=async(a:typeof seed,b:typeof seed)=>{
+      const checkpoint=await a.docs.pauseWriter(id);
+      return b.docs.adoptWriter(id,a.app.manifest,checkpoint.digest);
+    };
+    head=await rotate(seed,previous);
+    const delayed=previous.docs.draft(head,"late",fixture.delayed);
+    const response=await previous.send(delayed.edit);
+    stage="disconnect";
+    head=await previous.docs.read(id);
+    const queued=previous.docs.draft(head,"offline",fixture.offline);
+    const saved=JSON.stringify(queued);
+    const {plan}=await compileAction(edit.action,from);
+    // Use the browser state machine with a private, structured-clone checkpoint.
+    let checkpoint:Checkpoint|undefined;
+    const journal=queueTransitions(async(item,change)=>{
+      assertStep(item.actor===actor&&item.original.base.documentId===id);
+      if(change) checkpoint=structuredClone(change(structuredClone(checkpoint)));
+      assertStep(checkpoint?.transfer.id===item.id);
+      return structuredClone(checkpoint);
+    });
+    stage="partial";
+    forms=next.actions.filter(e=>deployment.forward.includes(e.action.atomicGroup)).map(e=>e.action.formId!);
+    await controller.activate();
+    const writer=routes.get(edit.action.atomicGroup)?.find(r=>r.action===fixture.edit&&r.role==="writer");
+    assertStep(writer?.side==="current"&&writer.build===next.buildId&&priorWriter?.build===old.buildId);
+    if(writer.provider===priorWriter.provider) return report("hold","unchanged-writer-provider");
+    const current=await host(next);
+    head=await rotate(previous,current);
+    const stale=async(a:typeof seed,change:Edit)=>{
+      const res=await a.app.fetch(request(a.entry,{_bc_request:change.patch.batchId,_bc_patch:JSON.stringify(change)}));
+      assertStep(res.status===409);
+    };
+    await stale(previous,queued.edit);
+    forms=[edit.action.formId!];
+    const transfer=await prepareQueueTransfer(source,baseline,full,trust,queued,head,actor);
+    if(transfer.status!=="ready") return report(transfer.reason==="invalid-destination-values"?"blocked":"hold",transfer.reason);
+    await journal.stage(transfer);
+    await journal.activate(transfer);
+    stage="late-response";
+    const receipt:Receipt=await response.json();
+    const retry=await current.send(delayed.edit);
+    assertStep(await hash(await retry.json())===await hash(receipt)&&writes===head.data.commit);
+    stage="compact";
+    const preview=await history.preview(candidate,id);
+    if(preview.status==="hold") return report("hold",preview.reason);
+    assertStep(preview.through===fixture.history.length);
+    await history.publish(candidate,id,preview.ticket);
+    assertStep(await hash(await history.replay(candidate,id,head.data.commit))===await hash(head.data));
+    stage="rollback";
+    const restoredQueue=await journal.restore(transfer);
+    assertStep(restoredQueue.state==="restored"&&restoredQueue.offset===0);
+    forms=next.actions.filter(e=>deployment.forward.includes(e.action.atomicGroup)).map(e=>e.action.formId!);
+    await controller.rollback();
+    assertStep(await hash([...routes])===original);
+    forms=[edit.action.formId!];
+    const restored=await host(rollback);
+    head=await rotate(current,restored);
+    await stale(current,transfer.pending[0]!.edit);
+    assertStep(await hash(await (await restored.send(delayed.edit)).json())===await hash(receipt));
+    stage="reconnect";
+    const originalDraft=(await journal.read(transfer)).transfer.original;
+    assertStep(saved===JSON.stringify(originalDraft)&&originalDraft.base.commit===head.data.commit);
+    const expected={...applyPatch(plan,originalDraft.base,originalDraft.edit.patch),commit:head.data.commit+1};
+    const recovered=envelope(restored.entry,originalDraft.edit.patch);
+    const confirmed=await (await restored.send(recovered)).json();
+    const duplicate=await (await restored.send(recovered)).json();
+    const final=await restored.docs.read(id);
+    assertStep(await hash(confirmed)===await hash(duplicate)&&confirmed.digest===await hash(recovered)&&
+      await hash(final.data)===await hash(expected)&&
+      final.data.commit===fixture.history.length+2&&writes===final.data.commit&&posts===1&&
+      await hash(final.data)===await hash(await history.replay(restored.entry,id,final.data.commit)));
+    forms=both;
+    return Date.now()>=until?report("hold","expired"):report("replayed","local-only");
+  }catch{
+    return report("blocked","failed-"+stage);
+  }finally{db?.close();}
+}

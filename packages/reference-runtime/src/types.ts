@@ -1,7 +1,7 @@
 import type {
   JsonObject,
   JsonValue,
-  RuntimeManifest,
+  RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 
 export interface ReferenceRuntimeLimits {
@@ -11,14 +11,14 @@ export interface ReferenceRuntimeLimits {
 }
 
 export interface ReferenceRuntimeOptions {
-  readonly manifest: RuntimeManifest;
+  readonly manifest: RuntimeManifestV2;
   readonly handlers: Readonly<Record<string, ActionHandler>>;
   readonly actionGuard?: ActionGuard;
   readonly limits?: Partial<ReferenceRuntimeLimits>;
 }
 
 export interface ReferenceRuntime {
-  readonly manifest: RuntimeManifest;
+  readonly manifest: RuntimeManifestV2;
   readonly handle: (request: Request) => Promise<Response>;
 }
 
@@ -32,6 +32,7 @@ export interface RequestMetadata {
 export type RawFormFields = Readonly<Record<string, readonly string[]>>;
 
 export interface ActionGuardContext {
+  readonly actionKey: import("@0disoft/mensor-contract").ActionKey;
   readonly actionId: string;
   readonly request: RequestMetadata;
   readonly fields: RawFormFields;
@@ -52,6 +53,7 @@ export type ActionGuard = (
 ) => ActionGuardResult | Promise<ActionGuardResult>;
 
 export interface ActionHandlerContext {
+  readonly actionKey: import("@0disoft/mensor-contract").ActionKey;
   readonly actionId: string;
   readonly path: string;
   readonly input: JsonObject;

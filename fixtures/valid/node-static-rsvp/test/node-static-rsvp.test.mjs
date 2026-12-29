@@ -15,7 +15,7 @@ test("checks a dependency-free Node RSVP application without executing it", asyn
   });
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.deepEqual(result.report, JSON.parse(await readText("expected-report.json")));
+    assert.deepEqual(legacyFields(result.report), JSON.parse(await readText("expected-report.json")));
   }
 });
 
@@ -90,4 +90,11 @@ async function post(app, body, contentType = "application/x-www-form-urlencoded"
 async function readText(relativePath) {
   const { readFile } = await import("node:fs/promises");
   return readFile(path.join(root, relativePath), "utf8");
+}
+
+function legacyFields(report) {
+  assert.equal(report.schemaVersion, 3);
+  assert.match(report.analysisId, /^sha256:[0-9a-f]{64}$/u);
+  const { producer, status, diagnostics, summary } = report;
+  return { schemaVersion: 1, producer, status, diagnostics, summary };
 }

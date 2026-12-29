@@ -1,16 +1,16 @@
 {
   "schemaVersion": "mensor.honox-exploration/v1",
-  "node": "v24.18.0",
+  "node": "v24.24.0",
   "platform": "win32",
   "arch": "x64",
   "versions": {
-    "hono": "4.13.7",
-    "honox": "0.1.61",
-    "vite": "7.3.6"
+    "hono": "4.13.28",
+    "honox": "0.1.64",
+    "vite": "7.3.8"
   },
   "hashes": {
-    "package.json": "bda01315bc47431b414d5b7be77e853526689f3d5ccd4a2172dfa1dad02d4d9b",
-    "package-lock.json": "d38401ff20e243828494c449e063262ad13e132f4ffd2251186894a0adc6268e",
+    "package.json": "26ab6324b3365ba852ec490b189121601a731ca9014cd61ce9388e7e32313c57",
+    "package-lock.json": "48cad2d93a83c35789e36ac633bb773ad8d82022204b4ddd20ca855bbdc8bdc9",
     "tsconfig.json": "f908ef7d6b9b24f8bec9bc39c06fb4352cda3e62f423a17b81f01833333b3fd5",
     "vite.config.ts": "50fd4e5137f3ebc6f21ae55e8f7a3731485119048bca925b1e7c15fa46c5e65b",
     "app/server.ts": "32ceee8c9943321f724a303be318a388d0617da3e18d1924374885fe16cbc5c5",
@@ -23,7 +23,7 @@
     "evaluator": "4768617cc948a6db651b22bf500665bb7cf44142e1e496bdb3fc2572e9560e8d"
   },
   "artifacts": {
-    "dist/server.js": "c959af5923ccf7aae3236dafaac432f8c558271395f3e88b3ab1272e2b6f2e5f"
+    "dist/server.js": "6457cf131011501b660fceb5ec4806f332cb47a4c5de2187462fe3ca041cd34f"
   },
   "jsxInventory": [
     {
@@ -293,6 +293,27 @@
       },
       "artifacts": {
         "dist/server.js": "c959af5923ccf7aae3236dafaac432f8c558271395f3e88b3ab1272e2b6f2e5f"
+      },
+      "buildStatus": 0,
+      "semanticStatus": 0
+    },
+    {
+      "hashes": {
+        "package.json": "26ab6324b3365ba852ec490b189121601a731ca9014cd61ce9388e7e32313c57",
+        "package-lock.json": "48cad2d93a83c35789e36ac633bb773ad8d82022204b4ddd20ca855bbdc8bdc9",
+        "tsconfig.json": "f908ef7d6b9b24f8bec9bc39c06fb4352cda3e62f423a17b81f01833333b3fd5",
+        "vite.config.ts": "50fd4e5137f3ebc6f21ae55e8f7a3731485119048bca925b1e7c15fa46c5e65b",
+        "app/server.ts": "32ceee8c9943321f724a303be318a388d0617da3e18d1924374885fe16cbc5c5",
+        "app/routes/_renderer.tsx": "3398cbb8520f0d45fa0b27208dede3f5f51aa796772109ed07bc775df0e1cdc3",
+        "app/routes/rsvp.tsx": "bdc18c3e949fa140bf19c4a039449a277b33c8baea1ca4978ee67692406035bb",
+        "src/app.mjs": "002fc85939315f0c9c7ac082284a13ce6ff9c07bb7327e5db7d276db1fbd02f6",
+        "original-response.json": "7bc0ca5213f9990d1421e6475494e5767bc6e4d10f498d59c209f28d85950c46",
+        "oracle": "187f36f2e041881982201deed17b5df0486a264a01bac15e84cd064c73766a1f",
+        "brief": "995eec4449fa12580a0dd2126b4db0135ff12e024f2e608a88899881f74d05a7",
+        "evaluator": "4768617cc948a6db651b22bf500665bb7cf44142e1e496bdb3fc2572e9560e8d"
+      },
+      "artifacts": {
+        "dist/server.js": "6457cf131011501b660fceb5ec4806f332cb47a4c5de2187462fe3ca041cd34f"
       },
       "buildStatus": 0,
       "semanticStatus": 0

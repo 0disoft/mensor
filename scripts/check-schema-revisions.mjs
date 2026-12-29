@@ -2,11 +2,13 @@ import { readFile } from "node:fs/promises";
 
 import {
   parseCheckOutputV2,
+  parseEvidenceSnapshot,
+  parseImpactIndex,
   parseDiagnosticReport,
   parseFeatureContract,
   parseFormIndex,
-  parseProjectContract,
-  parseRouteIndex,
+  parseProjectContractV2,
+  parseRouteIndexV2,
 } from "../packages/contract/dist/src/index.js";
 
 const schemaRoot = new URL("../packages/contract/spec/", import.meta.url);
@@ -74,6 +76,32 @@ const fixtures = [
 
 for (const file of [
   "project-contract-v1.schema.json",
+  "project-contract-v2.schema.json",
+  "runtime-manifest-v1.schema.json",
+  "runtime-manifest-v2.schema.json",
+  "check-output-v3.schema.json",
+  "action-renames-v1.schema.json",
+  "evidence-comparison-v1.schema.json",
+  "impact-index-v1.schema.json",
+  "impact-report-v1.schema.json",
+  "evidence-snapshot-v1.schema.json",
+  "route-index-v2.schema.json",
+  "action-lineage-v1.schema.json",
+  "composition-v1.schema.json",
+  "composition-explanation-v1.schema.json",
+  "history-explanation-v1.schema.json",
+  "order-comparison-v1.schema.json",
+  "recovery-v1.schema.json",
+  "recovery-batch-v1.schema.json",
+  "recovery-batch-report-v1.schema.json",
+  "release-v1.schema.json",
+  "review-context-v1.schema.json",
+  "rollout-order-v2.schema.json",
+  "feature-contract-v2.schema.json",
+  "runtime-manifest-v3.schema.json",
+  "check-output-v4.schema.json",
+  "impact-index-v2.schema.json",
+  "evidence-snapshot-v2.schema.json",
   "feature-contract-v1.schema.json",
   "diagnostic-report-v1.schema.json",
   "form-index-v1.schema.json",
@@ -93,13 +121,25 @@ for (const fixture of fixtures) {
     : fixture.endsWith("expected-report.json")
     ? parseDiagnosticReport(text)
     : fixture.endsWith("mensor.route-index.json")
-      ? parseRouteIndex(text)
+      ? parseRouteIndexV2(text)
     : fixture.endsWith("form-index-v1.json")
       ? parseFormIndex(text)
     : fixture.endsWith("feature.mensor.jsonc")
       ? parseFeatureContract(text)
-      : parseProjectContract(text);
+      : parseProjectContractV2(text);
   if (!parsed.ok) {
     throw new Error(`${fixture} must satisfy its declared parser contract.`);
+  }
+}
+
+for (const name of ["tiny-tasks", "hono-static-tasks", "node-static-rsvp"]) {
+  const text = await readFile(new URL(`./evidence-baselines/${name}.json`, import.meta.url), "utf8");
+  const snapshot = parseEvidenceSnapshot(text);
+  const graph = parseImpactIndex(await readFile(new URL(`./impact-baselines/${name}.json`, import.meta.url), "utf8"));
+  if (!graph.ok || JSON.stringify(graph.value.snapshot) !== JSON.stringify(snapshot.value)) {
+    throw new Error(`Impact baseline does not match evidence for ${name}.`);
+  }
+  if (!snapshot.ok || snapshot.value.report.status !== "passed") {
+    throw new Error(`Invalid evidence baseline for ${name}.`);
   }
 }

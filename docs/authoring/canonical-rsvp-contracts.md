@@ -5,6 +5,12 @@ Use the maintained [project contract](rsvp/mensor.project.jsonc) and
 form-backed authoring example. Repository tests parse these files through the
 public `@0disoft/mensor-contract` API, so documentation drift fails validation.
 
+This pair demonstrates manifest deployment. Place the feature contract under
+`src/features/rsvp/` with its server and view files. Adjust the optional schema
+URLs for their final locations. The [v1 input](rsvp/mensor.project-v1.jsonc)
+is retained for migration tests. For a complete project with an external
+router, see [Node RSVP](../../fixtures/valid/node-static-rsvp/mensor.project.jsonc).
+
 The project contract owns source discovery and architectural file roles. The
 feature contract owns the action id, nested route, form identity, handler,
 Mensor schema IR, and explicit form codec. Static checking proves only these

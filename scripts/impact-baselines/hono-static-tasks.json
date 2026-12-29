@@ -1,0 +1,460 @@
+{
+  "schemaVersion": 1,
+  "snapshot": {
+    "schemaVersion": 1,
+    "report": {
+      "schemaVersion": 3,
+      "producer": {
+        "name": "mensor",
+        "version": "2.14.0"
+      },
+      "analysisId": "sha256:111af1850ef79bbbb3298fa73ec81f53abfb4b3bd3aa469ba53e6917e00e8bb6",
+      "deployment": "external",
+      "actions": [
+        {
+          "key": [
+            "tasks",
+            "tasks.create"
+          ],
+          "path": "/tasks",
+          "form": {
+            "file": "src/features/tasks/views/index.html",
+            "range": {
+              "start": {
+                "line": 10,
+                "character": 6
+              },
+              "end": {
+                "line": 10,
+                "character": 43
+              }
+            },
+            "contentDigest": "sha256:a191dd524b03b9b10644dd0471fd45c8fc0dc05fa436708fca5ebd6db6bb444d"
+          },
+          "handler": {
+            "file": "src/features/tasks/server/create-task.mjs",
+            "range": {
+              "start": {
+                "line": 0,
+                "character": 16
+              },
+              "end": {
+                "line": 0,
+                "character": 26
+              }
+            },
+            "contentDigest": "sha256:42141abcf5693503c14ac6ad45b0204f43502e2c5ab2b95939680b8d40a9a91f"
+          },
+          "registration": {
+            "file": "src/features/tasks/routes/tasks.mjs",
+            "contentDigest": "sha256:686ea07ef975e6faa065a540159b2bdc017651eb34975f8a75d06ab5707d0584",
+            "range": {
+              "start": {
+                "line": 7,
+                "character": 2
+              },
+              "end": {
+                "line": 14,
+                "character": 4
+              }
+            }
+          },
+          "call": {
+            "start": {
+              "line": 12,
+              "character": 4
+            },
+            "end": {
+              "line": 12,
+              "character": 49
+            }
+          },
+          "state": "verified",
+          "reasons": []
+        }
+      ],
+      "status": "passed",
+      "inspection": {
+        "filePlacement": {
+          "state": "checked",
+          "basis": "file-roles"
+        },
+        "forms": {
+          "state": "checked",
+          "basis": "static-html-form-index"
+        },
+        "handlers": {
+          "state": "checked",
+          "basis": "static-module-facts"
+        },
+        "moduleBoundaries": {
+          "state": "checked",
+          "basis": "module-graph"
+        },
+        "ownership": {
+          "state": "not-configured",
+          "basis": "ownership-rules"
+        },
+        "routes": {
+          "state": "checked",
+          "basis": "route-index"
+        },
+        "runtimeSemantics": {
+          "state": "out-of-scope",
+          "basis": "none"
+        }
+      },
+      "diagnostics": [],
+      "summary": {
+        "errorCount": 0,
+        "warningCount": 0
+      }
+    },
+    "targets": [
+      {
+        "key": [
+          "tasks",
+          "tasks.create"
+        ],
+        "handlerExport": "createTask",
+        "formId": "create-task",
+        "documentPath": "/tasks",
+        "page": false
+      }
+    ],
+    "scope": {
+      "routeSources": [
+        {
+          "file": "src/features/tasks/routes/tasks.mjs",
+          "receiver": "app",
+          "kind": "hono"
+        }
+      ],
+      "formIndexEvidence": [],
+      "fileRoles": [
+        {
+          "role": "server",
+          "withinFeature": "server"
+        },
+        {
+          "role": "route",
+          "withinFeature": "routes"
+        },
+        {
+          "role": "view",
+          "withinFeature": "views"
+        },
+        {
+          "role": "database",
+          "withinFeature": "database"
+        }
+      ],
+      "boundaries": [
+        {
+          "id": "route-no-database",
+          "mode": "direct",
+          "from": [
+            "route"
+          ],
+          "deny": [
+            "database"
+          ]
+        }
+      ],
+      "ownershipRules": []
+    }
+  },
+  "symbols": [
+    {
+      "file": "src/app.mjs",
+      "name": "createHonoStaticTasksApp",
+      "range": {
+        "start": {
+          "line": 9,
+          "character": 0
+        },
+        "end": {
+          "line": 16,
+          "character": 1
+        }
+      },
+      "digest": "sha256:ca675a6c7a349e61c187248e98a583f4996d4d8c421cd9a5a4177fb9d986eb03",
+      "unknown": true,
+      "dependencies": [
+        {
+          "file": "src/features/tasks/routes/tasks.mjs",
+          "name": "registerTaskRoutes",
+          "range": {
+            "start": {
+              "line": 11,
+              "character": 2
+            },
+            "end": {
+              "line": 11,
+              "character": 20
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/tasks/database/task-store.mjs",
+          "name": "createTaskStore",
+          "range": {
+            "start": {
+              "line": 12,
+              "character": 11
+            },
+            "end": {
+              "line": 12,
+              "character": 26
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/app.mjs",
+          "name": "templateUrl",
+          "range": {
+            "start": {
+              "line": 13,
+              "character": 29
+            },
+            "end": {
+              "line": 13,
+              "character": 40
+            }
+          },
+          "indirect": true
+        }
+      ]
+    },
+    {
+      "file": "src/app.mjs",
+      "name": "templateUrl",
+      "range": {
+        "start": {
+          "line": 7,
+          "character": 6
+        },
+        "end": {
+          "line": 7,
+          "character": 81
+        }
+      },
+      "digest": "sha256:a856608c7a4ec4e9bcc40cbdf5ebb54ebc4f3fc261ecaf7e4383c895a6cdef40",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/tasks/database/task-store.mjs",
+      "name": "createTaskStore",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 12,
+          "character": 1
+        }
+      },
+      "digest": "sha256:d4ef31020fc63274a20ad53a3220443dad3797e4def8deb73d04aa3dd05ce72d",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/tasks/routes/tasks.mjs",
+      "name": "decodeCreateTask",
+      "range": {
+        "start": {
+          "line": 17,
+          "character": 0
+        },
+        "end": {
+          "line": 32,
+          "character": 1
+        }
+      },
+      "digest": "sha256:bfbfbefd05a05886c872bf3682f5d92c632b92067ada8ea5e8f30243338c8514",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/tasks/routes/tasks.mjs",
+      "name": "registerTaskRoutes",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 0
+        },
+        "end": {
+          "line": 15,
+          "character": 1
+        }
+      },
+      "digest": "sha256:38bb36e62b9c5fcd3f8797a8fece61b46db7d01166633ef3df719847410b735d",
+      "unknown": false,
+      "dependencies": [
+        {
+          "file": "src/features/tasks/server/render-task-page.mjs",
+          "name": "renderTaskPage",
+          "range": {
+            "start": {
+              "line": 5,
+              "character": 17
+            },
+            "end": {
+              "line": 5,
+              "character": 31
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/tasks/routes/tasks.mjs",
+          "name": "decodeCreateTask",
+          "range": {
+            "start": {
+              "line": 8,
+              "character": 20
+            },
+            "end": {
+              "line": 8,
+              "character": 36
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/tasks/server/create-task.mjs",
+          "name": "createTask",
+          "range": {
+            "start": {
+              "line": 12,
+              "character": 4
+            },
+            "end": {
+              "line": 12,
+              "character": 14
+            }
+          },
+          "indirect": false
+        }
+      ]
+    },
+    {
+      "file": "src/features/tasks/server/create-task.mjs",
+      "name": "createTask",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 1
+        }
+      },
+      "digest": "sha256:119e37b43dc4c6b110f19956887fc8c363112c2e9196ea7f5a77f3f9251eacd8",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/tasks/server/render-task-page.mjs",
+      "name": "escapeHtml",
+      "range": {
+        "start": {
+          "line": 12,
+          "character": 0
+        },
+        "end": {
+          "line": 19,
+          "character": 1
+        }
+      },
+      "digest": "sha256:62614f3db0229c52a6b040a15ba248da7c85d3a05f107553acb4aeef207148e3",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/tasks/server/render-task-page.mjs",
+      "name": "marker",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 6
+        },
+        "end": {
+          "line": 0,
+          "character": 36
+        }
+      },
+      "digest": "sha256:8f0583d37ddef1977c61b13731ff8433abebd21cc9786a10727d1d0b9caa0018",
+      "unknown": false,
+      "dependencies": []
+    },
+    {
+      "file": "src/features/tasks/server/render-task-page.mjs",
+      "name": "renderTaskPage",
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 10,
+          "character": 1
+        }
+      },
+      "digest": "sha256:70519b8271dacd64fbbb9d9b651af880e50ce7abce226dc3ac2f3c421ff1aee2",
+      "unknown": false,
+      "dependencies": [
+        {
+          "file": "src/features/tasks/server/render-task-page.mjs",
+          "name": "escapeHtml",
+          "range": {
+            "start": {
+              "line": 4,
+              "character": 52
+            },
+            "end": {
+              "line": 4,
+              "character": 62
+            }
+          },
+          "indirect": false
+        },
+        {
+          "file": "src/features/tasks/server/render-task-page.mjs",
+          "name": "marker",
+          "range": {
+            "start": {
+              "line": 6,
+              "character": 25
+            },
+            "end": {
+              "line": 6,
+              "character": 31
+            }
+          },
+          "indirect": true
+        },
+        {
+          "file": "src/features/tasks/server/render-task-page.mjs",
+          "name": "marker",
+          "range": {
+            "start": {
+              "line": 9,
+              "character": 26
+            },
+            "end": {
+              "line": 9,
+              "character": 32
+            }
+          },
+          "indirect": true
+        }
+      ]
+    }
+  ]
+}

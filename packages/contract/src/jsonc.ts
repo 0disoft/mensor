@@ -193,7 +193,7 @@ export function isJsonValue(value: unknown): value is JsonValue {
       return false;
     }
     if (Array.isArray(current)) {
-      stack.push(...current);
+      for (const item of current) stack.push(item);
       continue;
     }
     if (typeof current !== "object") {
@@ -203,7 +203,7 @@ export function isJsonValue(value: unknown): value is JsonValue {
     if (prototype !== Object.prototype && prototype !== null) {
       return false;
     }
-    stack.push(...Object.values(current));
+    for (const item of Object.values(current)) stack.push(item);
   }
   return true;
 }

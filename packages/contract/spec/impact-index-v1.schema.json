@@ -1,0 +1,85 @@
+{
+  "$id": "impact-index-v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "snapshot",
+    "symbols"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "snapshot": {
+      "$ref": "evidence-snapshot-v1.schema.json"
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "name",
+          "range",
+          "digest",
+          "unknown",
+          "dependencies"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "range": {
+            "$ref": "route-index-v1.schema.json#/$defs/range"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "unknown": {
+            "type": "boolean"
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file",
+                "name",
+                "range",
+                "indirect"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "range": {
+                  "$ref": "route-index-v1.schema.json#/$defs/range"
+                },
+                "indirect": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "maxItems": 10000
+          }
+        }
+      },
+      "maxItems": 50000
+    }
+  }
+}

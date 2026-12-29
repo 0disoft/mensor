@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "order-comparison-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "kind",
+    "contextId",
+    "reference",
+    "retentionStatus",
+    "results"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "kind": {
+      "const": "order-comparison"
+    },
+    "contextId": {
+      "$ref": "#/$defs/id"
+    },
+    "reference": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "retentionStatus": {
+      "enum": [
+        "passed",
+        "manual",
+        "failed"
+      ]
+    },
+    "results": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "orderId",
+              "status",
+              "order",
+              "unchecked",
+              "difference"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "orderId": {
+                "$ref": "#/$defs/id"
+              },
+              "status": {
+                "enum": [
+                  "passed",
+                  "manual",
+                  "failed"
+                ]
+              },
+              "order": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "forward",
+                  "rollback",
+                  "conflict"
+                ],
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "verified",
+                      "conflict",
+                      "manual",
+                      "blocked"
+                    ]
+                  },
+                  "forward": {
+                    "enum": [
+                      "verified",
+                      "conflict",
+                      "unchecked"
+                    ]
+                  },
+                  "rollback": {
+                    "enum": [
+                      "verified",
+                      "conflict",
+                      "unchecked"
+                    ]
+                  },
+                  "conflict": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "direction",
+                          "step",
+                          "first",
+                          "then",
+                          "formId",
+                          "reasons"
+                        ],
+                        "properties": {
+                          "direction": {
+                            "enum": [
+                              "forward",
+                              "rollback"
+                            ]
+                          },
+                          "step": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "first": {
+                            "type": "string"
+                          },
+                          "then": {
+                            "type": "string"
+                          },
+                          "formId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reasons": {
+                            "type": "array",
+                            "minItems": 0,
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "unchecked": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "forward",
+                  "rollback"
+                ],
+                "properties": {
+                  "forward": {
+                    "$ref": "#/$defs/range"
+                  },
+                  "rollback": {
+                    "$ref": "#/$defs/range"
+                  }
+                }
+              },
+              "difference": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "forward",
+                      "rollback"
+                    ],
+                    "properties": {
+                      "forward": {
+                        "$ref": "#/$defs/difference"
+                      },
+                      "rollback": {
+                        "$ref": "#/$defs/difference"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "orderId",
+              "status"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "orderId": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "enum": [
+                  "invalid",
+                  "io-error",
+                  "context-mismatch"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "maxItems": 50
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "range": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from",
+            "to"
+          ],
+          "properties": {
+            "from": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "to": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "difference": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step",
+            "reference",
+            "candidate"
+          ],
+          "properties": {
+            "step": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "reference": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "candidate": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

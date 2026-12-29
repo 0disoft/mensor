@@ -1,8 +1,8 @@
 import {
-  parseRuntimeManifest,
-  serializeRuntimeManifest,
-  type RuntimeAction,
-  type RuntimeManifest,
+  parseRuntimeManifestV3, serializeRuntimeManifestV3, type RuntimeManifestV3,
+  parseRuntimeManifestV2,
+  serializeRuntimeManifestV2,
+  type RuntimeManifestV2,
 } from "@0disoft/mensor-contract";
 
 import { ReferenceRuntimeConfigurationError, RequestFailure } from "./errors.js";
@@ -35,6 +35,37 @@ export function createReferenceRuntime(
   options: ReferenceRuntimeOptions,
 ): ReferenceRuntime {
   const manifest = canonicalManifest(options.manifest);
+  return serve(manifest, options);
+}
+
+export type PersistentRuntimeOptions = Omit<ReferenceRuntimeOptions, "manifest" | "actionGuard"> & {
+  readonly manifest: RuntimeManifestV3;
+  readonly guards: Readonly<Record<string, import("./types.js").ActionGuard>>;
+};
+
+function freezeManifestTree(value: unknown): void {
+  if (value === null || typeof value !== "object") return;
+  for (const child of Object.values(value)) freezeManifestTree(child);
+  Object.freeze(value);
+}
+
+export function createPersistentRuntime(options: PersistentRuntimeOptions) {
+  let result;
+  try {
+    result = parseRuntimeManifestV3(serializeRuntimeManifestV3(options.manifest));
+  } catch {
+    throw new ReferenceRuntimeConfigurationError("Invalid v3 manifest.");
+  }
+  if (!result.ok) throw new ReferenceRuntimeConfigurationError("Invalid v3 manifest.");
+  const manifest = result.value;
+  const guards = { ...options.guards };
+  freezeManifestTree(manifest);
+  validateRegistry(manifest, guards, "Guard");
+  return serve(manifest, { ...options, handlers: { ...options.handlers },
+    actionGuard: context => guards[context.actionId]!(context) });
+}
+
+function serve<M extends RuntimeManifestV2 | RuntimeManifestV3>(manifest: M, options: Omit<ReferenceRuntimeOptions, "manifest">) {
   const limits = normalizeLimits(options.limits);
   const actions = new Map(manifest.actions.map((action) => [action.path, action]));
   const pages = new Map(manifest.pages.map((page) => [page.path, page]));
@@ -80,8 +111,8 @@ export function createReferenceRuntime(
 async function handleAction(options: {
   readonly request: Request;
   readonly url: URL;
-  readonly action: RuntimeAction;
-  readonly options: ReferenceRuntimeOptions;
+  readonly action: RuntimeManifestV2["actions"][number];
+  readonly options: Omit<ReferenceRuntimeOptions, "manifest">;
   readonly limits: ReferenceRuntimeLimits;
 }): Promise<Response> {
   try {
@@ -93,7 +124,7 @@ async function handleAction(options: {
       throw new ReferenceRuntimeConfigurationError("Action guard is unavailable.");
     }
     const guardResult = await guardResultFor(
-      guard({ actionId: options.action.id, request: requestMetadata, fields }),
+      guard({ actionKey: [...options.action.key], actionId: options.action.id, request: requestMetadata, fields }),
     );
     if (!guardResult.allowed) {
       return response(
@@ -108,7 +139,7 @@ async function handleAction(options: {
       throw new ReferenceRuntimeConfigurationError("Action handler is unavailable.");
     }
     const result = await handler({
-      actionId: options.action.id,
+      actionKey: [...options.action.key], actionId: options.action.id,
       path: options.action.path,
       input,
       request: requestMetadata,
@@ -146,7 +177,9 @@ function handlerResponse(result: HandlerResult): Response {
     if (!isSafeRedirect(result.location)) {
       throw new TypeError("Handler returned an unsafe redirect.");
     }
-    return new Response(null, { status: 303, headers: { location: result.location } });
+    // Headers require byte strings. Preserve existing escapes and path segments.
+    const location = result.location.replace(/\P{ASCII}/gu, encodeURIComponent);
+    return new Response(null, { status: 303, headers: { location } });
   }
   const status = result.status ?? 200;
   if (!Number.isInteger(status) || status < 200 || status > 599 || status === 204 || status === 304) {
@@ -163,16 +196,16 @@ function handlerResponse(result: HandlerResult): Response {
   return new Response(result.body, { status, headers });
 }
 
-function canonicalManifest(manifest: RuntimeManifest): RuntimeManifest {
+function canonicalManifest(manifest: RuntimeManifestV2): RuntimeManifestV2 {
   let serialized: string;
   try {
-    serialized = serializeRuntimeManifest(manifest);
+    serialized = serializeRuntimeManifestV2(manifest);
   } catch (error) {
     throw new ReferenceRuntimeConfigurationError(
       error instanceof Error ? error.message : "Runtime manifest is invalid.",
     );
   }
-  const parsed = parseRuntimeManifest(serialized);
+  const parsed = parseRuntimeManifestV2(serialized);
   if (!parsed.ok) {
     throw new ReferenceRuntimeConfigurationError("Runtime manifest is invalid.");
   }
@@ -180,19 +213,20 @@ function canonicalManifest(manifest: RuntimeManifest): RuntimeManifest {
 }
 
 function validateRegistry(
-  manifest: RuntimeManifest,
-  handlers: ReferenceRuntimeOptions["handlers"],
+  manifest: RuntimeManifestV2 | RuntimeManifestV3,
+  handlers: Readonly<Record<string, unknown>>,
+  registry: "Handler" | "Guard" = "Handler",
 ): void {
   const expected = [...manifest.actions.map((action) => action.handlerId)].sort();
   const actual = Object.keys(handlers).sort();
   if (JSON.stringify(expected) !== JSON.stringify(actual)) {
     throw new ReferenceRuntimeConfigurationError(
-      "Handler registry ids must exactly match the runtime manifest.",
+      registry + " registry ids must exactly match the runtime manifest.",
     );
   }
   for (const handler of Object.values(handlers)) {
     if (typeof handler !== "function") {
-      throw new ReferenceRuntimeConfigurationError("Every registered handler must be a function.");
+      throw new ReferenceRuntimeConfigurationError("Every registered " + registry.toLowerCase() + " must be a function.");
     }
   }
 }

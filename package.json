@@ -1,20 +1,24 @@
 {
   "name": "mensor-workspace",
-  "version": "0.10.2",
+  "version": "2.14.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "packageManager": "pnpm@12.3.4",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
+    "pack:major": "node major/build.mjs",
+    "bench:history": "node major/acceptance.mjs --history",
+    "bench:major": "node major/acceptance.mjs --benchmark",
+    "test:major": "node major/acceptance.mjs",
     "check:text": "node scripts/check-text-format.mjs",
     "check:structure": "node scripts/check-workspace-structure.mjs",
     "format": "pnpm run check:text",
     "lint": "pnpm run check:structure",
-    "typecheck": "tsc6 -b --pretty false",
-    "build": "node scripts/clean-build-output.mjs && tsc6 -b --pretty false",
+    "typecheck": "node scripts/generate-compiler-version.mjs && tsc6 -b --pretty false",
+    "build": "node scripts/clean-build-output.mjs && node scripts/generate-compiler-version.mjs && tsc6 -b --pretty false",
     "test": "pnpm run build && node --test scripts/test/*.test.mjs packages/contract/test/*.test.mjs packages/compiler/test/*.test.mjs packages/cli/test/*.test.mjs packages/reference-runtime/test/*.test.mjs internal/fixture-kit/test/*.test.mjs internal/agent-runner/test/*.test.mjs examples/dogfood-tasks/test/*.test.mjs fixtures/valid/hono-static-tasks/test/*.test.mjs fixtures/valid/node-static-rsvp/test/*.test.mjs",
     "contract": "pnpm run build && node scripts/validate-contract-fixtures.mjs",
     "migration-check": "pnpm run build && node scripts/check-schema-revisions.mjs",
@@ -24,10 +28,13 @@
     "published-onboarding:v3:evaluate": "node scripts/evaluate-published-onboarding-v3.mjs",
     "published-onboarding:v3:corrected": "node scripts/evaluate-onboarding-v3-correction.mjs",
     "published-onboarding:evaluate": "pnpm run build && node scripts/evaluate-published-onboarding.mjs",
-    "release-check": "node scripts/check-release-readiness.mjs",
+    "release-check": "pnpm run typecheck && node scripts/check-release-readiness.mjs",
     "release:pack": "node scripts/pack-release-artifacts.mjs",
     "benchmark": "pnpm run build && node scripts/run-mutation-benchmark.mjs",
     "performance": "pnpm run build && node scripts/run-compiler-performance.mjs",
+    "performance:archive": "pnpm run build && node scripts/run-archive-performance.mjs",
+    "performance:split": "pnpm run build && node scripts/run-split-performance.mjs",
+    "performance:incremental": "pnpm run build && node scripts/run-incremental-performance.mjs 30",
     "performance:smoke": "pnpm run build && node scripts/run-compiler-performance.mjs --sizes 1000",
     "adoption": "pnpm run build && node scripts/run-adoption-pilot.mjs",
     "docker-integration": "pnpm run build && node scripts/run-docker-integration.mjs",
@@ -36,8 +43,8 @@
     "mensor": "node packages/cli/dist/src/bin.js"
   },
   "devDependencies": {
-    "@types/node": "^26.5.0",
+    "@types/node": "^26.6.12",
     "@typescript/typescript6": "6.0.2",
-    "hono": "^4.13.7"
+    "hono": "^4.13.28"
   }
 }

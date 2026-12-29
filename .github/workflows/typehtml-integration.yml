@@ -1,0 +1,48 @@
+name: Verify optional Mensor and TypeHTML integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.31.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run release:pack -- --version "$(node -p "require('./package.json').version")"
+      - working-directory: packages/typehtml
+        run: bun install --frozen-lockfile && bun run pack
+      - name: Check independent Mensor 3 candidate archives
+        run: npm run pack:major && npm run test:major
+      - run: |
+          node packages/html-analysis/sync.mjs
+          bun fixtures/typehtml/compare.mjs
+          bun fixtures/typehtml/facts.mjs
+          packages=( "$PWD"/dist/release/*.tgz "$PWD"/packages/typehtml/artifacts/*.tgz )
+          npm install --prefix packages/typehtml-integration --no-save --package-lock=false --ignore-scripts "${packages[@]}"
+          node_modules/.bin/tsc6 -p packages/typehtml-integration
+          node --test packages/typehtml-integration/test/*.test.mjs
+          consumer="$(mktemp -d)"
+          npm pack ./packages/typehtml-integration --pack-destination "$consumer" --ignore-scripts
+          npm install --prefix "$consumer" --ignore-scripts "${packages[@]}" "$consumer"/*.tgz
+          node packages/typehtml-integration/smoke.mjs "$consumer"

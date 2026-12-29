@@ -20,7 +20,9 @@ export async function produceHonoJsxFormIndex(options: HonoJsxFormIndexOptions):
   };
   if (options.sources.length === 0) fail("At least one explicit TSX source is required.");
   if (options.sources.length > 60) fail("At most 60 TSX sources may be selected.");
-  const root = await realpath(options.root).catch(() => fail("The selected project root could not be resolved."));
+  const root = await realpath(options.root).catch(() => {
+    throw new TypeScriptTemplateFormIndexError("form_indexer.root_invalid", "The selected project root could not be resolved.");
+  });
   const sources = [...new Set(options.sources.map(normalizeSourcePath))].sort();
   const renderer = normalizeSourcePath(options.renderer);
   const jsxConfig = normalizeSourcePath(options.jsxConfig);

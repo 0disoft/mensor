@@ -1,6 +1,10 @@
 # RuntimeManifest v1
 
-- Status: Active
+- Status: Historical 0.x behavior
+
+For RuntimeManifest v2, see the [1.x contract guide](../releasing/1.0.0.md)
+and [current API](../library/public-api.md).
+
 
 RuntimeManifest v1 is the serializable boundary between a clean compiler check
 and a runtime consumer. `compileProject` emits no manifest when diagnostics or

@@ -11,6 +11,7 @@ import {
 import type { VerifiedRouteIndex } from "./route-index.js";
 
 export function checkFeatureRoutes(options: {
+  readonly reused?: ReadonlyMap<string, unknown> | undefined;
   readonly featureContractPath: string;
   readonly featureText: string;
   readonly feature: FeatureContract;
@@ -22,6 +23,7 @@ export function checkFeatureRoutes(options: {
   const diagnostics: RouteMissingDiagnostic[] = [];
 
   options.feature.actions.forEach((action, actionIndex) => {
+    if (options.reused?.has(action.id)) return;
     const key = `${action.route.method}\u0000${action.route.path}`;
     if (options.routeIndex.routeKeys.has(key)) {
       return;

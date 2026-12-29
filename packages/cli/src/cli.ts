@@ -1,13 +1,33 @@
+import { parseFeatureContract, parseProjectContract, parseProjectContractV2 } from "@0disoft/mensor-contract";
 import { readFileSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import {
   checkProject,
+  checkRetentionFiles,
+  reviewReleaseFiles,
+  inspectForm,
+  type CheckProjectSuccess,
+  createIncrementalChecker,
   compileProject,
+  compileDeploymentArtifacts,
+  deploymentBundleFiles,
+  compilePartialProject,
+  planMigration,
+  snapshotProject,
+  indexProjectImpact,
+  traceImpactFiles,
+  compareEvidenceFiles,
+  planRolloutFiles,
+  serializeRolloutOrder,
+  verifyRolloutOrderFiles,
+  verifyRolloutOrdersFiles,
+  compareDeploymentFiles,
   type CompilerFailure,
-} from "@0disoft/mensor-compiler";
+  type DeploymentExplanation,
+} from "@0disoft/mensor-compiler/migration-v1";
 
 import {
   HonoRouteIndexError,
@@ -20,27 +40,24 @@ import {
 import {
   writeCanonicalArtifactAtomic,
   writeManifestAtomic,
+  writePartialBundle,
+  writeBundle,
 } from "./manifest-output.js";
 import { formatDiagnosticReportSarif } from "./sarif.js";
 import { produceHonoJsxFormIndex } from "./hono-jsx-form-index.js";
 import { normalizeSourcePath } from "./template-source.js";
+import { batchExitCode, formatBatch } from "./rollout-batch.js";
+import { deploymentOptions, outputOptions, stringArray } from "./deployment-options.js";
+import { releaseReviewOptions, retentionOptions } from "./retention.js";
+import { formatReleaseReview, explanationFailure, formatExplanationJson, formatExplanations, formatRetention } from "./explain.js";
+import { formatFormInspection } from "./inspect-form.js";
 import { humanFailureHints } from "./human-failure-hints.js";
 import type {
   CliFailureEnvelope,
   RunCliOptions,
 } from "./types.js";
 
-type CliReportVersion = 1 | 2;
-
-interface CliFailureEnvelopeV2 {
-  readonly schemaVersion: 2;
-  readonly producer: {
-    readonly name: "mensor";
-    readonly version: string;
-  };
-  readonly status: "error";
-  readonly failure: CompilerFailure;
-}
+type CliReportVersion = 3;
 
 export const cliVersion = readPackageVersion();
 
@@ -66,63 +83,122 @@ function readPackageVersion(): string {
   return value.version;
 }
 
-const helpText = `Usage: mensor <check|compile|index-hono-routes|index-ts-forms|index-hono-jsx-forms> [root] [options]
+const helpText = `Usage: mensor <check|compile|index-hono-routes|index-node-routes|index-ts-forms|index-hono-jsx-forms|migrate|snapshot|compare|impact-index|impact|compatibility|retention-check|release-review|rollout|inspect-form|bundle> [root] [options]
 
 Commands:
+  bundle             Write manifest and full impact index together to a new --out directory.
+  inspect-form       List static forms before writing contracts. Requires one --source.
+  rollout            Plan route groups and reverse order without deploying.
+  release-review     Check one order and retained pages against the same two bundles.
+  retention-check    Check already open pages against baseline and current servers.
+  compatibility      Compare old and new manifest pages against both servers.
+  impact-index       Capture symbol references and action evidence as JSON.
+  impact             Trace changed exports to affected forms in two indexes.
+  snapshot           Print the check and comparison scope as JSON.
+  compare            Compare two snapshots or Check Output v3 reports.
+  migrate            Print a read-only v1 migration plan as JSON.
   check              Check project contracts against static source facts.
   compile            Check contracts and atomically write a runtime manifest.
+  index-node-routes  Index a bounded Node request router.
   index-hono-routes  Produce a source-bound RouteIndex from explicit Hono sources.
   index-ts-forms     Produce a FormIndex from explicit tagged HTML templates.
   index-hono-jsx-forms Produce a FormIndex from explicit HonoX TSX routes.
 
 Options:
+  --file <path>      Select a project-relative symbol file for impact.
+  --export <name>    Select an export in --file, even if unchanged.
+  --order-template         Print an editable JSON order for a planned rollout.
+  --verify-orders <path>   Check 1 to 50 orders. Repeat per file, optionally with --json.
+  --verify-order <path>    Check one order with rollout or release-review.
+  --baseline-bundle <dir>  Baseline bundle for rollout, retention-check or release-review.
+  --current-bundle <dir>   Current bundle for rollout, retention-check or release-review.
+  --baseline-index <path>  Baseline impact index for rollout.
+  --current-index <path>   Current impact index for rollout.
+  --retained <path>  Earlier page manifest for retention-check or release-review. Repeat 1 to 5 times.
+  --retained-renames <n>:<baseline|current>:<path>  Reviewed moves for one retained pair.
+  --full-server <baseline|current>  Declare complete POST coverage. Partial bundles are ineligible.
+  --baseline <path>  Baseline for compare, compatibility, retention-check, rollout or impact.
+  --current <path>   Current artifact (root-relative).
+  --renames <path>   Reviewed action moves for compare, impact, compatibility, rollout or release-review.
+  --cache-dir <path> Enable incremental check in a private absolute directory outside the project.
+  --verify-cache     Compare the incremental check with a complete check and return the latter on drift.
   --config <path>    Root-relative project contract path.
+  --explain-json     Emit the deployment report and structured reasons for CI.
+  --explain          Explain compatibility, retention-check or rollout in human output only.
   --json             Write one canonical JSON document to stdout.
   --sarif            Write SARIF 2.1.0 for a completed check to stdout.
+  --feature <id>     Select features for compile or bundle. Repeatable. --out must name a new directory.
   --out <path>       Root-relative output path.
-  --source <path>    Hono source path; repeat for multiple files.
-  --receiver <name>  Hono receiver identifier; repeat for multiple receivers.
+  --source <path>    One path for inspect-form; repeat for index commands.
+  --receiver <name>  Router receiver identifier; repeat for multiple receivers.
   --tag <name>       Tagged-template identifier; repeat for multiple tags.
   --jsx-config <path> Standalone Hono JSX TypeScript configuration.
   --build-config <path> Explicit static HonoX Vite configuration.
   --renderer <path>  Explicit transparent Hono _renderer.tsx.
-  --report-version   Select check JSON output revision 1 or 2. Requires --json.
+  --report-version   Select check JSON output revision 3. Requires --json.
   --help             Show this help.
 `;
 
 export async function runCli(options: RunCliOptions): Promise<number> {
+  const parse = (strict: boolean) => parseArgs({
+    args: [...options.argv],
+    allowPositionals: true,
+    strict,
+    options: {
+      config: { type: "string" },
+      "cache-dir": { type: "string", multiple: true },
+      "verify-cache": { type: "boolean" },
+      file: { type: "string", multiple: true },
+      export: { type: "string", multiple: true },
+      "order-template": { type: "boolean" },
+      "verify-orders": { type: "string", multiple: true },
+      "verify-order": { type: "string", multiple: true },
+      "baseline-bundle": { type: "string", multiple: true },
+      "current-bundle": { type: "string", multiple: true },
+      "baseline-index": { type: "string", multiple: true },
+      "current-index": { type: "string", multiple: true },
+      retained: { type: "string", multiple: true },
+      "retained-renames": { type: "string", multiple: true },
+      "full-server": { type: "string", multiple: true },
+      baseline: { type: "string", multiple: true },
+      current: { type: "string", multiple: true },
+      renames: { type: "string", multiple: true },
+      help: { type: "boolean", short: "h" },
+      json: { type: "boolean" },
+      explain: { type: "boolean" },
+      "explain-json": { type: "boolean" },
+      feature: { type: "string", multiple: true },
+      out: { type: "string" },
+      receiver: { type: "string", multiple: true },
+      "report-version": { type: "string" },
+      sarif: { type: "boolean" },
+      source: { type: "string", multiple: true },
+      tag: { type: "string", multiple: true },
+      "jsx-config": { type: "string" },
+      "build-config": { type: "string" },
+      renderer: { type: "string" },
+    },
+  });
   let parsed: ReturnType<typeof parseArgs>;
+  function writeUsageFailure(io: RunCliOptions, message: string, json: boolean, version: CliReportVersion): number {
+    writeFailure(io, { kind: "configuration", code: "cli.usage_invalid", message }, json, version);
+    return parsed.positionals[0] === "rollout" && parsed.values["verify-orders"] !== undefined ? 3 : 2;
+  }
   try {
-    parsed = parseArgs({
-      args: [...options.argv],
-      allowPositionals: true,
-      strict: true,
-      options: {
-        config: { type: "string" },
-        help: { type: "boolean", short: "h" },
-        json: { type: "boolean" },
-        out: { type: "string" },
-        receiver: { type: "string", multiple: true },
-        "report-version": { type: "string" },
-        sarif: { type: "boolean" },
-        source: { type: "string", multiple: true },
-        tag: { type: "string", multiple: true },
-        "jsx-config": { type: "string" },
-        "build-config": { type: "string" },
-        renderer: { type: "string" },
-      },
-    });
+    parsed = parse(true);
   } catch (error) {
+    // Recover only the command and mode for diagnostics. Never dispatch a failed parse.
+    parsed = parse(false);
     return writeUsageFailure(
       options,
-      errorMessage(error),
-      options.argv.includes("--json"),
-      requestedReportVersion(options.argv),
+      options.argv.includes("--explain-json") ? "Invalid arguments for --explain-json. Check --help." : errorMessage(error, parsed.positionals[0]),
+      options.argv.includes("--json") || options.argv.includes("--explain-json"),
+      3,
     );
   }
 
-  const json = parsed.values["json"] === true;
-  const sarif = parsed.values["sarif"] === true;
+  const output = outputOptions(parsed.values);
+  const { explainJson, json, sarif, explain } = output;
   const rawReportVersion = parsed.values["report-version"];
   const reportVersionValue = typeof rawReportVersion === "string"
     ? rawReportVersion
@@ -132,16 +208,16 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       options,
       "--report-version requires one value.",
       json,
-      1,
+      3,
     );
   }
   const reportVersion = parseReportVersion(reportVersionValue);
   if (reportVersion === undefined) {
     return writeUsageFailure(
       options,
-      "--report-version must be 1 or 2.",
+      "--report-version must be 3. Use the 0.x CLI to read earlier projects.",
       json,
-      1,
+      3,
     );
   }
   if (reportVersionValue !== undefined && !json && !sarif) {
@@ -152,45 +228,115 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if (sarif && json) {
-    return writeUsageFailure(
-      options,
-      "--sarif and --json cannot be combined.",
-      false,
-      reportVersion,
-    );
-  }
-  if (sarif && reportVersionValue !== undefined) {
-    return writeUsageFailure(
-      options,
-      "--sarif cannot be combined with --report-version.",
-      false,
-      reportVersion,
-    );
+  if (output.conflict) {
+    return writeUsageFailure(options, output.conflict.message, output.conflict.json, reportVersion);
   }
   if (parsed.values["help"] === true) {
     options.stdout(helpText);
     return 0;
   }
   const command = parsed.positionals[0];
+  if (command === "release-review") {
+    if (parsed.positionals.length > 2) return writeUsageFailure(options, "Specify at most one review root.", json, reportVersion);
+    const inputs = releaseReviewOptions(path.resolve(options.cwd, parsed.positionals[1] ?? "."), parsed.values);
+    if (typeof inputs === "string") return writeUsageFailure(options, inputs, json, reportVersion);
+    const notes: DeploymentExplanation[] = [];
+    const result = await reviewReleaseFiles(inputs, notes);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(formatReleaseReview(result.report, notes, json));
+    return result.report.status === "passed" ? 0 : result.report.status === "failed" ? 1 : 2;
+  }
+  const deployment = deploymentOptions(command, parsed.values, output);
+  if ("error" in deployment) return writeUsageFailure(options, deployment.error, json, reportVersion);
+  if ("retention" in deployment) {
+    if (parsed.positionals.length > 2) return writeUsageFailure(options, "Specify at most one comparison root.", json, reportVersion);
+    if (deployment.conflict) return writeUsageFailure(options, deployment.conflict, json, reportVersion);
+    const inputs = retentionOptions(path.resolve(options.cwd, parsed.positionals[1] ?? "."), parsed.values);
+    if (typeof inputs === "string") return writeUsageFailure(options, inputs, json, reportVersion);
+    const result = await checkRetentionFiles(inputs);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    const { report } = result;
+    options.stdout(json ? JSON.stringify(report, null, 2) + "\n" : formatRetention(report, explain));
+    return report.status === "compatible" ? 0 : report.status === "incompatible" ? 1 : 2;
+  }
+  const { mode } = deployment;
+  if (command === "inspect-form") {
+    const sources = stringArray(parsed.values["source"]);
+    if (parsed.positionals.length > 2 || sources?.length !== 1 || !sources[0] ||
+        Object.keys(parsed.values).some(key => key !== "source" && key !== "json")) {
+      return writeUsageFailure(options, "Use inspect-form [root] --source <relative HTML path> [--json].", json, reportVersion);
+    }
+    const result = await inspectForm({
+      root: path.resolve(options.cwd, parsed.positionals[1] ?? "."),
+      source: sources[0].replaceAll("\\", "/"),
+    });
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(json ? JSON.stringify(result.report, null, 2) + "\n" : formatFormInspection(result.report));
+    return 0;
+  }
+  const routeIndex = command === "index-hono-routes" || command === "index-node-routes";
+  const indexCommand = routeIndex || command === "index-ts-forms" || command === "index-hono-jsx-forms";
   if (
     (
-      command !== "check" &&
-      command !== "compile" &&
-      command !== "index-hono-routes" &&
-      command !== "index-ts-forms" &&
-      command !== "index-hono-jsx-forms"
+      command !== "check" && command !== "migrate" && command !== "snapshot" && command !== "compare" &&
+      command !== "rollout" && command !== "compatibility" && command !== "impact" && command !== "impact-index" &&
+      command !== "compile" && command !== "bundle" &&
+      !indexCommand
     ) ||
     parsed.positionals.length > 2
   ) {
     return writeUsageFailure(
       options,
-      "Expected command check, compile, index-hono-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
+      "Expected command check, inspect-form, compile, bundle, migrate, snapshot, compare, compatibility, retention-check, release-review, rollout, impact, impact-index, index-hono-routes, index-node-routes, index-ts-forms, or index-hono-jsx-forms and at most one project root.",
       json,
       reportVersion,
     );
   }
 
+  const features = stringArray(parsed.values["feature"]) ?? [];
+  const bundle = command === "bundle";
+  if (bundle && parsed.values["out"] === undefined) {
+    return writeUsageFailure(options, "Use bundle --out <new directory> [--feature <id>].", json, reportVersion);
+  }
+  if (features.length && !bundle && (command !== "compile" || parsed.values["out"] === undefined)) {
+    return writeUsageFailure(options, "Use compile --feature <id> --out <new directory>.", json, reportVersion);
+  }
+  const cachePaths = stringArray(parsed.values["cache-dir"]) ?? [];
+  const verify = parsed.values["verify-cache"] === true;
+  const cacheDirectory = cachePaths[0];
+  if ((cachePaths.length || verify) && (command !== "check" || cachePaths.length !== 1 ||
+      !cacheDirectory || !path.isAbsolute(cacheDirectory))) {
+    return writeUsageFailure(options, "Use check --cache-dir <absolute private directory> [--verify-cache].", json, reportVersion);
+  }
+  const oldIndexes = stringArray(parsed.values["baseline-index"]) ?? [];
+  const newIndexes = stringArray(parsed.values["current-index"]) ?? [];
+  const indexPaths = oldIndexes.length === 1 && newIndexes.length === 1 && oldIndexes[0] && newIndexes[0]
+    ? { baselineIndex: oldIndexes[0], currentIndex: newIndexes[0] } : undefined;
+  if (!mode.bundles && (command === "rollout" ? !indexPaths
+    : oldIndexes.length || newIndexes.length)) {
+    return writeUsageFailure(options, "Use rollout with --baseline-index and --current-index.", json, reportVersion);
+  }
+  const baseline = stringArray(parsed.values["baseline"]);
+  const current = stringArray(parsed.values["current"]);
+  const renames = stringArray(parsed.values["renames"]);
+  const file = stringArray(parsed.values["file"]) ?? [];
+  const selected = stringArray(parsed.values["export"]) ?? [];
+  if ((file.length || selected.length) &&
+      (command !== "impact" || file.length !== 1 || selected.length !== 1 || !file[0] || !selected[0])) {
+    return writeUsageFailure(options, "Use --file and --export together with impact.", json, reportVersion);
+  }
+  if (command !== "rollout" && command !== "compatibility" && command !== "compare" && command !== "impact" && ["baseline", "current", "renames"].some(k => parsed.values[k] !== undefined)) {
+    return writeUsageFailure(options, "--baseline, --current and --renames require compare, impact, rollout or compatibility.", json, reportVersion);
+  }
   if (command !== "check" && reportVersionValue !== undefined) {
     return writeUsageFailure(
       options,
@@ -207,16 +353,16 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       reportVersion,
     );
   }
-  if (command === "check" && parsed.values["out"] !== undefined) {
+  if ((command === "check" || command === "migrate" || command === "snapshot" || command === "compare" || command === "impact-index" || command === "impact" || command === "rollout" || command === "compatibility") && parsed.values["out"] !== undefined) {
     return writeUsageFailure(
       options,
-      "--out is available only for compile and index commands.",
+      "--out is available only for compile, bundle and index commands.",
       json,
       reportVersion,
     );
   }
   if (
-    (command === "index-hono-routes" || command === "index-ts-forms" || command === "index-hono-jsx-forms")
+    indexCommand
     && parsed.values["config"] !== undefined
   ) {
     return writeUsageFailure(
@@ -227,7 +373,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
   }
   if (
-    command !== "index-hono-routes" && command !== "index-ts-forms" && command !== "index-hono-jsx-forms" &&
+    !indexCommand &&
     (
       parsed.values["source"] !== undefined
       || parsed.values["receiver"] !== undefined
@@ -236,7 +382,7 @@ export async function runCli(options: RunCliOptions): Promise<number> {
   ) {
     return writeUsageFailure(
       options,
-      "--source, --receiver, and --tag are available only for index commands.",
+      "--source requires inspect-form or an index command. --receiver and --tag require an index command.",
       json,
       reportVersion,
     );
@@ -270,10 +416,10 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     );
     return 2;
   }
-  if (command !== "index-hono-routes" && parsed.values["receiver"] !== undefined) {
+  if (!routeIndex && parsed.values["receiver"] !== undefined) {
     return writeUsageFailure(
       options,
-      "--receiver is available only for index-hono-routes.",
+      "--receiver is available only for index-hono-routes and index-node-routes.",
       json,
       reportVersion,
     );
@@ -290,145 +436,218 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     typeof configValue === "string"
       ? configValue.replaceAll("\\", "/")
       : undefined;
-  if (command === "index-hono-routes") {
-    const sources = stringArray(parsed.values["source"]);
-    const receivers = stringArray(parsed.values["receiver"]);
-    if (sources === undefined || receivers === undefined) {
-      return writeUsageFailure(
-        options,
-        "--source and --receiver must each contain string values.",
-        json,
-        reportVersion,
-      );
+  if (command === "compare" || command === "impact" || command === "rollout" || command === "compatibility") {
+    const pair = baseline?.length === 1 && current?.length === 1 && baseline[0] && current[0]
+      ? { baseline: baseline[0], current: current[0] } : undefined;
+    const source = mode.bundles ? { rollout: mode.bundles }
+      : pair && indexPaths ? { rollout: { ...pair, ...indexPaths } }
+      : pair && { comparison: pair };
+    if (config !== undefined || !source || (renames && (renames.length > 1 || renames[0] === ""))) {
+      if (mode.bundles) return writeUsageFailure(options, "Use at most one non-empty --renames path.", json, reportVersion);
+      const indexes = command === "rollout" ? " --baseline-index <file> --current-index <file>" : "";
+      return writeUsageFailure(options, "Use " + command + " --baseline <file> --current <file>" + indexes + " [--renames <file>].", json, reportVersion);
     }
-    const outputValue = parsed.values["out"];
-    const output = typeof outputValue === "string"
-      ? normalizeRelativeOutput(outputValue)
-      : "mensor.route-index.json";
-    if (output === undefined) {
-      return writeUsageFailure(
-        options,
-        "--out must be relative to the selected project root.",
-        json,
-        reportVersion,
-      );
+    const common = { root, ...(renames?.[0] ? { renames: renames[0] } : {}) };
+    const notes: DeploymentExplanation[] | undefined = explain || explainJson ? [] : undefined;
+    if (source.rollout) {
+      const files = { ...common, ...source.rollout };
+      if (mode.batch?.length) {
+        const batch = await verifyRolloutOrdersFiles({ ...files, orders: mode.batch });
+        if (!batch.ok) {
+          writeFailure(options, explanationFailure(batch.failure), json, reportVersion);
+          return batch.failure.kind === "configuration" && batch.failure.code !== "bundle.inputs_invalid" ? 2 : 3;
+        }
+        options.stdout(json ? JSON.stringify(batch.report, null, 2) + "\n" : formatBatch(batch.report));
+        return batchExitCode(batch.report);
+      }
+      const result = mode.order ? await verifyRolloutOrderFiles({ ...files, order: mode.order }, notes)
+        : await planRolloutFiles(files, notes);
+      if (!result.ok) {
+        writeFailure(options, explainJson ? explanationFailure(result.failure) : result.failure, json, reportVersion);
+        return result.failure.kind === "configuration" ? 2 : 3;
+      }
+      const { report } = result;
+      if (mode.template && !("conflict" in report)) {
+        const template = serializeRolloutOrder(report);
+        if (template !== undefined) {
+          options.stdout(template);
+          return 0;
+        }
+        if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+        else {
+          options.stderr("Rollout " + report.status + ". No order generated. Run rollout with --explain instead of --order-template.\n");
+          for (const finding of report.findings) options.stderr(finding + "\n");
+        }
+        return report.status === "blocked" ? 1 : 2;
+      }
+      if (explainJson && notes) options.stdout(formatExplanationJson(report, notes));
+      else if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      else {
+        if ("conflict" in report) {
+          options.stdout("Rollout order " + report.status + "\n");
+          const issue = report.conflict;
+          if (issue) {
+            options.stdout(issue.direction + " step " + issue.step + " requires " + JSON.stringify(issue.first) +
+              " before " + JSON.stringify(issue.then) + " formId=" + JSON.stringify(issue.formId) +
+              " reasons=" + issue.reasons.join(", ") + "\n");
+          }
+        } else {
+          options.stdout("Rollout " + report.status + "\n");
+          for (const direction of ["forward", "rollback"] as const) {
+            report[direction].forEach((group, i) => options.stdout(direction + " " + (i + 1) + " " + JSON.stringify(group) + "\n"));
+          }
+        }
+        if (notes) {
+          if (report.status === "blocked") options.stdout("A page fails against its own server. Fix that revision before rollout.\n");
+          if (report.status === "manual") options.stdout("Resolve uncertain evidence before choosing an order.\n");
+          if ("conflict" in report && report.conflict?.direction === "rollback") {
+            options.stdout("The following constraints describe forward rollout. Reverse them for rollback.\n");
+          }
+          options.stdout(formatExplanations(notes));
+        } else {
+          for (const finding of report.findings) options.stdout(finding + "\n");
+        }
+        options.stdout("Manual checks " + report.manualChecks.join(", ") + "\n");
+      }
+      return report.status === "planned" || report.status === "verified" ? 0 : report.status === "manual" ? 2 : 1;
     }
-    try {
-      const produced = await produceHonoRouteIndex({
-        root,
-        sources,
-        receivers,
-        producerVersion: cliVersion,
+    const inputs = { ...common, ...source.comparison };
+    if (command === "compatibility") {
+      const result = await compareDeploymentFiles(inputs, notes);
+      if (!result.ok) {
+        writeFailure(options, explainJson ? explanationFailure(result.failure) : result.failure, json, reportVersion);
+        return result.failure.kind === "configuration" ? 2 : 3;
+      }
+      const { report } = result;
+      if (explainJson && notes) options.stdout(formatExplanationJson(report, notes));
+      else if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      else if (notes) options.stdout("Compatibility " + report.status + "\n" + formatExplanations(notes));
+      else for (const pair of report.pairs) {
+        options.stdout(pair.pageRevision + " pages -> " + pair.serverRevision + " server " + pair.status + "\n");
+        for (const form of pair.forms) {
+          if (form.issues.length) options.stdout("  " + JSON.stringify([form.page, form.formId, form.path, form.issues]) + "\n");
+        }
+      }
+      return report.status === "compatible" ? 0 : report.status === "incompatible" ? 1 : 2;
+    }
+    if (command === "impact") {
+      const impact = await traceImpactFiles({
+        ...inputs, ...(file[0] && selected[0] ? { symbol: { file: file[0], name: selected[0] } } : {}),
       });
-      if (await outputOverlapsInputs(root, output, sources)) {
-        return writeUsageFailure(options, "--out must not replace an indexing input. Choose a separate artifact path.", json, reportVersion);
+      if (!impact.ok) {
+        writeFailure(options, impact.failure, json, reportVersion);
+        return impact.failure.kind === "configuration" ? 2 : 3;
       }
-      await writeCanonicalArtifactAtomic(root, output, produced.text);
-      options.stdout(json ? produced.text : `Wrote Hono RouteIndex to ${output}.\n`);
-      return 0;
-    } catch (error) {
-      if (error instanceof HonoRouteIndexError) {
-        writeFailure(
-          options,
-          {
-            kind: "configuration",
-            code: error.code,
-            message: error.message,
-            ...(error.file === undefined ? {} : { file: error.file }),
-          },
-          json,
-          reportVersion,
-        );
-        return 2;
+      const { report } = impact;
+      if (json) options.stdout(JSON.stringify(report, null, 2) + "\n");
+      else {
+        options.stdout("Affected actions: " + report.summary.affected + " (unknown: " + report.summary.unknown + ")\n");
+        for (const item of report.affected) {
+          for (const revision of ["before", "after"] as const) {
+            const side = item[revision];
+            if (!side) continue;
+            const origin = side.chain.map(s => s.file + "#" + s.name + ":" + (s.range.start.line + 1));
+            if (side.registration) origin.push(side.registration.file + ":" + (side.registration.range.start.line + 1));
+            origin.push(side.path, JSON.stringify(side.key), side.form.file + "#" + side.formId + ":" + (side.form.range.start.line + 1));
+            options.stdout(revision + " [" + side.certainty + "] " + origin.join(" -> ") + "\n");
+          }
+        }
       }
-      writeFailure(
-        options,
-        {
-          kind: "filesystem",
-          code: "route_indexer.output_write_failed",
-          message: "The Hono RouteIndex could not be written atomically.",
-          file: output,
-        },
-        json,
-        reportVersion,
-      );
-      return 3;
+      return report.currentStatus === "passed" ? 0 : report.currentStatus === "failed" ? 1 : 2;
     }
+    const result = await compareEvidenceFiles(inputs);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    const { comparison } = result;
+    if (json) options.stdout(JSON.stringify(comparison, null, 2) + "\n");
+    else {
+      options.stdout("Evidence comparison (" + comparison.coverage + "): " + comparison.status + "\n");
+      for (const change of comparison.changes) {
+        const label = change.key ? JSON.stringify(change.key) : "project";
+        options.stdout(change.kind + " " + label + " " + change.field + " " +
+          JSON.stringify(change.before) + " -> " + JSON.stringify(change.after) + "\n");
+      }
+    }
+    return comparison.status === "passed" ? 0 : comparison.status === "regressed" ? 1 : 2;
   }
-  if (command === "index-ts-forms" || command === "index-hono-jsx-forms") {
+  if (command === "migrate") {
+    const result = await planMigration(root, config);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion);
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(JSON.stringify(result.plan, null, 2) + "\n");
+    return 0;
+  }
+  if (indexCommand) {
     const sources = stringArray(parsed.values["source"]);
-    const tags = stringArray(parsed.values["tag"]);
-    if (sources === undefined || tags === undefined) {
-      return writeUsageFailure(
-        options,
-        "--source and --tag must each contain string values.",
-        json,
-        reportVersion,
-      );
+    const selector = routeIndex ? "receiver" : "tag";
+    const selectors = stringArray(parsed.values[selector]);
+    if (sources === undefined || selectors === undefined) {
+      return writeUsageFailure(options, "--source and --" + selector + " must each contain string values.", json, reportVersion);
     }
     const outputValue = parsed.values["out"];
     const output = typeof outputValue === "string"
       ? normalizeRelativeOutput(outputValue)
-      : "mensor.form-index.json";
+      : routeIndex ? "mensor.route-index.json" : "mensor.form-index.json";
     if (output === undefined) {
-      return writeUsageFailure(
-        options,
-        "--out must be relative to the selected project root.",
-        json,
-        reportVersion,
-      );
+      return writeUsageFailure(options, "--out must be relative to the selected project root.", json, reportVersion);
     }
+
+    const artifact = routeIndex ? "RouteIndex" : "FormIndex";
+    const prefix = routeIndex ? "route_indexer" : "form_indexer";
+    const inputs = { root, sources, producerVersion: cliVersion };
     try {
-      if (command === "index-hono-jsx-forms") {
+      let text: string;
+      let label: string;
+      let inputFiles = sources;
+      if (routeIndex) {
+        const kind = command === "index-node-routes" ? "node" : "hono";
+        label = kind === "node" ? "Node" : "Hono";
+        ({ text } = await produceHonoRouteIndex({ ...inputs, kind, receivers: selectors }));
+      } else if (command === "index-hono-jsx-forms") {
         normalizeSourcePath(output);
         if (!output.endsWith(".json") || [...sources, String(jsxConfig), String(buildConfig), String(renderer)]
           .some((file) => path.relative(path.resolve(root, file.replaceAll("\\", "/")), path.resolve(root, output)) === "")) {
           throw new TypeScriptTemplateFormIndexError("hono_jsx.output_invalid", "JSX output must be a JSON path distinct from every input.", output);
         }
+        label = "Hono JSX";
+        const produced = await produceHonoJsxFormIndex({
+          ...inputs, jsxConfig: String(jsxConfig), buildConfig: String(buildConfig), renderer: String(renderer),
+        });
+        text = produced.text;
+        inputFiles = produced.value.documents.map(document => document.path);
+      } else {
+        label = "TypeScript";
+        ({ text } = await produceTypeScriptTemplateFormIndex({ ...inputs, tags: selectors }));
       }
-      const produced = command === "index-hono-jsx-forms"
-        ? await produceHonoJsxFormIndex({ root, sources, jsxConfig: String(jsxConfig), buildConfig: String(buildConfig), renderer: String(renderer), producerVersion: cliVersion })
-        : await produceTypeScriptTemplateFormIndex({
-        root,
-        sources,
-        tags,
-        producerVersion: cliVersion,
-      });
-      const inputFiles = command === "index-hono-jsx-forms"
-        ? produced.value.documents.map((document) => document.path)
-        : sources;
       if (await outputOverlapsInputs(root, output, inputFiles)) {
-        return writeUsageFailure(options, "--out must not replace an indexing input. Choose a separate artifact path.", json, reportVersion);
+        return writeUsageFailure(options, "--out must not replace an indexing input or project contract. Choose a separate artifact path.", json, reportVersion);
       }
-      await writeCanonicalArtifactAtomic(root, output, produced.text);
-      options.stdout(json ? produced.text : `Wrote ${command === "index-hono-jsx-forms" ? "Hono JSX" : "TypeScript"} FormIndex to ${output}.\n`);
+      await writeCanonicalArtifactAtomic(root, output, text);
+      options.stdout(json ? text : "Wrote " + label + " " + artifact + " to " + output + ".\n");
       return 0;
     } catch (error) {
-      if (error instanceof TypeScriptTemplateFormIndexError) {
-        writeFailure(
-          options,
-          {
-            kind: "configuration",
-            code: error.code,
-            message: error.message,
-            ...(error.file === undefined ? {} : { file: error.file }),
-          },
-          json,
-          reportVersion,
-        );
-        return 2;
+      if ((routeIndex && error instanceof HonoRouteIndexError) ||
+          (!routeIndex && error instanceof TypeScriptTemplateFormIndexError)) {
+        const io = ["root_invalid", "source_read_failed", "source_changed"]
+          .some(code => error.code === prefix + "." + code);
+        writeFailure(options, {
+          kind: io ? "filesystem" : "configuration",
+          code: error.code,
+          message: error.message,
+          ...(error.file === undefined ? {} : { file: error.file }),
+        }, json, reportVersion);
+        return io ? 3 : 2;
       }
-      writeFailure(
-        options,
-        {
-          kind: "filesystem",
-          code: "form_indexer.output_write_failed",
-          message: "The FormIndex could not be written atomically.",
-          file: output,
-        },
-        json,
-        reportVersion,
-      );
+      writeFailure(options, {
+        kind: "filesystem",
+        code: prefix + ".output_write_failed",
+        message: "The " + artifact + " could not be written atomically.",
+        file: output,
+      }, json, reportVersion);
       return 3;
     }
   }
@@ -437,7 +656,17 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     producerVersion: cliVersion,
     ...(config === undefined ? {} : { configFile: config }),
   };
-  if (command === "compile") {
+  if (command === "snapshot" || command === "impact-index") {
+    const result = command === "snapshot" ? await snapshotProject(checkOptions) : await indexProjectImpact(checkOptions);
+    if (!result.ok) {
+      writeFailure(options, result.failure, json, reportVersion, config ?? "mensor.project.jsonc");
+      return result.failure.kind === "configuration" ? 2 : 3;
+    }
+    options.stdout(JSON.stringify("index" in result ? result.index : result.snapshot, null, 2) + "\n");
+    const status = ("index" in result ? result.index.snapshot : result.snapshot).report.status;
+    return status === "passed" ? 0 : status === "failed" ? 1 : 2;
+  }
+  if (command === "compile" || bundle) {
     const outputValue = parsed.values["out"];
     const output = typeof outputValue === "string"
       ? normalizeRelativeOutput(outputValue)
@@ -450,11 +679,19 @@ export async function runCli(options: RunCliOptions): Promise<number> {
         reportVersion,
       );
     }
-    const compiled = await compileProject(checkOptions);
+    if ((bundle || features.length) && (output.toLowerCase() === ".mensor/manifest.json" ||
+        output.toLowerCase().startsWith(".mensor/manifest.json/") || output.includes(":"))) {
+      return writeUsageFailure(options, bundle ? "Choose a separate bundle directory." : "Choose a separate partial output directory.", json, reportVersion);
+    }
+    const compiled = bundle
+      ? await compileDeploymentArtifacts(checkOptions, features.length ? features : undefined)
+      : features.length
+        ? await compilePartialProject(checkOptions, features)
+        : await compileProject(checkOptions);
     if (!compiled.ok) {
       if (compiled.kind === "diagnostics") {
         writeReport(options, compiled.report, json);
-        return 1;
+        return compiled.report.status === "unverified" ? 2 : 1;
       }
       const exitCode = compiled.failure.kind === "configuration" ? 2 : 3;
       writeFailure(options, compiled.failure, json, reportVersion, config ?? "mensor.project.jsonc");
@@ -465,14 +702,26 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       if (await outputOverlapsInputs(root, output, compiled.inputFiles)) {
         return writeUsageFailure(options, "--out must not replace a compilation input. Choose a separate artifact path.", json, reportVersion);
       }
-      await writeManifestAtomic(root, output, manifestText);
+      if ("index" in compiled) {
+        await writeBundle(root, output, {
+          manifest: manifestText,
+          impact: JSON.stringify(compiled.index, null, 2) + "\n",
+          ...("inclusion" in compiled ? { inclusion: JSON.stringify(compiled.inclusion, null, 2) + "\n" } : {}),
+        });
+      } else if ("inclusion" in compiled) {
+        await writePartialBundle(root, output, manifestText, JSON.stringify(compiled.inclusion, null, 2) + "\n");
+      } else {
+        await writeManifestAtomic(root, output, manifestText);
+      }
     } catch {
       writeFailure(
         options,
         {
           kind: "filesystem",
-          code: "cli.manifest_write_failed",
-          message: "The runtime manifest could not be written atomically.",
+          code: bundle ? "cli.bundle_write_failed" : "cli.manifest_write_failed",
+          message: bundle ? "Bundle output needs a new, unused directory under the project root. Check --out and write permissions."
+            : features.length ? "Partial output needs a new, unused directory under the project root. Check --out and write permissions."
+            : "The runtime manifest could not be written atomically.",
           file: output,
         },
         json,
@@ -480,13 +729,22 @@ export async function runCli(options: RunCliOptions): Promise<number> {
       );
       return 3;
     }
-    options.stdout(json ? manifestText : `Wrote runtime manifest to ${output}.\n`);
+    const destination = features.length ? output + "/" + deploymentBundleFiles.manifest : output;
+    options.stdout(json ? manifestText : bundle ? "Wrote deployment bundle to " + output + ".\n"
+      : "Wrote runtime manifest to " + destination + ".\n");
     return 0;
   }
-  const result = reportVersion === 2
-    ? await checkProject({ ...checkOptions, reportVersion: 2 })
-    : await checkProject(checkOptions);
-
+  const incremental = cacheDirectory
+    ? await createIncrementalChecker({ cacheDirectory, verify }).check(checkOptions)
+    : undefined;
+  if (incremental && !json && !sarif) {
+    const stats = incremental.stats;
+    options.stderr("Incremental " + stats.mode + " (" + stats.storage + "): " +
+      stats.reusedActions + " actions, " + stats.reusedModules + " modules and " +
+      stats.reusedDocuments + " documents reused" +
+      (verify ? stats.verified ? ", full check matched" : ", full result used" : "") + ".\n");
+  }
+  const result = incremental?.result ?? await checkProject(checkOptions);
   if (!result.ok) {
     const exitCode = result.failure.kind === "configuration" ? 2 : 3;
     writeFailure(options, result.failure, json, reportVersion, config ?? "mensor.project.jsonc");
@@ -495,34 +753,18 @@ export async function runCli(options: RunCliOptions): Promise<number> {
 
   if (sarif) {
     options.stdout(formatDiagnosticReportSarif(result.report));
-  } else if (json) {
-    options.stdout(`${JSON.stringify(result.report, null, 2)}\n`);
-  } else if (result.report.diagnostics.length === 0) {
+  } else if (!json && result.report.diagnostics.length === 0) {
     options.stdout("No contract violations found.\n");
   } else {
-    for (const diagnostic of result.report.diagnostics) {
-      const line = diagnostic.range.start.line + 1;
-      const character = diagnostic.range.start.character + 1;
-      options.stdout(
-        `${diagnostic.file}:${line}:${character} ${diagnostic.code} ${diagnostic.message}\n`,
-      );
-    }
+    writeReport(options, result.report, json);
   }
+  if (result.report.status === "unverified") return 2;
   return result.report.summary.errorCount === 0 ? 0 : 1;
 }
 
 function writeReport(
   options: RunCliOptions,
-  report: {
-    readonly diagnostics: readonly {
-      readonly file: string;
-      readonly range: {
-        readonly start: { readonly line: number; readonly character: number };
-      };
-      readonly code: string;
-      readonly message: string;
-    }[];
-  },
+  report: CheckProjectSuccess["report"],
   json: boolean,
 ): void {
   if (json) {
@@ -533,6 +775,13 @@ function writeReport(
     options.stdout(
       `${diagnostic.file}:${diagnostic.range.start.line + 1}:${diagnostic.range.start.character + 1} ${diagnostic.code} ${diagnostic.message}\n`,
     );
+    if (diagnostic.code === "form.method_mismatch" || diagnostic.code === "form.action_mismatch") {
+      options.stdout("  hint: " + diagnostic.repair.hint + "\n");
+      for (const related of diagnostic.related) {
+        const { line, character } = related.range.start;
+        options.stdout("  " + related.file + ":" + (line + 1) + ":" + (character + 1) + " " + related.message + "\n");
+      }
+    }
   }
 }
 
@@ -545,6 +794,15 @@ async function outputOverlapsInputs(root: string, output: string, inputs: readon
     throw error;
   });
   if (resolvedDestination === undefined) return false;
+  const relative = path.relative(await realpath(root), resolvedDestination);
+  if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)) {
+    if (/^(?:mensor\.project|feature\.mensor)\.jsonc?$/iu.test(path.basename(relative))) return true;
+    const info = await stat(resolvedDestination);
+    if (info.isFile() && info.size <= 1_048_576) {
+      const prior = await readFile(resolvedDestination, "utf8");
+      if (parseProjectContractV2(prior).ok || parseProjectContract(prior).ok || parseFeatureContract(prior).ok) return true;
+    }
+  }
   for (const input of inputPaths) {
     if (path.relative(await realpath(input), resolvedDestination) === "") return true;
   }
@@ -553,7 +811,7 @@ async function outputOverlapsInputs(root: string, output: string, inputs: readon
 
 function normalizeRelativeOutput(value: string): string | undefined {
   if (
-    value.length === 0 ||
+    value.length === 0 || value.includes(":") || value.includes("\0") ||
     path.isAbsolute(value) ||
     path.win32.isAbsolute(value)
   ) {
@@ -571,35 +829,6 @@ function normalizeRelativeOutput(value: string): string | undefined {
   return normalized;
 }
 
-function stringArray(value: unknown): readonly string[] | undefined {
-  if (value === undefined) {
-    return [];
-  }
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
-    return undefined;
-  }
-  return value;
-}
-
-function writeUsageFailure(
-  options: RunCliOptions,
-  message: string,
-  json: boolean,
-  reportVersion: CliReportVersion,
-): number {
-  writeFailure(
-    options,
-    {
-      kind: "configuration",
-      code: "cli.usage_invalid",
-      message,
-    },
-    json,
-    reportVersion,
-  );
-  return 2;
-}
-
 function writeFailure(
   options: RunCliOptions,
   failure: CompilerFailure,
@@ -608,20 +837,10 @@ function writeFailure(
   projectConfig?: string,
 ): void {
   if (json) {
-    const envelope: CliFailureEnvelope | CliFailureEnvelopeV2 =
-      reportVersion === 2
-        ? {
-            schemaVersion: 2,
-            producer: { name: "mensor", version: cliVersion },
-            status: "error",
-            failure: canonicalV2Failure(failure),
-          }
-        : {
-            schemaVersion: 1,
-            producer: { name: "mensor", version: cliVersion },
-            status: "error",
-            failure,
-          };
+    const envelope: CliFailureEnvelope = {
+      schemaVersion: reportVersion, producer: { name: "mensor", version: cliVersion },
+      status: "error", failure: canonicalFailure(failure),
+    };
     options.stdout(`${JSON.stringify(envelope, null, 2)}\n`);
     return;
   }
@@ -631,7 +850,7 @@ function writeFailure(
   }
 }
 
-function canonicalV2Failure(failure: CompilerFailure): CompilerFailure {
+function canonicalFailure(failure: CompilerFailure): CompilerFailure {
   if (
     failure.file === undefined ||
     (
@@ -651,25 +870,13 @@ function canonicalV2Failure(failure: CompilerFailure): CompilerFailure {
 }
 
 function parseReportVersion(value: string | undefined): CliReportVersion | undefined {
-  if (value === undefined || value === "1") {
-    return 1;
-  }
-  return value === "2" ? 2 : undefined;
+  return value === undefined || value === "3" ? 3 : undefined;
 }
 
-function requestedReportVersion(argv: readonly string[]): CliReportVersion {
-  for (let index = 0; index < argv.length; index += 1) {
-    const value = argv[index];
-    if (value === "--report-version" && argv[index + 1] === "2") {
-      return 2;
-    }
-    if (value === "--report-version=2") {
-      return 2;
-    }
+function errorMessage(error: unknown, command: string | undefined): string {
+  if (error instanceof Error && "code" in error && error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" &&
+      ["retention-check", "rollout", "compatibility", "release-review"].includes(command ?? "")) {
+    return "Unknown deployment option. Check mensor --help for supported flags.";
   }
-  return 1;
-}
-
-function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Invalid command arguments.";
 }

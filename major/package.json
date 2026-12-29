@@ -1,0 +1,6 @@
+{
+  "name": "mensor-major",
+  "version": "3.9.0",
+  "private": true,
+  "type": "module"
+}

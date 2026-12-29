@@ -26,7 +26,7 @@ export function assertPackageContract(artifact) {
   const metadata = JSON.parse(artifact.files.find((file) => file.path === "package.json")?.content ?? "null");
   assert.equal(metadata?.private, true);
   assert.equal(metadata.type, "module");
-  assert.equal(metadata.packageManager, "pnpm@12.3.4");
+  assert.equal(metadata.packageManager, "pnpm@12.31.0");
   assert.deepEqual(metadata.devDependencies, Object.fromEntries(
     ["cli", "compiler", "contract", "reference-runtime"].map((name) => [`@0disoft/mensor-${name}`, "0.10.0"]),
   ));

@@ -1,6 +1,10 @@
 # Reference Runtime v1
 
-- Status: Active
+- Status: Historical 0.x behavior
+
+For the reference runtime for RuntimeManifest v2, see the [1.x contract guide](../releasing/1.0.0.md)
+and [current API](../library/public-api.md).
+
 
 `@0disoft/mensor-reference-runtime` is the bounded executable consumer of a
 validated RuntimeManifest v1 value. It proves the compiler-runtime artifact

@@ -3,14 +3,15 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runCli } from "@0disoft/mensor-cli";
-import { checkProject } from "@0disoft/mensor-compiler";
-import { parseProjectContract, serializeFormIndex } from "@0disoft/mensor-contract";
+import { runCli } from "@0disoft/mensor-cli/migration-v1";
+import { checkProject } from "@0disoft/mensor-compiler/migration-v1";
+import { parseProjectContractV2, serializeFormIndex } from "@0disoft/mensor-contract";
 
 async function fixture(context) {
   const root = await mkdtemp(path.join(tmpdir(), "mensor-jsx-evidence-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const feature = JSON.parse(await readFile(new URL("../../../fixtures/valid/tiny-tasks/src/features/tasks/feature.mensor.jsonc", import.meta.url), "utf8"));
+  delete feature.actions[0].form.documentPath;
   feature.actions[0].form.template = "routes/index.tsx";
   const files = {
     "app/feature.mensor.jsonc": JSON.stringify(feature),
@@ -25,7 +26,7 @@ async function fixture(context) {
     await writeFile(path.join(root, file), text);
   }
   const contract = {
-    version: 1, sourceRoot: "app", featureContracts: ["app/feature.mensor.jsonc"],
+    version: 2, deployment: "manifest", sourceRoot: "app", featureContracts: ["app/feature.mensor.jsonc"],
     fileRoles: [{ role: "server", withinFeature: "server" }, { role: "view", withinFeature: "routes" }],
     formIndex: "mensor.form-index.json", formIndexEvidence: ["tsconfig.json", "vite.config.ts"],
   };
@@ -101,10 +102,10 @@ test("explicit evidence rejects linked parents and does not become a template so
 
 test("evidence declarations are bounded, unique and require a FormIndex", async (context) => {
   const { contract } = await fixture(context);
-  assert.equal(parseProjectContract(JSON.stringify(contract)).ok, true);
+  assert.equal(parseProjectContractV2(JSON.stringify(contract)).ok, true);
   for (const list of [[], ["tsconfig.json", "tsconfig.json"], ["../outside.json"], Array.from({ length: 17 }, (_, n) => `config-${n}.json`)]) {
-    assert.equal(parseProjectContract(JSON.stringify({ ...contract, formIndexEvidence: list })).ok, false);
+    assert.equal(parseProjectContractV2(JSON.stringify({ ...contract, formIndexEvidence: list })).ok, false);
   }
   delete contract.formIndex;
-  assert.equal(parseProjectContract(JSON.stringify(contract)).ok, false);
+  assert.equal(parseProjectContractV2(JSON.stringify(contract)).ok, false);
 });

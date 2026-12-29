@@ -36,7 +36,7 @@ if (compiler.dependencies?.["@0disoft/mensor-contract"] !== "workspace:*") {
 if (compiler.dependencies?.["jsonc-parser"] !== "3.3.1") {
   failures.push("@0disoft/mensor-compiler must declare its direct jsonc-parser dependency.");
 }
-if (compiler.dependencies?.["parse5"] !== "8.0.1") {
+if (compiler.dependencies?.["parse5"] !== "8.1.1") {
   failures.push("@0disoft/mensor-compiler must declare its direct parse5 dependency.");
 }
 if (compiler.dependencies?.["@typescript/typescript6"] !== "6.0.2") {
@@ -75,7 +75,7 @@ if (agentRunner.exports?.["."]?.import !== "./dist/src/index.js") {
 if (agentRunner.exports?.["."]?.types !== "./dist/src/index.d.ts") {
   failures.push("@mensor/agent-runner must expose its built root type declarations.");
 }
-if (agentRunner.devDependencies?.ajv !== "8.20.0") {
+if (agentRunner.devDependencies?.ajv !== "8.21.0") {
   failures.push("@mensor/agent-runner must declare the schema validator used by its tests.");
 }
 if (cli.bin?.mensor !== "./dist/src/bin.js") {

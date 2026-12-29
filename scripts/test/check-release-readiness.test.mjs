@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { validateReleaseReadme } from "../lib/release-readme-contract.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+const { version } = JSON.parse(await readFile(path.join(repositoryRoot, "package.json"), "utf8"));
 const script = path.join(repositoryRoot, "scripts", "check-release-readiness.mjs");
 
 test("release check accepts the pnpm argument separator", () => {
   const result = spawnSync(
     process.execPath,
-    [script, "--", "--version", "0.10.2", "--tag", "latest"],
+    [script, "--", "--version", version, "--tag", "latest"],
     {
       cwd: repositoryRoot,
       encoding: "utf8",
@@ -24,7 +26,7 @@ test("release check accepts the pnpm argument separator", () => {
 test("release check rejects a duplicate argument separator", () => {
   const result = spawnSync(
     process.execPath,
-    [script, "--", "--", "--version", "0.10.2", "--tag", "latest"],
+    [script, "--", "--", "--version", version, "--tag", "latest"],
     {
       cwd: repositoryRoot,
       encoding: "utf8",

@@ -3,8 +3,8 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkProject } from "@0disoft/mensor-compiler";
-import { cliVersion, runCli } from "@0disoft/mensor-cli";
+import { checkProject } from "@0disoft/mensor-compiler/migration-v1";
+import { cliVersion, runCli } from "@0disoft/mensor-cli/migration-v1";
 import { humanFailureHints } from "../dist/src/human-failure-hints.js";
 
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -51,8 +51,9 @@ test("missing default and explicit project contracts get human guidance without 
       assert.ok(human.stderr.includes(`Project contract ${JSON.stringify(config ?? "mensor.project.jsonc")}`));
       assert.match(human.stderr, /select the correct root or --config path/u);
       assert.match(human.stderr, /Installing Mensor does not create contract files/u);
+      assert.match(human.stderr, /mensor inspect-form \. --source views\/task\.html/u);
     }
-    for (const schemaVersion of [1, 2]) {
+    for (const schemaVersion of [3]) {
       const json = await invoke(root, ["check", ...flags, "--json", "--report-version", String(schemaVersion)]);
       assert.equal(json.code, 3);
       assert.equal(json.stderr, "");
@@ -100,7 +101,7 @@ test("enum guidance leaves JSON revisions and compiler failures unchanged", asyn
   const before = structuredClone(failure);
   assert.deepEqual(humanFailureHints(failure), [hint]);
   assert.deepEqual(failure, before);
-  for (const schemaVersion of [1, 2]) {
+  for (const schemaVersion of [3]) {
     const result = await invoke(root, ["check", "--json", "--report-version", String(schemaVersion)]);
     assert.equal(result.code, 2);
     assert.equal(result.stderr, "");

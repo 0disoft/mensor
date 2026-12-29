@@ -1,0 +1,281 @@
+import {decode,hash,type Plan} from "@0disoft/typehtml/v4";
+import {compileAction,immutable,renderForm,verifyManifest,type Manifest,type Entry} from "@0disoft/mensor-contract";
+import {EditInputError} from "./binding.js";
+import {checkLedger} from "./receipts.js";
+import {documents,type DocumentState,type Edit,type Store} from "./store.js";
+export {memoryStore,sqliteStore,type Store,type Edit,type Receipt,type DocumentState} from "./store.js";
+
+type Async<T>=T|Promise<T>;
+export interface Context {documentId?:string;epoch?:string;principal:string;action:string;input:Readonly<Record<string,unknown>>;signal:AbortSignal}
+type Rule=(context:Context)=>Async<boolean>;
+type Handler=(context:Context)=>Async<string|boolean>;
+export interface Options {
+  manifest:Manifest; origin:string; store?:Store;
+  receipts?:{mode:"lookup"|"replay";authorize:Rule};
+  authenticate(request:Request):Async<{principal:string;csrf:string}|null>;
+  guards:Record<string,Rule>;validators:Record<string,Rule>;handlers:Record<string,Handler>;
+}
+function lookup<T>(map:Record<string,T>,name:string):T{
+  const value=map[name];
+  if(!Object.hasOwn(map,name)||typeof value!=="function") throw new TypeError("Missing registration: "+name);
+  return value;
+}
+function reply(status:number,html?:string){
+  return new Response(html??null,{status,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
+}
+async function fields(request:Request,entry:Entry){
+  const reader=request.body?.getReader();
+  if(!reader) throw new TypeError("Missing body.");
+  const limit=entry.action.maxBytes;
+  const data=new Uint8Array(limit);
+  let size=0;
+  const {signal}=request;
+  const abort=()=>{void reader.cancel(signal.reason).catch(()=>{});};
+  signal.addEventListener("abort",abort,{once:true});
+  let timedOut=false;
+  const timer=setTimeout(()=>{timedOut=true;void reader.cancel().catch(()=>{});},entry.transport.limits.readTimeoutMs);
+  try {
+    if(signal.aborted) abort();
+    while(true){
+      const {done,value}=await reader.read();
+      signal.throwIfAborted();
+      if(timedOut) throw new Error("Read timeout.");
+      if(done) break;
+      if(size+value.byteLength>limit){void reader.cancel().catch(()=>{});throw new RangeError("Body too large.");}
+      data.set(value,size);size+=value.byteLength;
+    }
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort",abort);
+    reader.releaseLock();
+  }
+  const raw=new TextDecoder("utf-8",{fatal:true}).decode(data.subarray(0,size));
+  const result=new Map<string,string>();
+  const decodePart=(s:string)=>decodeURIComponent(s.replaceAll("+"," "));
+  for(const pair of raw.split("&")){
+    const i=pair.indexOf("=");
+    if(i<1) throw new TypeError("Malformed form.");
+    const name=decodePart(pair.slice(0,i)),value=decodePart(pair.slice(i+1));
+    if(new TextEncoder().encode(name).length>entry.transport.limits.maxKeyBytes) throw new RangeError("Key too large.");
+    if(result.has(name)||result.size>=entry.transport.limits.maxEntries) throw new TypeError("Duplicate or excess field.");
+    if(new TextEncoder().encode(value).length>entry.transport.limits.maxValueBytes) throw new RangeError("Value too large.");
+    result.set(name,value);
+  }
+  return result;
+}
+
+export function createReferenceRuntime(options:Options){
+  return runtime(options);
+}
+type Dispatch=(entry:Entry,ctx:Context,data:Map<string,string>,handler:Handler,request:Request)=>Promise<string|boolean|Response>;
+async function runtime(options:Options,dispatch?:Dispatch){
+  const manifest=await verifyManifest(options.manifest);
+  if(manifest.manual.length) throw new TypeError("Unsupported actions require review.");
+  const {origin,authenticate,store}=options;
+  const receipts=options.receipts&&{...options.receipts};
+  if(receipts&&(!["lookup","replay"].includes(receipts.mode)||typeof receipts.authorize!=="function"))
+    throw new TypeError("Receipt access requires a mode and authorization policy.");
+  if(!manifest.actions.length||!/^https?:$/.test(new URL(origin).protocol)||new URL(origin).origin!==origin||
+    typeof authenticate!=="function") throw new TypeError("Origin and authentication required.");
+  const paths=new Map<string,{entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler}>();
+  for(const entry of manifest.actions){
+    const a=entry.action;
+    const {plan}=await compileAction(a,manifest.project.generation);
+    if(a.scope&&!store) throw new TypeError("Atomic edit store required.");
+    if(paths.has(plan.url)) throw new TypeError("Ambiguous action.");
+    paths.set(plan.url,{entry,plan,guard:lookup(options.guards,a.guard),
+      validate:lookup(options.validators,a.validator),handler:lookup(options.handlers,a.handler)});
+  }
+  return {
+    manifest,
+    documents(id:string){
+      const route=[...paths.values()].find(r=>r.entry.action.persistentId===id);
+      if(!route||!store) throw new TypeError("Edit action not registered.");
+      return documents(route.entry,route.plan,store);
+    },
+    async fetch(request:Request){
+      const url=new URL(request.url);
+      const route=paths.get(url.pathname);
+      if(!route||url.origin!==origin||url.search) return reply(404);
+      const {entry,plan,guard,validate,handler}=route;
+      const a=entry.action;
+      if(request.method!=="POST" && !(request.method==="GET"&&a.kind==="post")) return reply(405);
+      if(request.method==="POST" && request.headers.get("origin")!==origin) return reply(403);
+      const auth=authenticate(request);
+      const session=auth&&typeof auth==="object"&&"then" in auth?await auth:auth;
+      if(!session) return reply(403);
+      const {principal,csrf}=session;
+      if(!principal||!csrf) return reply(403);
+      if(request.method==="GET") return reply(200,renderForm(entry,csrf));
+      if(!/^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type")??"")) return reply(415);
+      let data;
+      try {data=await fields(request,entry);} catch(e){
+        request.signal.throwIfAborted();
+        return reply(e instanceof RangeError?413:e instanceof Error&&e.message==="Read timeout."?408:400);
+      }
+      request.signal.throwIfAborted();
+      if(data.get("_bc_csrf")!==csrf) return reply(403);
+      data.delete("_bc_csrf");
+      const context=(input:Context["input"])=>Object.freeze({principal,action:a.persistentId,
+        signal:request.signal,input:immutable(input)});
+      if(a.scope&&store){
+        const raw=data.get("_bc_patch");
+        const lookupOnly=data.get("_bc_receipt")==="lookup";
+        if(lookupOnly&&receipts) data.delete("_bc_receipt");
+        if(!raw||data.size!==2||!data.has("_bc_request")) return reply(400);
+        let edit:Edit;
+        try {edit=JSON.parse(raw);if(JSON.stringify(edit)!==raw||edit.patch.batchId!==data.get("_bc_request")) return reply(400);}
+        catch{return reply(400);}
+        if(typeof edit.patch.documentId!=="string"||typeof edit.patch.epoch!=="string") return reply(400);
+        const {documentId,epoch}=edit.patch;
+        let result;
+        try {
+          const docs=documents(entry,plan,store);
+          const allow=async(input:Context["input"])=>{
+            const ctx=Object.freeze({...context(input),documentId,epoch});
+            return !!receipts&&await guard(ctx)===true&&await receipts.authorize(ctx)===true;
+          };
+          result=lookupOnly?await docs.lookup(edit,principal,allow):await docs.commit(edit,principal,async input=>{
+            const ctx=Object.freeze({...context(input),documentId,epoch});
+            if(await guard(ctx)!==true||await validate(ctx)!==true) return false;
+            request.signal.throwIfAborted();
+            const accepted=await handler(ctx);
+            request.signal.throwIfAborted();
+            return accepted===true;
+          },receipts?.mode==="replay"?allow:undefined);
+        }catch(error){
+          if(error instanceof EditInputError) return reply(error.status);
+          throw error;
+        }
+        if(result.status!==200) return reply(result.status);
+        return Response.json(result.receipt,{headers:{"cache-control":"no-store"}});
+      }
+      if([...data.keys()].some(k=>!a.fields.some(f=>f.wire===k))) return reply(400);
+      const parsed=decode(plan,Array.from(data,([key,value])=>({key,value})));
+      const invalid=()=>reply(422,renderForm(entry,csrf,Object.fromEntries(data),true));
+      if(parsed.issues.length) return invalid();
+      const ctx=context(parsed.value);
+      if(await guard(ctx)!==true) return reply(403);
+      if(await validate(ctx)!==true) return invalid();
+      request.signal.throwIfAborted();
+      const location=dispatch?await dispatch(entry,ctx,data,handler,request):await handler(ctx);
+      if(dispatch&&location instanceof Response) return location;
+      if(typeof location!=="string"||!location.startsWith("/")||new URL(location,origin).origin!==origin) throw new Error("Invalid receipt location.");
+      const encoded=location.replace(/[^\x00-\x7f]+/gu,encodeURIComponent);
+      return new Response(null,{status:303,headers:{location:encoded,"cache-control":"no-store"}});
+    }
+  };
+}
+
+export interface SuccessionOptions extends Omit<Options,"manifest"|"guards"|"validators"|"handlers"> {
+  previous:Pick<Options,"guards"|"validators"|"handlers">;
+  current:Pick<Options,"guards"|"validators"|"handlers">;
+  identify(ctx:Context,request:Request):Async<{intent:string;batch:string}|null>;
+  claim(operation:string,digest:string):Async<boolean>;
+}
+
+export async function operationId(actor:string,batch:string){
+  if(!actor||!batch) throw new TypeError("Missing submission identity.");
+  return hash(["mensor-operation/1",actor,batch]);
+}
+
+export async function branchReceipts(action:string,states:readonly DocumentState[]){
+  const receipts=[];
+  for(const state of structuredClone(states)){
+    if(state.owner!==action||!state.writerPaused||!state.paused||state.pending||state.legacy?.used.length)
+      throw new TypeError("Expected a paused and reconciled source.");
+    await checkLedger(state);
+    for(const row of state.receipts){
+      receipts.push({operation:await operationId(row.actor,row.batch),digest:row.digest});
+    }
+  }
+  return {action,receipts};
+}
+
+export function sqliteClaims(db:{exec(sql:string):unknown;prepare(sql:string):{
+  run(...args:string[]):{changes:number|bigint}}}){
+  db.exec("CREATE TABLE IF NOT EXISTS mensor_claims_v1(operation TEXT PRIMARY KEY, digest TEXT NOT NULL)");
+  const insert=db.prepare("INSERT INTO mensor_claims_v1(operation,digest) VALUES(?,?) ON CONFLICT(operation) DO NOTHING");
+  return (operation:string,digest:string)=>Number(insert.run(operation,digest).changes)===1;
+}
+
+export async function createSuccessionRuntime(source:unknown,baseline:unknown,
+  input:import("@0disoft/mensor-compiler").Review,trust:import("@0disoft/mensor-compiler").Trust,
+  settings:SuccessionOptions){
+  const {selectRouting}=await import("@0disoft/mensor-compiler");
+  const proof=structuredClone(input);
+  const {review,manifest,baseline:old}=await selectRouting(source,baseline,proof,trust);
+  const {succession,expiresAt}=review;
+  const evidence=proof.observation?.succession;
+  if(review.status!=="checks-passed"||!succession.complete||!evidence||!expiresAt)
+    throw new TypeError("A verified succession with reconciled receipts is required.");
+  const {identify,claim,previous,current}=settings;
+  const historical=new Set(evidence.branches.flatMap(b=>b.receipts.map(r=>r.operation)));
+  const retained=new Set(old.actions.filter(e=>succession.sources.includes(e.action.persistentId)).map(e=>e.transport.action));
+  const destinations=new Map<string,{entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler}>();
+  for(const entry of manifest.actions){
+    const a=entry.action;
+    if(!succession.targets.includes(a.persistentId)) continue;
+    const {plan}=await compileAction(a,entry.writerGeneration);
+    destinations.set(a.persistentId,{entry,plan,guard:lookup(current.guards,a.guard),
+      validate:lookup(current.validators,a.validator),handler:lookup(current.handlers,a.handler)});
+  }
+  let restored=false,busy=0;
+  const hold=()=>reply(409,"Submission paused. Check the original operation before retrying.");
+  const dispatch:Dispatch=async(entry,ctx,data,handler,request)=>{
+    const inherited=succession.sources.includes(ctx.action);
+    if(!inherited&&!destinations.has(ctx.action)) return handler(ctx);
+    const result=identify(ctx,request);
+    const decision=result&&typeof result==="object"&&"then" in result?await result:result;
+    if(!decision) return hold();
+    const {batch,intent}=decision;
+    if(typeof batch!=="string"||!batch.trim()||!intent) return hold();
+    if(!inherited&&!succession.edges.some(e=>e.id===ctx.action&&e.intent===intent)) return hold();
+    let selected=ctx,execute=handler;
+    if(inherited&&!restored){
+      const matches=succession.edges.filter(e=>e.source===ctx.action&&e.intent===intent);
+      const edge=matches[0];
+      if(matches.length!==1||!edge) return hold();
+      const target=destinations.get(edge.id);
+      if(!target) return hold();
+      const entries=[];
+      for(const [wire,value] of data){
+        const sourceId=entry.action.fields.find(f=>f.wire===wire)?.id;
+        const id=edge.fields.find(f=>f.from===sourceId)?.to;
+        const field=target.entry.action.fields.find(f=>f.id===id);
+        if(!field) return hold();
+        entries.push({key:field.wire,value});
+      }
+      const parsed=decode(target.plan,entries);
+      if(parsed.issues.length) return hold();
+      selected=Object.freeze({...ctx,action:edge.id,input:immutable(parsed.value)});
+      if(await target.guard(selected)!==true) return reply(403);
+      if(await target.validate(selected)!==true) return reply(422);
+      execute=target.handler;
+    }
+    const operation=await operationId(ctx.principal,batch);
+    const digest=await hash([ctx.action,intent,ctx.input]);
+    ctx.signal.throwIfAborted();
+    if(historical.has(operation)||Date.now()>=expiresAt||await claim(operation,digest)!==true) return hold();
+    ctx.signal.throwIfAborted();
+    if(Date.now()>=expiresAt) return hold();
+    return execute(selected);
+  };
+  const retainedApp=await runtime({...settings,...previous,manifest:old},dispatch);
+  const active=await runtime({...settings,...current,manifest},dispatch);
+  return {
+    review,
+    rollback(){
+      if(busy) throw new Error("Drain submissions before rollback.");
+      restored=true;
+    },
+    async fetch(request:Request){
+      if(Date.now()>=expiresAt) return hold();
+      const incoming=retained.has(new URL(request.url).pathname);
+      if(!restored&&incoming&&request.method!=="POST") return hold();
+      busy++;
+      try{return await (restored||incoming?retainedApp:active).fetch(request);}
+      finally{busy--;}
+    }
+  };
+}

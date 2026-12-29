@@ -149,3 +149,25 @@ function options() {
     pidsLimit: 128,
   };
 }
+
+test("plan options and commitments preserve matching limit bounds and error paths", () => {
+  const commitment = createDockerSandboxPlanCommitment(createDockerSandboxPlan(options()));
+  for (const [key, min, max] of [
+    ["timeoutMs", 1, 300000], ["maxInputBytes", 1, 65536], ["maxOutputBytes", 1, 1048576],
+    ["memoryMiB", 64, 16384], ["cpuCount", 1, 16], ["pidsLimit", 16, 4096],
+  ]) {
+    for (const value of [min, max]) {
+      const plan = createDockerSandboxPlan({ ...options(), [key]: value });
+      const record = createDockerSandboxPlanCommitment(plan);
+      assert.deepEqual(validateDockerSandboxPlanCommitment(record).limits, plan.limits);
+      assert.equal(plan.limits[key], value);
+    }
+    for (const value of [min - 1, max + 1, min + 0.5]) {
+      const message = key + " must be an integer from " + min + " to " + max + ".";
+      assert.throws(() => createDockerSandboxPlan({ ...options(), [key]: value }), { message });
+      const limits = { ...commitment.limits, [key]: value };
+      assert.throws(() => validateDockerSandboxPlanCommitment({ ...commitment, limits }),
+        { message: "limits." + message });
+    }
+  }
+});

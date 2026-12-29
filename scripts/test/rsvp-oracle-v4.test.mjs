@@ -31,7 +31,7 @@ for (const mode of ["reference", "joined-list", "paragraph", "missing-value", "s
       await mkdir(path.join(root, "src/features/rsvp/views"), { recursive: true });
       await writeFile(path.join(root, "src/features/rsvp/views/index.html"), template);
       await writeFile(path.join(root, "package.json"), JSON.stringify({
-        private: true, type: "module", packageManager: "pnpm@12.3.4",
+        private: true, type: "module", packageManager: "pnpm@12.31.0",
         devDependencies: Object.fromEntries(["cli", "compiler", "contract", "reference-runtime"].map((name) => [`@0disoft/mensor-${name}`, "0.10.0"])),
       }));
       await writeFile(path.join(root, "src/app.mjs"), `

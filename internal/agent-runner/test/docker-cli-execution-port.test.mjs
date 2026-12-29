@@ -5,7 +5,9 @@ import test from "node:test";
 import {
   createDockerCliExecutionPort,
   createDockerSandboxPlan,
+  dockerSandboxFailureDetails,
   dockerSandboxPlanDigest,
+  runDockerSandbox,
 } from "../dist/src/index.js";
 
 const handle = "a".repeat(64);
@@ -182,7 +184,9 @@ function fakeDocker(plan, options = {}) {
       }
       if (operation === "container inspect") {
         events.push("inspect");
-        return result(0, JSON.stringify(snapshot(status, labels)));
+        const inspected = snapshot(status, { ...labels });
+        options.changeInspection?.(inspected);
+        return result(0, JSON.stringify(inspected));
       }
       if (operation === "version --format") {
         events.push("version");
@@ -282,3 +286,124 @@ function expectedInspection() {
     pidsLimit: 128,
   };
 }
+
+test("invalid UTF-8 after create triggers cleanup only for an owned container", async () => {
+  for (const foreignOwner of [false, true]) {
+    const plan = sandboxPlan();
+    const fake = fakeDocker(plan, { foreignOwner });
+    const port = createDockerCliExecutionPort({
+      nonceFactory: () => nonce,
+      processRunner: async command => {
+        const response = await fake.runner(command);
+        return command.args[1] === "create"
+          ? { ...response, stdout: Uint8Array.of(255), combinedOutputBytes: 1 }
+          : response;
+      },
+    });
+    await assert.rejects(port.create(plan, path.resolve("workspace"), new AbortController().signal), /UTF-8/);
+    assert.deepEqual(fake.events, foreignOwner ? ["create", "inspect"] : ["create", "inspect", "remove"]);
+  }
+});
+
+test("a failing diagnostic sink cannot bypass uncertain create cleanup", async () => {
+  const plan = sandboxPlan();
+  const fake = fakeDocker(plan, { createFails: true });
+  const port = createDockerCliExecutionPort({
+    nonceFactory: () => nonce,
+    processRunner: fake.runner,
+    onDiagnostic() { throw new Error("diagnostic sink failed"); },
+  });
+  await assert.rejects(port.create(plan, path.resolve("workspace"), new AbortController().signal),
+    /diagnostic sink failed/);
+  assert.deepEqual(fake.events, ["create", "inspect", "remove"]);
+});
+
+test("start and removal independently recheck identity after a successful inspection", async () => {
+  const plan = sandboxPlan();
+  const signal = new AbortController().signal;
+  for (const [key, replacement] of [
+    ["Id", "e".repeat(64)],
+    [ownerLabel, "foreign"],
+    [nonceLabel, "e".repeat(32)],
+    [planLabel, "sha256:" + "e".repeat(64)],
+  ]) {
+    for (const operation of ["start", "remove"]) {
+      let changed = false;
+      const fake = fakeDocker(plan, {
+        changeInspection(snapshot) {
+          if (!changed) return;
+          if (key === "Id") snapshot.Id = replacement;
+          else snapshot.Config.Labels[key] = replacement;
+        },
+      });
+      const port = createDockerCliExecutionPort({ processRunner: fake.runner, nonceFactory: () => nonce });
+      await port.create(plan, path.resolve("workspace"), signal);
+      await port.inspect(handle, signal);
+      changed = true;
+      await assert.rejects(
+        operation === "start" ? port.start(handle, new Uint8Array(), signal) : port.remove(handle, signal),
+        /ownership did not match/,
+        operation + " with changed " + key,
+      );
+      assert.deepEqual(fake.events, ["create", "inspect", "version", "inspect"]);
+      changed = false;
+      await port.remove(handle, signal);
+      assert.deepEqual(fake.events.slice(4), ["inspect", "remove"]);
+    }
+  }
+});
+
+test("a successful CLI attachment cannot turn a failed container into sandbox evidence", async () => {
+  const plan = sandboxPlan();
+  const fake = fakeDocker(plan, {
+    changeInspection(snapshot) {
+      if (snapshot.State.Status === "exited") snapshot.State.ExitCode = 17;
+    },
+  });
+  const port = createDockerCliExecutionPort({ processRunner: fake.runner, nonceFactory: () => nonce });
+  await assert.rejects(
+    runDockerSandbox({
+      plan,
+      port,
+      workspaceRoot: path.resolve("workspace"),
+      input: new TextEncoder().encode("input\n"),
+      collector: { id: "docker-inspect-normalizer", revision: "v1", sha256: "b".repeat(64) },
+    }),
+    error => {
+      assert.deepEqual(dockerSandboxFailureDetails(error), {
+        stage: "execute",
+        code: "nonzero-exit",
+        primaryStage: "execute",
+        primaryCode: "nonzero-exit",
+        cleanupFailed: false,
+        cleanupCode: null,
+      });
+      return true;
+    },
+  );
+  assert.deepEqual(fake.events, [
+    "create", "inspect", "version", "inspect", "start", "inspect", "inspect", "remove",
+  ]);
+  assert.deepEqual(fake.calls.at(-1).args, ["container", "rm", "--force", handle]);
+});
+
+test("uncertain create cleanup requires all three ownership labels before removing by name", async () => {
+  const plan = sandboxPlan();
+  for (const [key, replacement] of [
+    [ownerLabel, "foreign"],
+    [nonceLabel, "e".repeat(32)],
+    [planLabel, "sha256:" + "e".repeat(64)],
+  ]) {
+    const fake = fakeDocker(plan, {
+      createFails: true,
+      changeInspection(snapshot) { snapshot.Config.Labels[key] = replacement; },
+    });
+    const port = createDockerCliExecutionPort({ processRunner: fake.runner, nonceFactory: () => nonce });
+    await assert.rejects(
+      port.create(plan, path.resolve("workspace"), new AbortController().signal),
+      /create failed/,
+    );
+    assert.deepEqual(fake.events, ["create", "inspect"], key);
+    assert.equal(fake.calls.at(-1).args.at(-1), "mensor-" + nonce);
+  }
+});

@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/mensor-compiler",
-  "version": "0.10.2",
+  "version": "2.14.0",
   "description": "Deterministic source contract checker for Mensor projects.",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -30,6 +30,10 @@
       "import": "./dist/src/hono-jsx-form-index.js"
     },
     ".": {
+      "types": "./dist/src/public.d.ts",
+      "import": "./dist/src/public.js"
+    },
+    "./migration-v1": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
     }
@@ -38,6 +42,6 @@
     "@0disoft/mensor-contract": "workspace:*",
     "@typescript/typescript6": "6.0.2",
     "jsonc-parser": "3.3.1",
-    "parse5": "8.0.1"
+    "parse5": "8.1.1"
   }
 }

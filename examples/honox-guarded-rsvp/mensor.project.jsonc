@@ -1,5 +1,7 @@
 {
-  "version": 1,
+  "version": 2,
+  "deployment": "manifest",
+  "emitPages": false,
   "sourceRoot": "app",
   "featureContracts": ["app/feature.mensor.jsonc"],
   "formIndex": "mensor.form-index.json",

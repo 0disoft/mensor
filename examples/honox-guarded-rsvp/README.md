@@ -47,8 +47,8 @@ email shape and the three attendance choices, covered by the HTTP tests.
 
 ## Workspace Agent Commands
 
-From the parent Mustflow workspace, use the delegated repository selector
-`--repo projects/hobby/opensource/mensor` with `mensor_guarded_rsvp_install` and
+For a standalone checkout use the local commands above. In a parent Mustflow
+workspace, select its registered Mensor repository with `mensor_guarded_rsvp_install` and
 `mensor_guarded_rsvp_check`. Installation requires network and dependency-install
 allowances. Tests start and stop loopback listeners within the bounded check.
 `mensor_guarded_browser_session` opens a free loopback port for 120 seconds for

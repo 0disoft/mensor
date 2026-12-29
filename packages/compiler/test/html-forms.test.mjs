@@ -312,3 +312,28 @@ test("indexes large form documents without repeated global control scans", () =>
     formCount * controlsPerForm,
   );
 });
+
+test("radio multiplicity uses successful controls grouped by form owner and name", () => {
+  const radios = '<input type="RADIO" name="pick">'.repeat(1000);
+  const doc = extractStaticHtmlFormDocument(documentPath,
+    '<form id="a">' + radios + '<input disabled name="pick"></form>' +
+    '<form id="b"><input type="radio" name="pick"></form>' +
+    '<input name="pick" form="b"><input type="radio" form="a" name="pick">');
+  const values = form => form.controls.map(control => control.multiplicity.value);
+  assert.deepEqual(values(doc.forms[0]), [
+    ...Array(1000).fill("mutually-exclusive"), "scalar", "mutually-exclusive",
+  ]);
+  assert.deepEqual(values(doc.forms[1]), ["repeated", "repeated"]);
+});
+
+test("interleaved fields sort by name while retaining source order within a field", () => {
+  const controls = Array.from({ length: 1000 }, (_, index) =>
+    '<input name="z' + index + '">\n<input name="tag">');
+  const [form] = extractFormFacts('<form id="filter">\n' + controls.join("\n") + '\n</form>');
+  const names = Array.from({ length: 1000 }, (_, index) => "z" + index);
+  assert.deepEqual(form.fields.map(field => field.name), ["tag", ...names.sort()]);
+  const tags = form.fields[0];
+  assert.equal(tags.range.start.line, 2);
+  assert.deepEqual(tags.controls.map(control => control.range.start.line),
+    Array.from({ length: 1000 }, (_, index) => 2 * index + 2));
+});

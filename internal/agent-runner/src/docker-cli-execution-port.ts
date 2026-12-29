@@ -75,23 +75,50 @@ export function createDockerCliExecutionPort(
       const nonce = validateNonce(nonceFactory());
       const name = `mensor-${nonce}`;
       const command = createCommand(plan, root, name, nonce, planDigest);
-      let result: DockerCliCommandResult;
       try {
-        result = await processRunner({
-          executable: plan.dockerExecutable,
-          args: command,
-          environment,
-          input: new Uint8Array(),
-          signal,
-          maxOutputBytes: controlOutputLimitBytes,
+        let result: DockerCliCommandResult;
+        try {
+          result = await processRunner({
+            executable: plan.dockerExecutable,
+            args: command,
+            environment,
+            input: new Uint8Array(),
+            signal,
+            maxOutputBytes: controlOutputLimitBytes,
+          });
+        } catch {
+          options.onDiagnostic?.({
+            stage: "create",
+            termination: "timeout",
+            exitCode: 1,
+            failureCategory: "process-spawn-failed",
+          });
+          throw new Error("Docker CLI create failed.");
+        }
+        if (!isSuccessful(result)) {
+          options.onDiagnostic?.({
+            stage: "create",
+            termination: result.termination,
+            exitCode: result.exitCode,
+            failureCategory: result.failureCategory ?? "other",
+          });
+          throw new Error("Docker CLI create failed.");
+        }
+        const handle = decodeText(result.stdout).trim();
+        if (!/^[a-f0-9]{64}$/.test(handle)) {
+          throw new Error("Docker CLI create returned an invalid handle.");
+        }
+        owned.set(handle, {
+          dockerExecutable: plan.dockerExecutable,
+          name,
+          nonce,
+          planDigest,
+          plan,
+          inspected: false,
         });
-      } catch {
-        options.onDiagnostic?.({
-          stage: "create",
-          termination: "timeout",
-          exitCode: 1,
-          failureCategory: "process-spawn-failed",
-        });
+        return handle;
+      } catch (error) {
+        // No handle reached the caller. Only remove a container with matching ownership labels.
         await bestEffortRemoveUnknown(
           processRunner,
           environment,
@@ -100,46 +127,8 @@ export function createDockerCliExecutionPort(
           nonce,
           planDigest,
         );
-        throw new Error("Docker CLI create failed.");
+        throw error;
       }
-      if (!isSuccessful(result)) {
-        options.onDiagnostic?.({
-          stage: "create",
-          termination: result.termination,
-          exitCode: result.exitCode,
-          failureCategory: result.failureCategory ?? "other",
-        });
-        await bestEffortRemoveUnknown(
-          processRunner,
-          environment,
-          plan.dockerExecutable,
-          name,
-          nonce,
-          planDigest,
-        );
-        throw new Error("Docker CLI create failed.");
-      }
-      const handle = decodeText(result.stdout).trim();
-      if (!/^[a-f0-9]{64}$/.test(handle)) {
-        await bestEffortRemoveUnknown(
-          processRunner,
-          environment,
-          plan.dockerExecutable,
-          name,
-          nonce,
-          planDigest,
-        );
-        throw new Error("Docker CLI create returned an invalid handle.");
-      }
-      owned.set(handle, {
-        dockerExecutable: plan.dockerExecutable,
-        name,
-        nonce,
-        planDigest,
-        plan,
-        inspected: false,
-      });
-      return handle;
     },
 
     async inspect(handle, signal) {
@@ -274,6 +263,16 @@ function createCommand(
   ];
 }
 
+function matchesOwnershipLabels(
+  labels: ContainerSnapshot["labels"],
+  nonce: string,
+  planDigest: string,
+): boolean {
+  return labels[ownerLabel] === ownerValue &&
+    labels[nonceLabel] === nonce &&
+    labels[planLabel] === planDigest;
+}
+
 async function inspectOwned(
   runner: DockerCliProcessRunner,
   environment: Readonly<Record<string, string>>,
@@ -291,9 +290,7 @@ async function inspectOwned(
   const snapshot = parseSnapshot(result.stdout);
   if (
     snapshot.id !== handle ||
-    snapshot.labels[ownerLabel] !== ownerValue ||
-    snapshot.labels[nonceLabel] !== container.nonce ||
-    snapshot.labels[planLabel] !== container.planDigest
+    !matchesOwnershipLabels(snapshot.labels, container.nonce, container.planDigest)
   ) {
     throw new Error("Docker CLI container ownership did not match the execution port.");
   }
@@ -371,11 +368,7 @@ async function bestEffortRemoveUnknown(
       return;
     }
     const snapshot = parseSnapshot(inspected.stdout);
-    if (
-      snapshot.labels[ownerLabel] !== ownerValue ||
-      snapshot.labels[nonceLabel] !== nonce ||
-      snapshot.labels[planLabel] !== planDigest
-    ) {
+    if (!matchesOwnershipLabels(snapshot.labels, nonce, planDigest)) {
       return;
     }
     await runner({

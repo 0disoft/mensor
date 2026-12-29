@@ -4,37 +4,23 @@ import { lstat, open, realpath } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import * as path from "node:path";
 
-import {
-  serializeRouteIndex,
-  type IndexedRoute,
-  type RouteIndex,
-} from "@0disoft/mensor-contract";
-import ts from "@typescript/typescript6";
+import { serializeRouteIndexV2, type LinkedRoute, type RouteIndexV2 } from "@0disoft/mensor-contract";
+import { extractRouteFacts, HonoRouteIndexError } from "@0disoft/mensor-compiler/migration-v1";
+export { HonoRouteIndexError };
 
 const maxSourceBytes = 1_048_576;
-const maxSourceStructuralDepth = 1_024;
 const identifierPattern = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
-
-export class HonoRouteIndexError extends Error {
-  public constructor(
-    public readonly code: string,
-    message: string,
-    public readonly file?: string,
-  ) {
-    super(message);
-    this.name = "HonoRouteIndexError";
-  }
-}
 
 export interface ProduceHonoRouteIndexOptions {
   readonly root: string;
+  readonly kind?: "node" | "hono";
   readonly sources: readonly string[];
   readonly receivers: readonly string[];
   readonly producerVersion: string;
 }
 
 export interface ProducedHonoRouteIndex {
-  readonly value: RouteIndex;
+  readonly value: RouteIndexV2;
   readonly text: string;
 }
 
@@ -44,13 +30,13 @@ export async function produceHonoRouteIndex(
   if (options.sources.length === 0) {
     throw new HonoRouteIndexError(
       "route_indexer.source_required",
-      "At least one root-relative Hono source file is required.",
+      "At least one root-relative route source file is required.",
     );
   }
   if (options.receivers.length === 0) {
     throw new HonoRouteIndexError(
       "route_indexer.receiver_required",
-      "At least one Hono receiver identifier is required.",
+      "At least one router receiver identifier is required.",
     );
   }
   const receivers = new Set<string>();
@@ -58,7 +44,7 @@ export async function produceHonoRouteIndex(
     if (!identifierPattern.test(receiver)) {
       throw new HonoRouteIndexError(
         "route_indexer.receiver_invalid",
-        `Hono receiver ${JSON.stringify(receiver)} must be a JavaScript identifier.`,
+        `Router receiver ${JSON.stringify(receiver)} must be a JavaScript identifier.`,
       );
     }
     receivers.add(receiver);
@@ -70,30 +56,29 @@ export async function produceHonoRouteIndex(
       "The selected project root could not be resolved.",
     );
   });
-  const routes: IndexedRoute[] = [];
+  const routes: LinkedRoute[] = [];
+  const files = [];
   const sourcePaths = [...new Set(options.sources.map(normalizeSourcePath))].sort(compareText);
   for (const sourcePath of sourcePaths) {
     const source = await readSource(root, sourcePath);
-    routes.push(...extractHonoRoutes(sourcePath, source.text, source.digest, receivers));
+    for (const receiver of receivers) {
+      const scope = { file: sourcePath, receiver, kind: options.kind ?? "hono" };
+      files.push({ ...scope, contentDigest: source.digest });
+      routes.push(...extractRouteFacts(sourcePath, source.text, source.digest, scope));
+    }
   }
-  if (routes.length === 0) {
-    throw new HonoRouteIndexError(
-      "route_indexer.no_routes",
-      "No static GET or POST calls were found for the selected Hono receivers.",
-    );
-  }
-
-  const value: RouteIndex = {
-    schemaVersion: 1,
+  const value: RouteIndexV2 = {
+    schemaVersion: 2,
+    files,
     producer: {
-      name: "mensor-hono-route-indexer",
+      name: options.kind === "node" ? "mensor-node-route-indexer" : "mensor-hono-route-indexer",
       version: options.producerVersion,
     },
     routes,
   };
   let text: string;
   try {
-    text = serializeRouteIndex(value);
+    text = serializeRouteIndexV2(value);
   } catch (error) {
     throw new HonoRouteIndexError(
       "route_indexer.output_invalid",
@@ -101,146 +86,6 @@ export async function produceHonoRouteIndex(
     );
   }
   return { value, text };
-}
-
-function extractHonoRoutes(
-  file: string,
-  sourceText: string,
-  digest: `sha256:${string}`,
-  receivers: ReadonlySet<string>,
-): readonly IndexedRoute[] {
-  if (sourceStructuralDepthExceeds(sourceText, maxSourceStructuralDepth)) {
-    throw new HonoRouteIndexError(
-      "route_indexer.source_too_deep",
-      `Hono source structural depth exceeds ${maxSourceStructuralDepth}.`,
-      file,
-    );
-  }
-  const sourceFile = ts.createSourceFile(
-    file,
-    sourceText,
-    ts.ScriptTarget.ES2022,
-    true,
-    scriptKind(file),
-  );
-  const diagnostics = sourceFileSyntaxDiagnostics(sourceFile, sourceText, file)
-    .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
-  if (diagnostics.length > 0) {
-    throw new HonoRouteIndexError(
-      "route_indexer.source_syntax_invalid",
-      "Hono source contains syntax errors and cannot be indexed.",
-      file,
-    );
-  }
-
-  const routes: IndexedRoute[] = [];
-  const nodes: ts.Node[] = [sourceFile];
-  while (nodes.length > 0) {
-    const node = nodes.pop();
-    if (node === undefined) {
-      continue;
-    }
-    if (ts.isCallExpression(node)) {
-      const route = routeCall(node, sourceFile, file, digest, receivers);
-      if (route !== undefined) {
-        routes.push(route);
-      }
-    }
-    node.forEachChild((child) => {
-      nodes.push(child);
-    });
-  }
-  return routes;
-}
-
-function routeCall(
-  call: ts.CallExpression,
-  sourceFile: ts.SourceFile,
-  file: string,
-  digest: `sha256:${string}`,
-  receivers: ReadonlySet<string>,
-): IndexedRoute | undefined {
-  if (
-    !ts.isPropertyAccessExpression(call.expression) ||
-    receiverState(call.expression.expression, receivers) === "none"
-  ) {
-    return undefined;
-  }
-  const state = receiverState(call.expression.expression, receivers);
-  const methodText = call.expression.name.text;
-  if (
-    state === "unsupported" ||
-    call.questionDotToken !== undefined ||
-    call.expression.questionDotToken !== undefined ||
-    ["all", "on", "route"].includes(methodText)
-  ) {
-    throw new HonoRouteIndexError(
-      "route_indexer.composed_receiver_unsupported",
-      "Selected Hono receivers may use only direct or chained static get and post calls.",
-      file,
-    );
-  }
-  if (methodText !== "get" && methodText !== "post") {
-    return undefined;
-  }
-  const pathArgument = call.arguments[0];
-  if (
-    pathArgument === undefined ||
-    (!ts.isStringLiteral(pathArgument) && !ts.isNoSubstitutionTemplateLiteral(pathArgument))
-  ) {
-    throw new HonoRouteIndexError(
-      "route_indexer.dynamic_path_unsupported",
-      `Hono ${methodText.toUpperCase()} route on a selected receiver must use one static string path.`,
-      file,
-    );
-  }
-  if (!/^\/[^?#]*$/u.test(pathArgument.text)) {
-    throw new HonoRouteIndexError(
-      "route_indexer.path_invalid",
-      `Hono route path ${JSON.stringify(pathArgument.text)} must be one static absolute path without query or fragment syntax.`,
-      file,
-    );
-  }
-  const start = sourceFile.getLineAndCharacterOfPosition(call.expression.getStart(sourceFile));
-  const end = sourceFile.getLineAndCharacterOfPosition(pathArgument.getEnd());
-  return {
-    method: methodText === "get" ? "GET" : "POST",
-    path: pathArgument.text,
-    source: {
-      file,
-      contentDigest: digest,
-      range: {
-        start: { line: start.line, character: start.character },
-        end: { line: end.line, character: end.character },
-      },
-    },
-  };
-}
-
-function receiverState(
-  expression: ts.Expression,
-  receivers: ReadonlySet<string>,
-): "none" | "selected" | "unsupported" {
-  if (ts.isIdentifier(expression)) {
-    return receivers.has(expression.text) ? "selected" : "none";
-  }
-  if (!ts.isCallExpression(expression) || !ts.isPropertyAccessExpression(expression.expression)) {
-    return "none";
-  }
-  const parentState = receiverState(expression.expression.expression, receivers);
-  if (parentState === "none" || parentState === "unsupported") {
-    return parentState;
-  }
-  const method = expression.expression.name.text;
-  const routePath = expression.arguments[0];
-  return (
-    (method === "get" || method === "post") &&
-    expression.questionDotToken === undefined &&
-    expression.expression.questionDotToken === undefined &&
-    routePath !== undefined &&
-    (ts.isStringLiteral(routePath) || ts.isNoSubstitutionTemplateLiteral(routePath)) &&
-    /^\/[^?#]*$/u.test(routePath.text)
-  ) ? "selected" : "unsupported";
 }
 
 async function readSource(
@@ -251,7 +96,7 @@ async function readSource(
   if (!isWithin(root, absolutePath)) {
     throw new HonoRouteIndexError(
       "route_indexer.source_outside_root",
-      "Hono source must stay inside the selected project root.",
+      "Route source must stay inside the selected project root.",
       relativePath,
     );
   }
@@ -263,7 +108,7 @@ async function readSource(
     if (!before.isFile() || before.size > maxSourceBytes) {
       throw new HonoRouteIndexError(
         "route_indexer.source_size_invalid",
-        `Hono source must be a regular file no larger than ${maxSourceBytes} bytes.`,
+        `Route source must be a regular file no larger than ${maxSourceBytes} bytes.`,
         relativePath,
       );
     }
@@ -272,7 +117,7 @@ async function readSource(
     if (bytes.length > maxSourceBytes || !sameIdentity(before, after)) {
       throw new HonoRouteIndexError(
         "route_indexer.source_changed",
-        "Hono source changed while it was being indexed.",
+        "Route source changed while it was being indexed.",
         relativePath,
       );
     }
@@ -282,7 +127,7 @@ async function readSource(
     } catch {
       throw new HonoRouteIndexError(
         "route_indexer.source_encoding_invalid",
-        "Hono source must contain valid UTF-8.",
+        "Route source must contain valid UTF-8.",
         relativePath,
       );
     }
@@ -296,7 +141,7 @@ async function readSource(
     }
     throw new HonoRouteIndexError(
       "route_indexer.source_read_failed",
-      "Hono source could not be read safely.",
+      "Route source could not be read safely.",
       relativePath,
     );
   } finally {
@@ -324,14 +169,14 @@ async function assertSafeSourcePath(
     } catch {
       throw new HonoRouteIndexError(
         "route_indexer.source_read_failed",
-        "Hono source path could not be inspected.",
+        "Route source path could not be inspected.",
         relativePath,
       );
     }
     if (entry.isSymbolicLink()) {
       throw new HonoRouteIndexError(
         "route_indexer.source_symlink_unsupported",
-        "Hono source paths must not contain symbolic links.",
+        "Route source paths must not contain symbolic links.",
         relativePath,
       );
     }
@@ -339,7 +184,7 @@ async function assertSafeSourcePath(
     if ((final && !entry.isFile()) || (!final && !entry.isDirectory())) {
       throw new HonoRouteIndexError(
         "route_indexer.source_type_invalid",
-        "Hono source path must contain directories followed by one regular file.",
+        "Route source path must contain directories followed by one regular file.",
         relativePath,
       );
     }
@@ -354,7 +199,7 @@ function normalizeSourcePath(value: string): string {
   ) {
     throw new HonoRouteIndexError(
       "route_indexer.source_not_relative",
-      "Hono source paths must be relative to the selected project root.",
+      "Route source paths must be relative to the selected project root.",
       value,
     );
   }
@@ -366,72 +211,11 @@ function normalizeSourcePath(value: string): string {
   ) {
     throw new HonoRouteIndexError(
       "route_indexer.source_not_canonical",
-      "Hono source must be one canonical root-relative JavaScript or TypeScript path.",
+      "Route source must be one canonical root-relative JavaScript or TypeScript path.",
       value,
     );
   }
   return normalized;
-}
-
-function sourceStructuralDepthExceeds(sourceText: string, limit: number): boolean {
-  const scanner = ts.createScanner(
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.LanguageVariant.JSX,
-    sourceText,
-  );
-  let depth = 0;
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    if (
-      token === ts.SyntaxKind.OpenBraceToken ||
-      token === ts.SyntaxKind.OpenBracketToken ||
-      token === ts.SyntaxKind.OpenParenToken
-    ) {
-      depth += 1;
-      if (depth > limit) {
-        return true;
-      }
-    } else if (
-      token === ts.SyntaxKind.CloseBraceToken ||
-      token === ts.SyntaxKind.CloseBracketToken ||
-      token === ts.SyntaxKind.CloseParenToken
-    ) {
-      depth = Math.max(0, depth - 1);
-    }
-  }
-  return false;
-}
-
-function sourceFileSyntaxDiagnostics(
-  sourceFile: ts.SourceFile,
-  sourceText: string,
-  fileName: string,
-): readonly ts.Diagnostic[] {
-  const diagnostics = (sourceFile as ts.SourceFile & {
-    readonly parseDiagnostics?: readonly ts.Diagnostic[];
-  }).parseDiagnostics;
-  if (diagnostics !== undefined) {
-    return diagnostics;
-  }
-  return ts.transpileModule(sourceText, {
-    compilerOptions: {
-      allowJs: true,
-      checkJs: false,
-      jsx: ts.JsxEmit.Preserve,
-      module: ts.ModuleKind.ESNext,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName,
-    reportDiagnostics: true,
-  }).diagnostics ?? [];
-}
-
-function scriptKind(fileName: string): ts.ScriptKind {
-  const extension = path.extname(fileName).toLowerCase();
-  if (extension === ".tsx") return ts.ScriptKind.TSX;
-  if (extension === ".jsx") return ts.ScriptKind.JSX;
-  if ([".js", ".mjs", ".cjs"].includes(extension)) return ts.ScriptKind.JS;
-  return ts.ScriptKind.TS;
 }
 
 function sameIdentity(before: Stats, after: Stats): boolean {

@@ -13,7 +13,8 @@ export async function writeAgentAuthoredGuestbook(
 }
 `,
     "mensor.project.jsonc": `{
-  "version": 1,
+  "version": 2,
+  "deployment": "manifest",
   "sourceRoot": "src",
   "featureContracts": ["src/features/guestbook/feature.mensor.jsonc"],
   "fileRoles": [

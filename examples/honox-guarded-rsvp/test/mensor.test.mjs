@@ -22,7 +22,7 @@ test("guarded RSVP checks its form and handler, rejects stale evidence and detec
   }
   const index = await invoke(root, indexArgs);
   assert.equal(index.code, 0, JSON.stringify(index.output));
-  const check = () => invoke(root, ["check", "--json", "--report-version", "2"]);
+  const check = () => invoke(root, ["check", "--json", "--report-version", "3"]);
   const passed = await check();
   assert.equal(passed.code, 0, JSON.stringify(passed.output));
   assert.deepEqual(passed.output.inspection.forms, { state: "checked", basis: "form-index" });

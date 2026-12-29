@@ -1,0 +1,49 @@
+{
+  "name": "@0disoft/mensor-reference-runtime",
+  "version": "3.9.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0disoft/mensor.git",
+    "directory": "major/reference-runtime"
+  },
+  "exports": {
+    "./rehearsal": {
+      "types": "./rehearsal.d.ts",
+      "import": "./rehearsal.js"
+    },
+    "./history": {
+      "types": "./history.d.ts",
+      "import": "./history.js"
+    },
+    "./providers": {
+      "types": "./providers.d.ts",
+      "import": "./providers.js"
+    },
+    "./queue": {
+      "types": "./queue-api.d.ts",
+      "import": "./queue-api.js"
+    },
+    "./handoff": {
+      "types": "./handoff.d.ts",
+      "import": "./handoff.js"
+    },
+    "./rollout": {
+      "types": "./rollout.d.ts",
+      "import": "./rollout.js"
+    },
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "dependencies": {
+    "@0disoft/mensor-compiler": "3.9.0",
+    "@0disoft/mensor-contract": "3.9.0",
+    "@0disoft/typehtml": "4.9.0"
+  }
+}

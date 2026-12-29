@@ -1,0 +1,1403 @@
+import {rehearseRecovery} from "@0disoft/mensor-reference-runtime/rehearsal";
+import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
+import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
+import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
+import {observeProviders,reviewDeployment} from "@0disoft/mensor-compiler";
+import {branchReceipts,createSuccessionRuntime,operationId,sqliteClaims} from "@0disoft/mensor-reference-runtime";
+import {prepareQueueTransfer} from "@0disoft/mensor-reference-runtime/handoff";
+import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {generateKeyPairSync,sign} from "node:crypto";
+import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {Ajv} from "ajv";
+import {reconcileBranches,selectRouting,ownerMessage,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
+import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
+import {compileManifest,compileAction} from "@0disoft/mensor-contract";
+import {analyzeProject,parseProject,buildRevision,reviewRelease} from "@0disoft/mensor-compiler";
+import {createReferenceRuntime,memoryStore,sqliteStore} from "@0disoft/mensor-reference-runtime";
+import {hash,reviewEditTransition,collectRecoveryEvidence,applyPatch} from "@0disoft/typehtml/v4";
+const order=JSON.parse(readFileSync("order.json","utf8"));
+const post=order.features[0].actions[0];
+const edit={...post,name:"edit",persistentId:"act_00000002",scope:"saved",kind:"edit",formId:"editForm",
+  fields:[{...post.fields[0],id:"amount"}],handler:"edit@1"};
+const mixed=structuredClone(order);
+mixed.features[0].actions.push(edit);
+const origin="https://example.test";
+const options={origin,authenticate:()=>({principal:"user",csrf:"test-token"}),guards:{"member@1":()=>true},
+  validators:{"stock@1":()=>true},handlers:{"buy@1":ctx=>"/receipt/"+ctx.input.qty,"edit@1":()=>true}};
+const entry=async a=>(await compileAction(a,1)).entry;
+const make=(url,body)=>new Request(origin+url,{method:"POST",headers:{origin,"content-type":"application/x-www-form-urlencoded"},body});
+const submit=(app,path,value)=>app.fetch(make(path,"_bc_csrf=test-token&f17="+value));
+const intent=[{opId:"change",reads:["f17"],dependsOn:[],change:{op:"set",name:"f17",values:["4"]}}];
+const initial=[{key:"f17",value:"3"}];
+
+test("closed v3 declarations, identity and release boundaries",async()=>{
+  assert.throws(()=>parseProject('{"a":1,"a":2}'));
+  for(const p of [{...order,version:2},{...order,extra:true},{...order,retired:[post.persistentId]},
+    {...order,features:[...order.features,...order.features]}]) await assert.rejects(analyzeProject(p));
+  const analysis=await analyzeProject(order);
+  assert.equal(analysis.report.status,"passed");
+  assert.equal(analysis.report.approved,false);
+  const revision=await buildRevision({...order,generation:2},order);
+  const ajv=new Ajv({strict:true});
+  for(const [name,data] of Object.entries({"project-contract-v3":order,"feature-contract-v3":order.features[0],
+    "runtime-manifest-v4":analysis.snapshot.manifest,"check-output-v5":analysis.report,"evidence-snapshot-v3":analysis.snapshot,
+    "impact-index-v3":analysis.impact,"release-v2":revision.marker,"review-context-v2":revision.marker.context,
+    "rollout-order-v3":revision.marker.order,"recovery-v2":revision.marker.recovery})){
+    const schema=JSON.parse(readFileSync("node_modules/@0disoft/mensor-contract/schemas/"+name+".schema.json","utf8"));
+    const validate=ajv.compile(schema);
+    assert.equal(validate(data),true,name+JSON.stringify(validate.errors));
+    assert.equal(validate({...data,extra:true}),false);
+  }
+  assert.equal(analysis.snapshot.manifest.manifestVersion,4);
+  assert.equal(analysis.snapshot.schemaVersion,3);
+  assert.equal(analysis.impact.schemaVersion,3);
+  const missing=structuredClone(order);
+  missing.generation=2;
+  missing.features[0].actions[0].fields[0].id="other";
+  await assert.rejects(buildRevision(missing,order),/identity/);
+  const external=structuredClone(order);
+  Object.assign(external.features[0].actions[0],{kind:"external",formId:null,fields:[]});
+  assert.equal((await analyzeProject(external)).report.status,"manual");
+  const cli="node_modules/@0disoft/mensor-cli/bin.js";
+  const run=(...argv)=>spawnSync(process.execPath,[cli,...argv],{encoding:"utf8"});
+  for(const name of ["cli","compiler","contract","reference-runtime"]){
+    const pkg=JSON.parse(readFileSync("node_modules/@0disoft/mensor-"+name+"/package.json","utf8"));
+    assert.equal(pkg.version,revision.marker.compiler);
+  }
+  assert.equal(run("--version").stdout.trim(),revision.marker.compiler);
+  assert.equal(revision.marker.context.policy,"mensor-"+revision.marker.compiler);
+  const missingTrust=spawnSync(process.execPath,[cli,"review","order.json","order.json","legacy.json"],
+    {encoding:"utf8",env:{...process.env,MENSOR_OBSERVER:"",MENSOR_PROVIDERS_FILE:""}});
+  assert.equal(missingTrust.status,3);
+  assert.match(JSON.parse(missingTrust.stdout).detail,/MENSOR_OBSERVER/);
+  const check=run("check","order.json");
+  assert.equal(check.status,0,check.stderr+check.stdout);
+  assert.deepEqual(JSON.parse(check.stdout),analysis.report);
+  writeFileSync("legacy.json",'{"version":2}');
+  assert.equal(run("check","legacy.json").status,3);
+});
+
+test("independent TypeHTML contracts agree with installed POST handlers",async()=>{
+  for(const type of ["integer","string"]){
+    const project=structuredClone(order);
+    project.features[0].actions[0].fields[0].type=type;
+    const limits=type==="integer"?{minimum:1,maximum:50}:{minLength:1,maxLength:50};
+    const legacy=await defineForm({format:"typehtml-form/5",id:"orderForm",retired:[],
+      fields:{f17:{name:"qty",type,required:true,...limits}},
+      actions:{buy:{executionVersion:"1",path:"/orders",output:"opaque"}}});
+    const manifest=await compileManifest(project);
+    const seen=[];
+    const app=await createReferenceRuntime({...options,manifest,handlers:{"buy@1":ctx=>{
+      seen.push(ctx.input.qty);
+      return "/receipt";
+    }}});
+    for(const value of [null,"","0","1","50","51","-1","3.5","한 글","a".repeat(50),"b".repeat(51)]){
+      const expected=decode(legacy.plans.buy,value===null?[]:[{key:"f17",value}]);
+      const body="_bc_csrf=test-token"+(value===null?"":"&f17="+encodeURIComponent(value));
+      const response=await app.fetch(make(manifest.actions[0].transport.action,body));
+      assert.equal(response.status,expected.issues.length?422:303);
+      assert.deepEqual(seen.splice(0),expected.issues.length?[]:[expected.value.qty]);
+    }
+  }
+});
+
+test("prototype-named wire keys render only submitted values in static, GET and 422 forms",async()=>{
+  for(const wire of ["toString","valueOf","hasOwnProperty"]){
+    const project=structuredClone(order);
+    project.features[0].actions[0].fields[0].wire=wire;
+    const {report,snapshot}=await analyzeProject(project);
+    assert.equal(report.status,"passed");
+    const empty='name="'+wire+'" value=""';
+    assert.ok(snapshot.templates[post.persistentId].includes(empty));
+    const app=await createReferenceRuntime({...options,manifest:snapshot.manifest});
+    const path=app.manifest.actions[0].transport.action;
+    const page=await app.fetch(new Request(origin+path));
+    assert.equal(page.status,200);
+    assert.ok((await page.text()).includes(empty));
+    const send=suffix=>app.fetch(make(path,"_bc_csrf=test-token"+suffix));
+    const missing=await send("");
+    assert.equal(missing.status,422);
+    assert.ok((await missing.text()).includes(empty));
+    const invalid=await send("&"+wire+"=0");
+    assert.equal(invalid.status,422);
+    assert.ok((await invalid.text()).includes('name="'+wire+'" value="0"'));
+    assert.equal((await send("&"+wire+"=4")).status,303);
+  }
+});
+
+test("concurrent POSTs keep each authenticated principal and CSRF token together",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  const session={principal:"",csrf:""};
+  const app=await createReferenceRuntime({...options,manifest,authenticate:request=>{
+    session.principal=request.headers.get("x-test-user");
+    session.csrf="token-"+session.principal;
+    return session;
+  },handlers:{"buy@1":ctx=>"/receipt/"+ctx.principal}});
+  const send=user=>{
+    const request=make(path,"_bc_csrf=token-"+user+"&f17=4");
+    request.headers.set("x-test-user",user);
+    return app.fetch(request);
+  };
+  const responses=await Promise.all([send("alice"),send("bob")]);
+  assert.deepEqual(responses.map(r=>[r.status,r.headers.get("location")]),[[303,"/receipt/alice"],[303,"/receipt/bob"]]);
+});
+
+test("local Unicode receipt paths survive the 303 response",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  const location="/영수증/%2F?name=café#완료";
+  const app=await createReferenceRuntime({...options,manifest,handlers:{"buy@1":()=>location}});
+  const response=await submit(app,path,"4");
+  assert.equal(response.status,303);
+  assert.equal(response.headers.get("location"),new URL(location,origin).href.slice(origin.length));
+});
+
+test("aborting a stalled POST cancels the reader before dispatch",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  let guards=0,cancelled=false;
+  const app=await createReferenceRuntime({...options,manifest,guards:{"member@1":()=>{guards++;return true;}}});
+  const controller=new AbortController();
+  const body=new ReadableStream({
+    pull(){controller.abort();},
+    cancel(){cancelled=true;}
+  },{highWaterMark:0});
+  const request=new Request(origin+path,{method:"POST",headers:make(path,"").headers,
+    body,duplex:"half",signal:controller.signal});
+  await assert.rejects(app.fetch(request),{name:"AbortError"});
+  assert.equal(cancelled,true);
+  assert.equal(request.body.locked,false);
+  assert.equal(guards,0);
+});
+
+test("native POST, rejection, no second execution and receipt",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  await assert.rejects(createReferenceRuntime({...options,manifest,guards:{}}));
+  await assert.rejects(createReferenceRuntime({...options,manifest:{...manifest,actions:[]}}));
+  const app=await createReferenceRuntime({...options,manifest});
+  const bad=await submit(app,path,"0");
+  assert.equal(bad.status,422);
+  assert.match(await bad.text(),/value="0"/);
+  const ok=await submit(app,path,"3");
+  assert.equal(ok.status,303);
+  assert.equal(ok.headers.get("location"),"/receipt/3");
+  for(const raw of ["3&f17=4","3&unknown=x","%ff"]) assert.equal((await submit(app,path,raw)).status,400);
+  assert.equal((await submit(app,path,"1".repeat(17000))).status,413);
+  assert.equal((await app.fetch(make(path,"f17=3"))).status,403);
+  const denied=await createReferenceRuntime({...options,manifest,guards:{"member@1":()=>false}});
+  assert.equal((await submit(denied,path,"3")).status,403);
+});
+
+test("one atomic commit, isolated generations, stale writes rejected",async()=>{
+  const db=process.versions.bun?new (await import("bun:sqlite")).Database(":memory:"):
+    new (await import("node:sqlite")).DatabaseSync(":memory:");
+  try{
+    for(const store of [memoryStore(),sqliteStore(db)]){
+      const app=await createReferenceRuntime({...options,store,manifest:await compileManifest(mixed)});
+      const docs=app.documents(edit.persistentId);
+      const original=await docs.initialize("doc","epoch",initial);
+      const draft=docs.draft(original,"batch",intent);
+      assert.deepEqual(draft.edit.fields,["amount"]);
+      const body=new URLSearchParams({_bc_csrf:"test-token",_bc_request:"batch",_bc_patch:JSON.stringify(draft.edit)}).toString();
+      const path=(await entry(edit)).transport.action;
+      const obsolete={...draft.edit,generation:0};
+      const wrongOwner=new URLSearchParams({_bc_csrf:"test-token",_bc_request:"batch",_bc_patch:JSON.stringify(obsolete)}).toString();
+      assert.equal((await app.fetch(make(path,wrongOwner))).status,409);
+      const responses=await Promise.all([app.fetch(make(path,body)),app.fetch(make(path,body))]);
+      assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+      const saved=await docs.read("doc");
+      assert.equal(saved.data.commit,1);
+      assert.equal(saved.receipts.length,1);
+      assert.equal(saved.data.entries[0].value,"4");
+      assert.equal((await app.fetch(make(path,body))).status,409);
+      const next=await createReferenceRuntime({...options,store,manifest:await compileManifest({...mixed,generation:2})});
+      await assert.rejects(next.documents(edit.persistentId).read("doc"),/stale edit/);
+    }
+  }finally{db.close();}
+});
+
+async function recoveryProof(revision){
+  const {marker,after}=revision;
+  const {context}=marker;
+  const build=context.current,environment="ci",evidence={};
+  const app=await createReferenceRuntime({...options,store:memoryStore(),manifest:after.snapshot.manifest});
+  for(const {action:a} of after.snapshot.manifest.actions){
+    const {graph,plan}=await compileAction(a,after.snapshot.manifest.project.generation);
+    const action=a.persistentId;
+    const common={format:"typehtml-evidence/3",build,environment,contract:graph.digest,action,actionDigest:plan.digest,extensions:{}};
+    const config={format:"typehtml-verify/8",build,environment,drafts:[],extensions:{}};
+    if(a.kind==="post"){
+      evidence[action]={...config,evidence:[{...common,kind:"template",html:after.snapshot.templates[action]}]};
+    }else{
+      const docs=app.documents(action);
+      const state=await docs.initialize("doc","epoch",initial);
+      const base=state.data,patch=docs.draft(state,"batch",intent).edit.patch;
+      const approval=await reviewEditTransition({build:context.baseline,graph},{build,graph},action);
+      const policy={baseline:{build:context.baseline,definition:graph.definition},retention:2,fixtures:[{base,patch,approval}]};
+      const observed=await collectRecoveryEvidence(graph,{build,environment,policy});
+      evidence[action]={...config,evidence:[{...common,kind:"commit",receipt:{format:"typehtml-receipt/4",commit:1,patch},
+        floor:0,base,saved:{...applyPatch(plan,base,patch),commit:1}}],recovery:{mode:"required",policy,evidence:observed}};
+    }
+  }
+  const previousApp=await createReferenceRuntime({...options,store:memoryStore(),manifest:revision.before.snapshot.manifest});
+  const observation=await collectObservation(revision,environment,"runner",evidence,120000,async(stage,target,buildId)=>{
+    const instance=stage==="rollback"?previousApp:app;
+    assert.equal(instance.manifest.buildId,buildId);
+    const path=target.transport.action;
+    if(target.action.kind==="post"){
+      const res=stage==="registration"?await instance.fetch(new Request(origin+path)):await submit(instance,path,"3");
+      return res.status===(stage==="registration"?200:303)?"passed":"failed";
+    }
+    const docs=instance.documents(target.action.persistentId);
+    const doc=await docs.initialize("probe_"+stage,"epoch",initial);
+    const draft=docs.draft(doc,"batch",intent);
+    const body=new URLSearchParams({_bc_csrf:"test-token",_bc_request:"batch",_bc_patch:JSON.stringify(draft.edit)});
+    const response=await instance.fetch(make(path,body.toString()));
+    return response.status===200&&(await response.json()).commit===1?"passed":"failed";
+  });
+  return {observation,environment,evidence,app,previousApp};
+}
+
+test("trusted forward and rollback observations, edit replay and negative gates",async()=>{
+  const keys=generateKeyPairSync("ed25519");
+  const trust={environment:"ci",observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
+  const multi=structuredClone(mixed);
+  multi.features[0].actions[1].fields.push({id:"note",name:"note",wire:"f18",type:"string",required:false});
+  for(const baseline of [order,mixed,multi]){
+    const source={...baseline,generation:2};
+    const revision=await buildRevision(source,baseline);
+    const {after}=revision;
+    const {observation,environment,evidence,app,previousApp}=await recoveryProof(revision);
+    const {results}=observation;
+    const signed=async o=>({environment,evidence,observation:o,signature:sign(null,Buffer.from(await hash(o)),keys.privateKey).toString("base64")});
+    const check=async o=>reviewRelease(source,baseline,await signed(o),trust);
+    const pass=await check(observation);
+    if(baseline===order){
+      const scope=scopeFor(order);
+      const cached=createProjectAnalyzer("incremental");
+      const approved=await signed(observation);
+      const shadow=createProjectAnalyzer();
+      await shadow.review(source,baseline,approved,trust,scope);
+      const compared=await shadow.review(source,baseline,approved,trust,scope);
+      assert.equal(compared.stats.equivalent,true);
+      assert.deepEqual(compared.stats.templateHits,[post.persistentId]);
+      assert.deepEqual(compared.review,pass);
+      const foreign=await shadow.review(source,baseline,approved,trust,{...scope,environment:"other"});
+      assert.equal(foreign.stats.after.reused.length,0);
+      assert.deepEqual(foreign.stats.templateHits,[]);
+      assert.deepEqual((await cached.review(source,baseline,approved,trust,scope)).review,pass);
+      const warm=await cached.review(source,baseline,approved,trust,scope);
+      assert.deepEqual(warm.review,pass);
+      assert.deepEqual(warm.stats.templateHits,[post.persistentId]);
+      const failed=await signed({...observation,results:results.map(row=>({...row,registration:"failed"}))});
+      const blocked=await cached.review(source,baseline,failed,trust,scope);
+      assert.deepEqual(blocked.review,await reviewRelease(source,baseline,failed,trust));
+      assert.equal(blocked.review.status,"blocked");
+      assert.deepEqual(blocked.stats.templateHits,[post.persistentId]);
+      const expired=await signed({...observation,expiresAt:Date.now()-1});
+      assert.equal((await cached.review(source,baseline,expired,trust,scope)).review.status,"hold");
+      const forged=structuredClone(approved);
+      forged.observation.results[0].registration="manual";
+      await assert.rejects(cached.review(source,baseline,forged,trust,scope),/signature/);
+      assert.equal((await cached.review(source,baseline,approved,trust,scope)).stats.after.fallback,"cold");
+      const different=structuredClone(approved);
+      different.evidence[post.persistentId].evidence[0].html="<form></form>";
+      await assert.rejects(cached.review(source,baseline,different,trust,scope),/template/);
+      mkdirSync("project",{recursive:true});
+      writeFileSync("observer.pem",trust.publicKey);
+      for(const [name,value] of Object.entries({source,baseline,review:await signed(observation)}))
+        writeFileSync("project/"+name+".json",JSON.stringify(value));
+      const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","review",
+        "project/source.json","project/baseline.json","project/review.json"],{encoding:"utf8",env:{...process.env,
+          MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:trust.observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/observer.pem"}});
+      assert.equal(cli.status,0,cli.stdout+cli.stderr);
+      assert.equal(JSON.parse(cli.stdout).reviewId,pass.reviewId);
+      const dual=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","rollout",
+        "project/source.json","project/baseline.json","project/review.json"],{encoding:"utf8",env:{...process.env,
+          MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:trust.observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/observer.pem"}});
+      assert.equal(dual.status,2,dual.stdout+dual.stderr);
+      assert.equal(JSON.parse(dual.stdout).status,"hold");
+    }
+    assert.equal(pass.status,"checks-passed",JSON.stringify(pass.reasons));
+    assert.equal((await check({...observation,expiresAt:Date.now()-1})).status,"hold");
+    assert.equal((await reviewRelease(source,baseline,{environment,evidence},trust)).status,"hold");
+    await assert.rejects(reviewRelease(source,baseline,{...await signed(observation),signature:"invalid"},trust));
+    assert.equal((await check({...observation,results:results.map(r=>({...r,rollback:"failed"}))})).status,"blocked");
+    if(baseline===multi){
+      const oldDocs=previousApp.documents(edit.persistentId),newDocs=app.documents(edit.persistentId);
+      const base=await oldDocs.initialize("multiple","epoch",initial);
+      const doc=await newDocs.initialize("multiple","epoch",initial);
+      const note=oldDocs.draft(base,"noteBatch",[{opId:"writeNote",reads:["f18"],dependsOn:[],
+        change:{op:"set",name:"f18",values:["memo"]}}]);
+      const draft=oldDocs.draft(base,"amountBatch",intent,[note.edit.patch]);
+      const proof=await signed(observation);
+      const transfer=await prepareQueueTransfer(source,baseline,proof,trust,draft,doc,"user");
+      assert.equal(transfer.status,"ready",transfer.reason);
+      assert.deepEqual(transfer.pending.map(p=>p.edit.patch.baseCommit),[0,1]);
+      const first=await newDocs.commit(transfer.pending[0].edit,"user",async()=>true);
+      assert.equal(first.status,200);
+      const saved=await newDocs.read("multiple");
+      const refreshed=await prepareQueueTransfer(source,baseline,proof,trust,draft,saved,"user",1);
+      assert.equal(refreshed.id,transfer.id);
+      assert.equal(refreshed.verifiedOffset,1);
+      const wrong=await prepareQueueTransfer(source,baseline,proof,trust,draft,saved,"other",1);
+      assert.equal(wrong.reason,"unverified-prefix");
+      const last=await newDocs.commit(refreshed.pending[1].edit,"user",async()=>true);
+      assert.equal(last.status,200);
+      for(const [index,receipt] of [first.receipt,last.receipt].entries()){
+        const pending=transfer.pending[index];
+        assert.deepEqual(receipt,pending.receipt);
+        assert.deepEqual(receipt,refreshed.pending[index].receipt);
+        assert.equal(receipt.commit,index+1);
+        assert.equal(receipt.digest,await hash(pending.edit));
+        assert.equal(receipt.documentId,"multiple");
+        assert.equal(receipt.epoch,"epoch");
+      }
+      assert.deepEqual(structuredClone((await newDocs.read("multiple")).data.entries),[{key:"f17",value:"4"},{key:"f18",value:"memo"}]);
+      writeFileSync("multi.json",JSON.stringify({transfer,refreshed,first:first.receipt,last:last.receipt}));
+    }
+    if(baseline===mixed){
+      const providers=await registryFor(revision);
+      const registered=await buildRevision(source,baseline,providers);
+      assert.equal(registered.providers.policy.routes.filter(r=>r.role==="writer").length,2);
+      const observed=await observeProviders(registered.providers,["orders"],async row=>[row]);
+      const trustedProviders={...trust,providers};
+      const payload=await signed({...observation,releaseId:registered.releaseId,providers:observed});
+      const decision=await reviewDeployment(source,baseline,payload,trustedProviders);
+      assert.equal(decision.status,"checks-passed",decision.reasons.join(","));
+      const separateWriters=structuredClone(providers);
+      separateWriters.bindings.find(b=>b.role==="writer"&&b.side==="current").storage="separate";
+      const incompatible=await buildRevision(source,baseline,separateWriters);
+      assert.ok(incompatible.providers.policy.issues.includes("unshared-writer-boundary"));
+      assert.notEqual(incompatible.releaseId,registered.releaseId);
+      assert.notEqual((await reviewDeployment(source,baseline,payload,{...trust,providers:separateWriters})).status,"checks-passed");
+      const oldDocs=previousApp.documents(edit.persistentId),newDocs=app.documents(edit.persistentId);
+      for(const binding of separateWriters.bindings) if(binding.role==="writer") binding.provider="sameWriter";
+      const splitStore=await buildRevision(source,baseline,separateWriters);
+      assert.ok(splitStore.providers.policy.issues.includes("unshared-writer-boundary"));
+      const from=await oldDocs.initialize("offline","epoch",initial);
+      const target=await newDocs.initialize("offline","epoch",initial);
+      const draft=oldDocs.draft(from,"unsent",intent);
+      const original=JSON.stringify(draft);
+      const proof=await signed(observation);
+      const prepare=(item,doc=target)=>prepareQueueTransfer(source,baseline,proof,trust,item,doc,"user");
+      const invalid=oldDocs.draft(from,"invalid",[{...intent[0],change:{...intent[0].change,values:["51"]}}]);
+      assert.deepEqual(await prepare(invalid),{status:"hold",reason:"invalid-destination-values"});
+      assert.equal((await newDocs.read("offline")).data.commit,0);
+      const transfer=await prepare(draft);
+      assert.equal(transfer.status,"ready",transfer.reason);
+      assert.equal(JSON.stringify(draft),original);
+      assert.equal(JSON.stringify(transfer.original),original);
+      assert.equal(transfer.pending[0].edit.generation,2);
+      assert.deepEqual(transfer.pending[0].edit.patch.changes,structuredClone(draft.edit.patch.changes));
+      assert.deepEqual(transfer.pending[0].edit.reads,["amount"]);
+      assert.equal(transfer.url,after.snapshot.manifest.actions.find(a=>a.action.kind==="edit").transport.action);
+      const unknown=structuredClone(draft);
+      unknown.queue.cursor.attempt=unknown.edit.patch;
+      assert.equal((await prepare(unknown)).reason,"unknown-attempt");
+      const stale=structuredClone(target);
+      stale.data.epoch="replacement";
+      assert.equal((await prepare(draft,stale)).reason,"stale-document");
+      const changed=structuredClone(target);
+      changed.data.entries[0].value="9";
+      assert.equal((await prepare(draft,changed)).status,"hold");
+      const row=structuredClone(target);
+      row.data.rows["items{one}"]="newEpoch";
+      assert.equal((await prepare(draft,row)).status,"hold");
+      const advanced=structuredClone(draft);
+      advanced.queue.cursor.confirmed=1;
+      advanced.queue.cursor.lastCommit=1;
+      assert.equal((await prepare(advanced)).reason,"behind-confirmation");
+      const current=structuredClone(target);
+      current.data.commit=1;
+      const remaining=await prepare(advanced,current);
+      assert.equal(remaining.status,"ready",remaining.reason);
+      assert.equal(remaining.confirmed,1);
+      assert.equal(remaining.pending.length,1);
+      assert.equal(remaining.pending[0].edit.patch.baseCommit,1);
+      const second=oldDocs.draft(from,"next",[{...intent[0],opId:"second"}]);
+      const collision=oldDocs.draft(from,"first",intent,[second.edit.patch]);
+      assert.equal((await prepare(collision)).status,"hold");
+      const denied=await prepareQueueTransfer(source,baseline,{environment,evidence},trust,draft,target,"user");
+      assert.equal(denied.reason,"unapproved-destination");
+      const response=await app.fetch(make(transfer.url,new URLSearchParams({_bc_csrf:"test-token",_bc_request:"unsent",
+        _bc_patch:JSON.stringify(transfer.pending[0].edit)})));
+      assert.equal(response.status,200);
+      assert.deepEqual(await response.json(),transfer.pending[0].receipt);
+      assert.equal((await prepare(draft,await newDocs.read("offline"))).reason,"receipt-reconciliation-required");
+      writeFileSync("offline.json",JSON.stringify({transfer,replacement:await prepare(second),manifest:after.snapshot.manifest}));
+      const editSession=createProjectAnalyzer("incremental");
+      await editSession.review(source,baseline,await signed(observation),trust,scopeFor(mixed));
+      const config=evidence[edit.persistentId];
+      config.recovery.evidence[0].commits=999;
+      assert.equal((await check(observation)).status,"blocked");
+      const replay=await editSession.review(source,baseline,await signed(observation),trust,scopeFor(mixed));
+      assert.equal(replay.review.status,"blocked");
+      assert.deepEqual(replay.stats.templateHits,[post.persistentId]);
+    }
+  }
+});
+
+test("legacy import requires reviewed identities, paused writes and a rollback fence",async()=>{
+  const definition={format:"typehtml-form/5",id:"editForm",retired:[],
+    fields:{f17:{name:"qty",type:"integer",minimum:1,maximum:50,required:true}},
+    actions:{save:{executionVersion:"1",path:"/orders",output:"opaque",patch:true,requestKey:true,documentScope:"saved"}}};
+  const graph=await defineForm(definition);
+  const plan=graph.plans.save;
+  const {persistentId,guard,handler,validator,atomicGroup,provider}=edit;
+  const build="before",analysisId="analyzed";
+  const link={format:"mensor-typehtml/1",formId:definition.id,build,contractDigest:graph.digest,
+    actions:[{actionId:"save",persistentId,actionDigest:plan.digest,path:plan.url,method:"POST",reasons:["edit-patch"]}]};
+  const report={schemaVersion:4,status:"passed",analysisId,actions:[{persistentId,path:plan.url,state:"verified"}]};
+  const reviewed={build,analysisId,generation:1,feature:"orders",retired:[],
+    bindings:[{persistentId,guard,handler,validator,atomicGroup,provider,actionId:"save",fieldIds:{f17:"amount"}}]};
+  const migration=await migrateReviewed({link,report,definition,reviewed});
+  assert.equal(migration.approved,false);
+  assert.equal(migration.routes[0].persistentId,persistentId);
+  assert.notEqual(migration.routes[0].previous,migration.routes[0].next);
+  await assert.rejects(migrateReviewed({link,report,definition,reviewed:{...reviewed,bindings:[]}}));
+  const old=legacyStore();
+  const app=await createReferenceRuntime({...options,manifest:await compileManifest(migration.project),store:memoryStore()});
+  const docs=app.documents(persistentId);
+  for(const id of ["unchanged","changed","uncertain"]){
+    await initialize(old,plan,snapshot(plan,{documentId:id,epoch:"epoch"},initial));
+    await assert.rejects(docs.importPaused(old,plan,id,(await current(old,plan,id)).version));
+    await pauseWrites(old,plan,id);
+    const paused=await current(old,plan,id);
+    const saved=await docs.importPaused(old,plan,id,paused.version);
+    assert.deepEqual(saved.data.entries,paused.snapshot.entries);
+    if(id==="uncertain"){
+      const pending=docs.draft(saved,"interrupted",intent);
+      await assert.rejects(docs.commit(pending.edit,"user",async()=>{throw new Error("lost");},async()=>true),/lost/);
+      assert.ok((await docs.read(id)).pending);
+      await assert.rejects(docs.fenceForRollback(id,saved.legacy.digest),/reconciliation/);
+      assert.equal((await current(old,plan,id)).writer,"paused");
+    }else if(id==="unchanged"){
+      await docs.fenceForRollback(id,saved.legacy.digest);
+      await assert.rejects(docs.read(id));
+      await resumeWrites(old,plan,id);
+      assert.equal((await current(old,plan,id)).writer,"v4");
+    }else{
+      const change=docs.draft(saved,"batch",intent);
+      assert.equal((await docs.commit(change.edit,"user",async()=>true)).status,200);
+      await assert.rejects(docs.fenceForRollback(id,saved.legacy.digest),/reconciliation/);
+      assert.equal((await current(old,plan,id)).writer,"paused");
+    }
+  }
+});
+
+test("one-to-one moves require both owners, real probes and a non-revoked decision",async()=>{
+  const source=structuredClone(order);
+  source.generation=2;
+  source.retired=["orders","orderForm"];
+  source.features[0].id="checkout";
+  const action=source.features[0].actions[0],id=action.persistentId;
+  Object.assign(action,{formId:"checkoutForm",path:"/checkout",name:"pay"});
+  Object.assign(action.fields[0],{name:"amount",wire:"f18"});
+  const revision=await buildRevision(source,order);
+  const {releaseId,moves,before,after}=revision;
+  assert.equal(moves.rows.length,1);
+  const move=moves.rows[0];
+  assert.deepEqual(move.fields,[{id:"quantity",logicalName:{from:"qty",to:"amount"},wire:{from:"f17",to:"f18"}}]);
+  assert.equal(move.from.path,"/orders");
+  assert.equal(move.to.path,"/checkout");
+  const build=after.snapshot.manifest.buildId,environment="ci";
+  const {graph,plan}=await compileAction(action,2);
+  const evidence={[id]:{format:"typehtml-verify/8",build,environment,drafts:[],extensions:{},
+    evidence:[{format:"typehtml-evidence/3",build,environment,contract:graph.digest,action:id,actionDigest:plan.digest,
+      extensions:{},kind:"template",html:after.snapshot.templates[id]}]}};
+  const keys=generateKeyPairSync("ed25519");
+  const pem=pair=>pair.publicKey.export({format:"pem",type:"spki"});
+  const owners=[],approvals=[];
+  for(const feature of ["orders","checkout"]){
+    const pair=generateKeyPairSync("ed25519"),owner=feature+"Lead";
+    owners.push({feature,provider:"shop",owner,publicKey:pem(pair)});
+    const message=await ownerMessage(releaseId,environment,move.moveId,owner);
+    approvals.push({owner,moveId:move.moveId,signature:sign(null,Buffer.from(message),pair.privateKey).toString("base64")});
+  }
+  const trust={environment,observer:"runner",publicKey:pem(keys),owners};
+  const observation=await collectObservation(revision,environment,"runner",evidence,60000,async(stage,entry)=>{
+    const rollback=stage==="rollback";
+    const manifest=(rollback?before:after).snapshot.manifest;
+    const app=await createReferenceRuntime({...options,manifest,handlers:{"buy@1":ctx=>"/receipt/"+(rollback?ctx.input.qty:ctx.input.amount)}});
+    const url=entry.transport.action;
+    if(stage==="registration") assert.match(await (await app.fetch(new Request(origin+url))).text(),/name="f18"/);
+    else {
+      const res=await app.fetch(make(url,"_bc_csrf=test-token&"+(rollback?"f17":"f18")+"=3"));
+      assert.equal(res.status,303);
+      assert.equal(res.headers.get("location"),"/receipt/3");
+    }
+    return "passed";
+  },async(issuer,receiver)=>{
+    const {plan}=await compileAction(issuer.action,issuer.writerGeneration);
+    const field=issuer.action.fields[0];
+    const parsed=decode(plan,[{key:field.wire,value:"3"}]);
+    assert.deepEqual(parsed.issues,[]);
+    const dest=receiver.action.fields.find(f=>f.id===field.id);
+    const manifest=(receiver.writerGeneration===1?before:after).snapshot.manifest;
+    const app=await createReferenceRuntime({...options,manifest,handlers:{"buy@1":ctx=>"/receipt/"+ctx.input[dest.name]}});
+    const res=await app.fetch(make(receiver.transport.action,"_bc_csrf=test-token&"+dest.wire+"="+parsed.value[field.name]));
+    assert.equal(res.status,303);
+    assert.equal(res.headers.get("location"),"/receipt/3");
+    return "passed";
+  });
+  const input={environment,evidence,observation,approvals,
+    signature:sign(null,Buffer.from(await hash(observation)),keys.privateKey).toString("base64")};
+  const review=(patch={},config={})=>reviewRelease(source,order,{...input,...patch},{...trust,...config});
+  for(const revoked of [[],[move.moveId]]){
+    const {manifest}=await selectRouting(source,order,input,{...trust,revoked});
+    const active=await createReferenceRuntime({...options,manifest});
+    const oldUrl=origin+before.snapshot.manifest.actions[0].transport.action;
+    const newUrl=origin+after.snapshot.manifest.actions[0].transport.action;
+    assert.equal((await active.fetch(new Request(oldUrl))).status,revoked.length?200:404);
+    assert.equal((await active.fetch(new Request(newUrl))).status,revoked.length?404:200);
+  }
+  const pass=await review();
+  const cachedMove=createProjectAnalyzer("incremental");
+  const moveScope=scopeFor(source);
+  assert.deepEqual((await cachedMove.review(source,order,input,trust,moveScope)).review,pass);
+  const revoked=await cachedMove.review(source,order,input,{...trust,revoked:[move.moveId]},moveScope);
+  assert.equal(revoked.review.status,"blocked");
+  assert.deepEqual(revoked.stats.templateHits,[id]);
+  assert.equal(pass.rollout.ready,true);
+  assert.equal(pass.rollout.matrix[0].oldToNew,"map-by-id");
+  assert.equal(pass.rollout.matrix[0].newToOld,"map-by-id");
+  const oldPath=before.snapshot.manifest.actions[0].transport.action;
+  const newPath=after.snapshot.manifest.actions[0].transport.action;
+  let permitted=true,csrf="test-token",useNew=false;
+  const calls=[];
+  const registrations=(generation,name)=>({
+    guards:{"member@1":ctx=>permitted&&ctx.principal==="live"&&Object.hasOwn(ctx.input,name)},
+    validators:{"stock@1":ctx=>ctx.input[name]!==2},
+    handlers:{"buy@1":ctx=>{calls.push([generation,ctx.input[name]]);return "/receipt/"+ctx.input[name];}}
+  });
+  const settings={origin,authenticate:()=>({principal:"live",csrf}),canary:()=>useNew,
+    previous:registrations(1,"qty"),current:registrations(2,"amount")};
+  const start=(proof=input)=>createRolloutRuntime(source,order,proof,trust,settings);
+  for(const cross of [[],[{action:id,oldToNew:"failed",newToOld:"passed"}],[{action:id,oldToNew:"passed",newToOld:"manual"}]]){
+    const obs={...observation,cross};
+    const patch={observation:obs,signature:sign(null,Buffer.from(await hash(obs)),keys.privateKey).toString("base64")};
+    const decision=await review(patch);
+    assert.equal(decision.rollout.ready,false);
+    if(cross[0]?.oldToNew==="failed") assert.equal(decision.status,"blocked");
+    await assert.rejects(start({...input,...patch}),/verified POST matrix/);
+  }
+  await assert.rejects(start({...input,approvals:[]}),/verified POST matrix/);
+  const live=await start();
+  const get=path=>live.fetch(new Request(origin+path));
+  const send=(path,wire,value)=>live.fetch(make(path,"_bc_csrf=test-token&"+wire+"="+value));
+  assert.equal((await get(oldPath)).status,200);
+  assert.equal((await get(newPath)).status,409);
+  assert.throws(()=>live.advance("active"));
+  live.advance("canary");
+  for(const receiver of [1,2]){
+    useNew=receiver===2;
+    for(const [path,wire] of [[oldPath,"f17"],[newPath,"f18"]]){
+      const response=await send(path,wire,"12");
+      assert.equal(response.status,303);
+      assert.deepEqual(calls.splice(0),[[receiver,12]]);
+    }
+  }
+  live.advance("active");
+  assert.equal((await get(oldPath)).status,409);
+  assert.equal((await get(newPath)).status,200);
+  permitted=false;
+  assert.equal((await send(oldPath,"f17","3")).status,403);
+  permitted=true;
+  csrf="rotated";
+  assert.equal((await send(oldPath,"f17","3")).status,403);
+  csrf="test-token";
+  assert.equal((await send(oldPath,"f18","3")).status,400);
+  const invalid=await send(oldPath,"f17","2");
+  assert.equal(invalid.status,422);
+  assert.match(await invalid.text(),/name="f17" value="2"/);
+  assert.deepEqual(calls,[]);
+  live.advance("stop-issuing");
+  assert.equal((await get(newPath)).status,409);
+  assert.equal((await get(oldPath)).status,200);
+  live.advance("drain");
+  const flight=send(newPath,"f18","5");
+  assert.throws(()=>live.advance("restored"),/busy/);
+  assert.equal((await flight).status,303);
+  assert.deepEqual(calls.splice(0),[[1,5]]);
+  live.advance("restored");
+  assert.equal((await send(newPath,"f18","5")).status,409);
+  const settled=await start();
+  for(const phase of ["canary","active","settled"]) settled.advance(phase);
+  assert.equal((await submit(settled,oldPath,"3")).status,409);
+  assert.deepEqual(calls,[]);
+  writeFileSync("rollout.json",JSON.stringify({source,order,input,trust,oldPath,newPath}));
+  assert.equal(pass.status,"checks-passed",JSON.stringify(pass.reasons));
+  assert.equal(pass.routing.generation,2);
+  assert.deepEqual(pass.transfers[0].owners,["ordersLead","checkoutLead"]);
+  for(const [result,status] of [
+    [await review({approvals:approvals.slice(1)}),"hold"],
+    [await review({approvals:[...approvals,approvals[0]]}),"blocked"],
+    [await review({approvals:[approvals[0],{...approvals[1],signature:approvals[0].signature}]}),"blocked"],
+    [await review({},{revoked:[move.moveId]}),"blocked"],
+    [await review({},{owners:[...owners,owners[0]]}),"blocked"],
+    [await review({evidence:{}}),"hold"]
+  ]){
+    assert.equal(result.status,status);
+    assert.equal(result.routing.buildId,before.snapshot.manifest.buildId);
+  }
+  mkdirSync("move",{recursive:true});
+  for(const [name,value] of Object.entries({source,order,input})) writeFileSync("move/"+name+".json",JSON.stringify(value));
+  writeFileSync("move.pem",trust.publicKey);
+  for(const revoked of [[],[move.moveId]]){
+    writeFileSync("owners.json",JSON.stringify({owners,revoked}));
+    for(const command of ["review","rollout"]){
+      const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js",command,
+        "move/source.json","move/order.json","move/input.json"],{encoding:"utf8",env:{...process.env,
+        MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:"runner",MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/move.pem",
+        MENSOR_OWNERS_FILE:process.cwd()+"/owners.json"}});
+      assert.equal(cli.status,revoked.length?1:0,cli.stdout+cli.stderr);
+      if(command==="review") assert.equal(JSON.parse(cli.stdout).routing.generation,revoked.length?1:2);
+      else assert.equal(JSON.parse(cli.stdout).rollout.ready,!revoked.length);
+    }
+  }
+});
+
+test("names never revive retired identities or authorize a wire collision",async()=>{
+  const source=structuredClone(order);
+  source.generation=2;
+  const a=source.features[0].actions[0];
+  a.fields[0].name="amount";
+  const renamed=await buildRevision(source,order);
+  assert.equal(renamed.moves.rows[0].fields[0].wire,null);
+  assert.equal(renamed.moves.rows[0].status,"review");
+  const external=structuredClone(order);
+  Object.assign(external.features[0].actions[0],{kind:"external",formId:null,fields:[]});
+  const held=await buildRevision({...external,generation:2},external);
+  assert.deepEqual(held.rollout.forward,[]);
+  assert.ok(held.rollout.manual.length);
+  const externalReview=await reviewRelease({...external,generation:2},external,{environment:"ci",evidence:{}},
+    {environment:"ci",observer:"runner",publicKey:"unused"});
+  assert.equal(externalReview.status,"hold");
+  assert.equal(externalReview.rollout.ready,false);
+  const renamedEdit=structuredClone(mixed);
+  renamedEdit.generation=2;
+  renamedEdit.features[0].actions[1].fields[0].name="amount";
+  assert.equal((await buildRevision(renamedEdit,mixed)).moves.rows[0].status,"manual");
+  assert.deepEqual(renamed.moves.created,[]);
+  source.retired=[post.persistentId,post.formId,"quantity"];
+  a.persistentId="act_00000003";
+  a.formId="replacement";
+  a.fields[0].id="count";
+  const replaced=await buildRevision(source,order);
+  assert.deepEqual(replaced.moves,{created:[a.persistentId],retired:[post.persistentId],rows:[]});
+  await assert.rejects(buildRevision({...order,generation:3},source),/Retired identity/);
+  const base=structuredClone(order);
+  base.features[0].actions[0].fields.push({...post.fields[0],id:"extra",name:"extraQty",wire:"f18"});
+  const swapped=structuredClone(base);
+  swapped.generation=2;
+  const fields=swapped.features[0].actions[0].fields;
+  fields[0].wire="f18";
+  fields[1].wire="f17";
+  assert.equal((await buildRevision(swapped,base)).moves.rows[0].status,"conflict");
+});
+
+const postEdit=(request,lookup=false)=>new URLSearchParams({_bc_csrf:"test-token",_bc_request:request.patch.batchId,
+  _bc_patch:JSON.stringify(request),...(lookup?{_bc_receipt:"lookup"}:{})}).toString();
+const provider=async(generation,name)=>{
+  const project=structuredClone(mixed);
+  project.generation=generation;
+  project.features[0].actions[1].provider=name;
+  return compileManifest(project);
+};
+const actionPath=manifest=>manifest.actions.find(e=>e.action.persistentId===edit.persistentId).transport.action;
+const database=async file=>process.versions.bun?new (await import("bun:sqlite")).Database(file):
+  new (await import("node:sqlite")).DatabaseSync(file);
+
+test("read-only receipt access, replay, revocation and writer A to B to A",async()=>{
+  const db=await database(":memory:");
+  try{
+    for(const backing of [memoryStore(),sqliteStore(db)]){
+      let actor="user",allowed=true,canRead=true,executions=0,loads=0;
+      const store={...backing,load(key){loads++;return backing.load(key);}};
+      const start=(manifest,mode="replay")=>createReferenceRuntime({...options,manifest,store,
+        authenticate:()=>({principal:actor,csrf:"test-token"}),guards:{"member@1":()=>allowed},
+        receipts:{mode,authorize:ctx=>canRead&&ctx.documentId==="ticket"&&ctx.epoch==="epoch"},
+        handlers:{...options.handlers,"edit@1":()=>{executions++;return true;}}});
+      const a=await start(await provider(1,"shop"));
+      const docs=a.documents(edit.persistentId);
+      const base=await docs.initialize("ticket","epoch",initial);
+      const change=docs.draft(base,"once",intent).edit;
+      const submit=(app,payload=change,lookup=false)=>app.fetch(make(actionPath(app.manifest),postEdit(payload,lookup)));
+      const readOnly=await start(a.manifest,"lookup");
+      assert.equal((await submit(readOnly,change,true)).status,409);
+      assert.equal((await docs.read("ticket")).revision,0);
+      const raced=await Promise.all([submit(a),submit(a)]);
+      assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+      const receipt=await raced.find(r=>r.status===200).json();
+      assert.equal(executions,1);
+      loads=0;
+      assert.deepEqual(await (await submit(a)).json(),receipt);
+      assert.equal(loads,2,"replay reads the document once and rechecks its revision after authorization");
+      assert.equal(executions,1);
+      assert.deepEqual(await (await submit(readOnly,change,true)).json(),receipt);
+      assert.equal((await submit(readOnly)).status,409);
+      const altered=structuredClone(change);
+      altered.patch.changes[0].change.values=["5"];
+      assert.equal((await submit(a,altered)).status,409);
+      const wrongEpoch=structuredClone(change);
+      wrongEpoch.patch.epoch="replacement";
+      assert.equal((await submit(a,wrongEpoch)).status,409);
+      actor="other";
+      assert.equal((await submit(a)).status,409);
+      actor="user";
+      for(const lookup of [false,true]){
+        allowed=false;
+        const denied=await submit(a,change,lookup);
+        assert.equal(denied.status,403);
+        assert.equal(await denied.text(),"");
+        allowed=true;
+        canRead=false;
+        assert.equal((await submit(a,change,lookup)).status,403);
+        canRead=true;
+      }
+      let old=a;
+      for(const [generation,name] of [[2,"warehouse"],[3,"shop"]]){
+        const prior=old.documents(edit.persistentId);
+        const paused=await prior.pauseWriter("ticket");
+        assert.deepEqual(await prior.pauseWriter("ticket"),paused);
+        const snapshot=await store.load(JSON.stringify(["saved","ticket"]));
+        const branch=await branchReceipts(edit.persistentId,[snapshot]);
+        assert.deepEqual(branch.receipts,[{operation:await operationId("user","once"),digest:receipt.digest}]);
+        assert.equal(reconcileBranches([branch.action],[branch]),"passed");
+        await assert.rejects(branchReceipts(edit.persistentId,[{...snapshot,pending:{digest:receipt.digest}}]));
+        assert.equal((await submit(old)).status,409);
+        const next=await start(await provider(generation,name));
+        const writer=next.documents(edit.persistentId);
+        await assert.rejects(writer.adoptWriter("ticket",old.manifest,"wrong"));
+        const adopted=await writer.adoptWriter("ticket",old.manifest,paused.digest);
+        assert.equal(adopted.generation,generation);
+        assert.equal((await submit(old)).status,409);
+        assert.deepEqual(await (await submit(next)).json(),receipt);
+        const wrapped={...change,generation,planId:adopted.planId,patch:{...change.patch,contractDigest:adopted.planId}};
+        assert.deepEqual(await (await submit(next,wrapped,true)).json(),receipt);
+        assert.equal((await submit(next,altered)).status,409);
+        assert.equal((await writer.read("ticket")).data.commit,1);
+        assert.equal(executions,1);
+        old=next;
+      }
+      const latest=old.documents(edit.persistentId);
+      const doc=await latest.read("ticket");
+      const next=latest.draft(doc,"two",[{...intent[0],opId:"new"}]).edit;
+      assert.equal((await submit(old,next)).status,200);
+      assert.deepEqual(await (await submit(old)).json(),receipt);
+      assert.equal(executions,2);
+      const saved=await latest.read("ticket");
+      assert.equal(saved.receipts.length,2);
+      const corrupted=structuredClone(saved);
+      corrupted.receipts[0].actor="other";
+      assert.equal(await store.exchange(JSON.stringify(["saved","ticket"]),saved,corrupted),true);
+      actor="other";
+      assert.equal((await submit(old)).status,409);
+    }
+  }finally{db.close();}
+});
+
+test("SQLite process exits around commit and reply never repeat a confirmed edit",async()=>{
+  const manifest=await provider(1,"shop"),path=actionPath(manifest);
+  for(const point of ["before-save","after-save","before-response","after-response"]){
+    const file=(process.versions.bun?"bun":"node")+"-"+point+".sqlite";
+    const initialDb=await database(file);
+    const initialApp=await createReferenceRuntime({...options,manifest,store:sqliteStore(initialDb)});
+    const docs=initialApp.documents(edit.persistentId);
+    const state=await docs.initialize("ticket","epoch",initial);
+    const request=docs.draft(state,"lost",intent).edit;
+    const body=postEdit(request);
+    initialDb.close();
+    writeFileSync(file+".json",JSON.stringify({manifest,path,body}));
+    const child=spawnSync(process.execPath,["crash.mjs",file,point],{encoding:"utf8",timeout:20000});
+    assert.equal(child.status,71,point+child.stderr);
+    const db=await database(file);
+    try{
+      let executions=0;
+      const start=manifest=>createReferenceRuntime({...options,manifest,store:sqliteStore(db),
+        receipts:{mode:"replay",authorize:()=>true},handlers:{...options.handlers,"edit@1":()=>{executions++;return true;}}});
+      const app=await start(manifest);
+      const writer=app.documents(edit.persistentId);
+      const res=await app.fetch(make(path,body));
+      assert.equal(executions,0);
+      if(point==="before-save"){
+        assert.equal(res.status,409);
+        assert.equal((await writer.read("ticket")).data.commit,0);
+        const paused=await writer.pauseWriter("ticket");
+        const next=await start(await provider(2,"shop"));
+        const other=next.documents(edit.persistentId);
+        await assert.rejects(other.adoptWriter("ticket",manifest,paused.digest));
+        const restored=await other.adoptWriter("ticket",manifest,paused.digest,paused.interrupted.digest);
+        assert.equal(restored.data.commit,0);
+        assert.equal((await next.fetch(make(path,body))).status,409);
+      }else{
+        assert.equal(res.status,200);
+        const saved=await writer.read("ticket");
+        assert.equal(saved.data.commit,1);
+        assert.equal(saved.receipts.length,1);
+        assert.deepEqual(await res.json(),saved.receipts[0]);
+      }
+    }finally{db.close();}
+  }
+});
+
+function successor(id,wire,name,sources){
+  return {...post,persistentId:id,name,formId:name+"Form",path:"/"+name,handler:name+"@1",
+    fields:[{...post.fields[0],id:name+"Field",wire,name}],
+    predecessors:sources.map(([a])=>a.persistentId),
+    inheritance:sources.map(([a,intent])=>({from:a.persistentId,intent,fields:[{from:a.fields[0].id,to:name+"Field"}]}))};
+}
+function replaceActions(base,actions){
+  const retired=[...base.retired,...base.features[0].actions.flatMap(a=>[a.persistentId,a.formId,...a.fields.map(f=>f.id)])];
+  return {...base,generation:base.generation+1,retired,features:[{...base.features[0],actions}]};
+}
+const save=successor("act_00000021","f21","save",[[post,"draft"]]);
+const final=successor("act_00000022","f22","final",[[post,"publish"]]);
+const split=replaceActions(order,[save,final]);
+const joined=successor("act_00000023","f23","purchase",[[save,"continue"],[final,"continue"]]);
+const merge=replaceActions(split,[joined]);
+
+test("succession rejects cycles, reused identities and ambiguous field ownership before execution",async()=>{
+  const duplicate=structuredClone(split);
+  duplicate.features[0].actions[1].inheritance[0].intent="draft";
+  const ambiguous=await buildRevision(duplicate,order);
+  assert.equal(ambiguous.succession.complete,false);
+  assert.ok(ambiguous.succession.issues.some(reason=>reason.endsWith("ambiguous-intent")));
+  const stolen=structuredClone(split);
+  stolen.features[0].actions[0].inheritance[0].fields[0].from="unowned";
+  assert.equal((await buildRevision(stolen,order)).succession.complete,false);
+  const reused=structuredClone(merge);
+  reused.features[0].actions[0].persistentId=post.persistentId;
+  await assert.rejects(buildRevision(reused,split),/retired/);
+  const cycle=structuredClone(split);
+  for(const [i,a] of cycle.features[0].actions.entries()){
+    const parent=cycle.features[0].actions[1-i].persistentId;
+    a.predecessors=[parent];a.inheritance[0].from=parent;
+  }
+  await assert.rejects(buildRevision(cycle,order),/cyclic/);
+  const unrelated=structuredClone(merge);
+  unrelated.features[0].actions[0].predecessors=[];
+  delete unrelated.features[0].actions[0].inheritance;
+  assert.equal((await buildRevision(unrelated,split)).succession.complete,false);
+});
+
+test("signed split and rejoin deliver once, reconcile both histories and preserve the original routes",async()=>{
+  const keys=generateKeyPairSync("ed25519"),owner=generateKeyPairSync("ed25519");
+  const pem=pair=>pair.publicKey.export({format:"pem",type:"spki"});
+  const environment="ci",observer="runner";
+  const trust={environment,observer,publicKey:pem(keys),
+    owners:[{feature:"orders",provider:"shop",owner:"lead",publicKey:pem(owner)}]};
+  const db=await database(":memory:");
+  try{
+    const claim=sqliteClaims(db);
+    const calls=[];
+    let decision,allowed=true;
+    const regs=project=>({guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
+      handlers:Object.fromEntries(project.features[0].actions.map(a=>[a.handler,ctx=>{
+        assert.equal(ctx.action,a.persistentId);
+        calls.push([ctx.action,ctx.input[a.fields[0].name]]);
+        return "/receipt/"+ctx.input[a.fields[0].name];
+      }]))});
+    for(const [baseline,source] of [[order,split],[split,merge]]){
+      const rev=await buildRevision(source,baseline);
+      assert.equal(rev.succession.complete,true);
+      assert.equal(rev.succession.edges.length,2);
+      const before=rev.before.snapshot.manifest,after=rev.after.snapshot.manifest;
+      const previous=regs(baseline),current=regs(source);
+      current.guards["member@1"]=()=>allowed;
+      const config={origin,authenticate:options.authenticate,previous,current,claim,identify:()=>decision};
+      const old=await createReferenceRuntime({...options,...previous,manifest:before});
+      const next=await createReferenceRuntime({...options,...current,manifest:after});
+      const evidence={},build=after.buildId;
+      for(const entry of after.actions){
+        const {action:a,graphId:contract,planId:actionDigest}=entry,action=a.persistentId;
+        evidence[action]={format:"typehtml-verify/8",build,environment,drafts:[],extensions:{},
+          evidence:[{format:"typehtml-evidence/3",build,environment,action,contract,actionDigest,
+            extensions:{},kind:"template",html:rev.after.snapshot.templates[action]}]};
+      }
+      const send=(app,e)=>app.fetch(make(e.transport.action,"_bc_csrf=test-token&"+e.action.fields[0].wire+"=7"));
+      const receipts=db.prepare("SELECT operation,digest FROM mensor_claims_v1").all();
+      const branches=rev.succession.sources.map(action=>({action,receipts:structuredClone(receipts)}));
+      const observation=await collectObservation(rev,environment,observer,evidence,120000,async(stage,e)=>{
+        const app=stage==="rollback"?old:next;
+        const response=stage==="registration"?await app.fetch(new Request(origin+e.transport.action)):await send(app,e);
+        return response.status===(stage==="registration"?200:303)?"passed":"failed";
+      },async(issuer,target,intent)=>{
+        assert.ok(rev.succession.edges.some(e=>e.intent===intent&&e.source===issuer.action.persistentId&&e.id===target.action.persistentId));
+        const response=await send(next,target);
+        assert.equal(response.headers.get("location"),"/receipt/7");
+        return "passed";
+      },branches);
+      const approvals=[];
+      for(const edge of rev.succession.edges){
+        const msg=await ownerMessage(rev.releaseId,environment,edge.moveId,"lead");
+        approvals.push({moveId:edge.moveId,owner:"lead",signature:sign(null,Buffer.from(msg),owner.privateKey).toString("base64")});
+      }
+      const signed=async obs=>({environment,evidence,approvals,observation:obs,
+        signature:sign(null,Buffer.from(await hash(obs)),keys.privateKey).toString("base64")});
+      const input=await signed(observation);
+      const registry=await registryFor(rev);
+      const scoped=await buildRevision(source,baseline,registry);
+      const scopedTrust={...trust,providers:registry};
+      const observedRoutes=await observeProviders(scoped.providers,scoped.marker.order.forward,async e=>[e]);
+      const scopedInput=await signed({...observation,releaseId:scoped.releaseId,providers:observedRoutes});
+      assert.equal((await reviewDeployment(source,baseline,scopedInput,scopedTrust)).status,"blocked");
+      scopedInput.approvals=await Promise.all(scoped.succession.edges.map(async edge=>{
+        const msg=await ownerMessage(scoped.releaseId,environment,edge.moveId,"lead");
+        return {moveId:edge.moveId,owner:"lead",signature:sign(null,Buffer.from(msg),owner.privateKey).toString("base64")};
+      }));
+      const providerDecision=await reviewDeployment(source,baseline,scopedInput,scopedTrust);
+      assert.equal(providerDecision.status,"checks-passed",providerDecision.reasons.join(","));
+      assert.deepEqual([...new Set(providerDecision.routing.map(row=>row.action))],rev.succession.targets);
+      if(source===split) writeFileSync("split.json",JSON.stringify({source,baseline,input,trust}));
+      const review=await reviewRelease(source,baseline,input,trust);
+      assert.equal(review.status,"checks-passed",review.reasons.join(","));
+      assert.equal(review.rollout.ready,false);
+      const missing=structuredClone(observation);
+      missing.succession.branches.pop();
+      assert.equal((await reviewRelease(source,baseline,await signed(missing),trust)).status,"hold");
+      const failed=structuredClone(observation);
+      failed.succession.edges[0].rollback="failed";
+      assert.equal((await reviewRelease(source,baseline,await signed(failed),trust)).status,"blocked");
+      await assert.rejects(createSuccessionRuntime(source,baseline,{...input,approvals:approvals.slice(1)},trust,config));
+      if(source===merge){
+        const conflict=structuredClone(observation);
+        conflict.succession.branches[1].receipts[0].digest=await hash("different");
+        assert.equal((await reviewRelease(source,baseline,await signed(conflict),trust)).status,"blocked");
+      }
+      calls.length=0;
+      const app=await createSuccessionRuntime(source,baseline,input,trust,config);
+      decision=null;
+      assert.equal((await send(app,before.actions[0])).status,409);
+      if(source===split){
+        const isolated=await database(":memory:");
+        try{
+          const shared={intent:"draft",batch:"original"};
+          let original;
+          const guarded=await createSuccessionRuntime(source,baseline,input,trust,{
+            ...config,claim:sqliteClaims(isolated),identify:ctx=>{original=ctx;return shared;},
+            current:{...current,guards:{"member@1":async()=>{
+              shared.batch="later";
+              shared.intent="publish";
+              return true;
+            }}}
+          });
+          assert.equal((await send(guarded,before.actions[0])).status,303);
+          const receipt=isolated.prepare("SELECT operation,digest FROM mensor_claims_v1").get();
+          assert.equal(receipt.operation,await operationId("user","original"));
+          assert.equal(receipt.digest,await hash([original.action,"draft",original.input]));
+          assert.equal((await send(guarded,before.actions[0])).status,303);
+          shared.intent="draft";
+          shared.batch="original";
+          assert.equal((await send(guarded,before.actions[0])).status,409);
+          assert.deepEqual(calls,[[save.persistentId,7],[final.persistentId,7]]);
+          calls.length=0;
+        }finally{isolated.close();}
+        decision={intent:"draft",batch:"first"};
+        assert.equal((await send(app,after.actions[1])).status,409);
+        allowed=false;
+        assert.equal((await send(app,before.actions[0])).status,403);
+        allowed=true;
+        assert.equal(calls.length,0);
+        assert.equal((await send(app,before.actions[0])).status,303);
+        decision={intent:"publish",batch:"first"};
+        assert.equal((await send(app,before.actions[0])).status,409);
+        decision={intent:"publish",batch:"second"};
+        assert.equal((await send(app,before.actions[0])).status,303);
+        assert.deepEqual(calls,[[save.persistentId,7],[final.persistentId,7]]);
+      }else{
+        const independent=await database(":memory:");
+        try{
+          const fresh=await createSuccessionRuntime(source,baseline,input,trust,{...config,claim:sqliteClaims(independent)});
+          decision={intent:"continue",batch:"first"};
+          assert.equal((await send(fresh,before.actions[0])).status,409);
+          assert.equal(calls.length,0);
+        }finally{independent.close();}
+        decision={intent:"continue",batch:"merged"};
+        const responses=await Promise.all(before.actions.map(e=>send(app,e)));
+        assert.deepEqual(responses.map(r=>r.status).sort(),[303,409]);
+        assert.deepEqual(calls,[[joined.persistentId,7]]);
+      }
+      const count=calls.length;
+      const recoveryDb=await database(":memory:");
+      try{
+        const target=source===split?save:joined;
+        const identity={intent:source===split?"draft":"continue",batch:"interrupted"};
+        const failure=new Error("Handler lost its reply");
+        let executions=0;
+        const recovering=await createSuccessionRuntime(source,baseline,input,trust,{
+          ...config,claim:sqliteClaims(recoveryDb),identify:()=>identity,
+          current:{...current,handlers:{...current.handlers,[target.handler]:async ctx=>{
+            assert.equal(++executions,1);
+            assert.equal(ctx.action,target.persistentId);
+            assert.throws(()=>recovering.rollback(),/Drain submissions/);
+            const duplicate=await send(recovering,before.actions.at(-1));
+            assert.equal(duplicate.status,409);
+            assert.throws(()=>recovering.rollback(),/Drain submissions/);
+            throw failure;
+          }}}
+        });
+        await assert.rejects(send(recovering,before.actions[0]),error=>error===failure);
+        recovering.rollback();
+        assert.equal((await send(recovering,after.actions[0])).status,404);
+        assert.equal((await send(recovering,before.actions[0])).status,409);
+        assert.equal(executions,1);
+        assert.equal(calls.length,count);
+      }finally{recoveryDb.close();}
+      app.rollback();
+      assert.equal((await send(app,before.actions[0])).status,409);
+      assert.equal(calls.length,count);
+      assert.equal((await send(app,after.actions[0])).status,404);
+      decision={intent:"restore",batch:"restored"+source.generation};
+      assert.equal((await send(app,before.actions[0])).status,303);
+      assert.deepEqual(calls.at(-1),[before.actions[0].action.persistentId,7]);
+    }
+  }finally{db.close();}
+});
+
+async function registryFor(revision,dependencies=[]){
+  const bindings=[];
+  for(const {side,action,role} of revision.providers.slots){
+    bindings.push({side,action,role,provider:side+"_"+role,authority:await hash([action,side,role]),
+      recovery:await hash([action,side,role,"backup"]),storage:role==="writer"?"ordersDb":null});
+  }
+  return {schemaVersion:1,bindings,dependencies};
+}
+
+test("partial providers require signed full coverage and reverse dependent groups only",async()=>{
+  const baseline={...order,features:["stock","billing","search","tracking"].map((id,i)=>({version:3,id,
+    actions:[{...post,persistentId:"act_0000003"+i,formId:id+"Form",path:"/"+id,atomicGroup:id,
+      fields:[{...post.fields[0],id:id+"Value"}]}]}))};
+  const source={...baseline,generation:2},environment="ci",observer="runner";
+  const initial=await buildRevision(source,baseline);
+  const providers=await registryFor(initial,[{group:"billing",requires:"stock"}]);
+  const keys=generateKeyPairSync("ed25519");
+  const trust={observer,environment,providers,publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
+  const revision=await buildRevision(source,baseline,providers);
+  assert.deepEqual(revision.marker.order.forward,["search","stock","billing","tracking"]);
+  const {before,after}=revision;
+  assert.equal(after.snapshot.manifest.buildId,initial.after.snapshot.manifest.buildId);
+  assert.notEqual(revision.releaseId,initial.releaseId);
+  const previous=await createReferenceRuntime({...options,manifest:before.snapshot.manifest});
+  const next=await createReferenceRuntime({...options,manifest:after.snapshot.manifest});
+  const build=next.manifest.buildId,evidence={};
+  for(const entry of next.manifest.actions){
+    const action=entry.action.persistentId;
+    evidence[action]={format:"typehtml-verify/8",build,environment,drafts:[],extensions:{},
+      evidence:[{format:"typehtml-evidence/3",build,environment,action,contract:entry.graphId,actionDigest:entry.planId,
+        extensions:{},kind:"template",html:after.snapshot.templates[action]}]};
+  }
+  const observation=await collectObservation(revision,environment,observer,evidence,120000,async(stage,entry)=>{
+    const app=stage==="rollback"?previous:next;
+    const res=stage==="registration"?await app.fetch(new Request(origin+entry.transport.action)):await submit(app,entry.transport.action,"3");
+    return res.status===(stage==="registration"?200:303)?"passed":"failed";
+  });
+  const signed=async o=>({environment,evidence,observation:o,
+    signature:sign(null,Buffer.from(await hash(o)),keys.privateKey).toString("base64")});
+  const routes=revision.providers.policy.routes;
+  const probe=async slot=>routes.filter(row=>row.action===slot.action&&row.role===slot.role&&row.side===slot.side);
+  const full=await observeProviders(revision.providers,revision.marker.order.forward,probe);
+  const fullProof=await signed({...observation,providers:full});
+  assert.equal((await reviewRelease(source,baseline,fullProof,trust)).status,"checks-passed");
+  const subset=await observeProviders(revision.providers,["search","stock","billing"],probe);
+  const partial=await signed({...observation,providers:subset});
+  const assess=async proof=>reviewDeployment(source,baseline,proof,trust);
+  const decision=await assess(partial);
+  const session=createProjectAnalyzer("incremental");
+  const incremental=(input,config=trust)=>session.reviewDeployment(source,baseline,input,config,scopeFor(source));
+  assert.deepEqual((await incremental(partial)).review,decision);
+  assert.equal((await incremental(partial)).stats.templateHits.length,4);
+  const lost=structuredClone(subset);
+  lost.routes.pop();
+  const degraded=await signed({...observation,providers:lost});
+  assert.deepEqual((await incremental(degraded)).review,await assess(degraded));
+  assert.equal((await incremental(degraded)).review.status,"hold");
+  assert.equal(decision.status,"checks-passed",decision.reasons.join(","));
+  assert.equal(decision.deployment.fullStatus,"checks-passed");
+  assert.equal(decision.routing.length,12);
+  for(const row of decision.routing) assert.equal(row.side,row.group==="tracking"?"baseline":"current");
+  assert.equal((await reviewRelease(source,baseline,partial,trust)).status,"hold");
+  assert.equal((await assess(await signed(observation))).status,"hold");
+  for(const [change,status] of [
+    [p=>p.routes.pop(),"hold"],
+    [p=>p.routes.push(p.routes[0]),"blocked"],
+    [p=>p.routes[0].provider="other","blocked"],
+    [p=>p.routes[1].authority="0".repeat(64),"blocked"],
+    [p=>p.routes.at(-1).recovery="1".repeat(64),"blocked"],
+    [p=>p.routes[0].url="/wrong","blocked"],
+    [p=>p.routes.reverse(),"blocked"],
+    [p=>p.forward.reverse(),"blocked"],
+    [p=>p.rollback.reverse(),"blocked"],
+    [p=>{p.forward=["billing"];p.rollback=["billing"];},"hold"]
+  ]){
+    const modified=structuredClone(subset);
+    change(modified);
+    const result=await assess(await signed({...observation,providers:modified}));
+    assert.equal(result.status,status,result.reasons.join(","));
+    assert.ok(result.routing.every(row=>row.side==="baseline"));
+  }
+  const noRegistration=structuredClone(observation);
+  noRegistration.results.at(-1).registration="failed";
+  assert.equal((await assess(await signed({...noRegistration,providers:subset}))).status,"blocked");
+  const stale=structuredClone(providers);
+  stale.bindings[0].authority=await hash("other grant");
+  const reassessed=await incremental(partial,{...trust,providers:stale});
+  assert.notEqual(reassessed.review.status,"checks-passed");
+  assert.deepEqual(reassessed.stats.after.checked,baseline.features.slice(0,2).map(f=>f.actions[0].persistentId));
+  assert.notEqual((await reviewDeployment(source,baseline,partial,{...trust,providers:stale})).status,"checks-passed");
+  const cycle=structuredClone(providers);
+  cycle.dependencies.push({group:"stock",requires:"billing"});
+  assert.ok((await buildRevision(source,baseline,cycle)).providers.policy.issues.includes("cyclic-dependency"));
+  const live=new Map(revision.marker.order.forward.map(group=>[group,routes.filter(r=>r.group===group&&r.side==="baseline")]));
+  let fail=false,failRestore=false;
+  const events=[];
+  const adapter={inspect:async group=>live.get(group),replace:async(group,expected,target)=>{
+    assert.deepEqual(live.get(group),expected);
+    const side=target[0].side;
+    events.push(group+"-"+side);
+    live.set(group,target);
+    if(fail&&group==="billing"&&side==="current") throw new Error("lost acknowledgement");
+    if(failRestore&&side==="baseline") throw new Error("rollback interrupted");
+  }};
+  const start=()=>createProviderDeployment(source,baseline,partial,trust,adapter);
+  const controller=await start();
+  const original=live.get("tracking");
+  live.set("tracking",original.slice(1));
+  await assert.rejects(controller.activate(),/Unexpected provider state/);
+  assert.deepEqual(events,[]);
+  live.set("tracking",original);
+  const loading=controller.activate();
+  await assert.rejects(controller.activate(),/busy/);
+  assert.deepEqual((await loading).active,subset.forward);
+  assert.equal(live.get("tracking")[0].side,"baseline");
+  assert.deepEqual((await controller.rollback("stock")).active,["search"]);
+  assert.deepEqual(events.slice(-2),["billing-baseline","stock-baseline"]);
+  await controller.rollback();
+  fail=true;
+  await assert.rejects(controller.activate(),/restored/);
+  assert.deepEqual(controller.snapshot(),{active:[],stopped:false});
+  assert.ok([...live.values()].flat().every(row=>row.side==="baseline"));
+  failRestore=true;
+  await assert.rejects(controller.activate(),/Recovery unverified/);
+  assert.equal(controller.snapshot().stopped,true);
+  await assert.rejects(controller.activate(),/stopped/);
+  mkdirSync("providers",{recursive:true});
+  writeFileSync("registry.json",JSON.stringify(providers));
+  writeFileSync("providers.pem",trust.publicKey);
+  for(const [name,value] of Object.entries({source,baseline,partial})) writeFileSync("providers/"+name+".json",JSON.stringify(value));
+  const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","providers",
+    "providers/source.json","providers/baseline.json","providers/partial.json"],{encoding:"utf8",env:{...process.env,
+      MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/providers.pem",
+      MENSOR_PROVIDERS_FILE:process.cwd()+"/registry.json"}});
+  assert.equal(cli.status,0,cli.stdout+cli.stderr);
+  assert.equal(JSON.parse(cli.stdout).reviewId,decision.reviewId);
+});
+
+function scopeFor(project){
+  return {environment:"ci",parser:"typehtml/4.9.0",version:"implementation-1",policy:"strict",
+    reads:Object.fromEntries(project.features.flatMap(f=>f.actions.map(a=>[a.persistentId,a.fields.map(field=>field.id)])))};
+}
+
+test("static verification tracks custom reads, invalidation and independent cache lifetimes",async()=>{
+  const other={...post,persistentId:"act_00000041",formId:"noteForm",path:"/note",
+    fields:[{...post.fields[0],id:"notes"}],validator:"notes@1"};
+  const unrelated={...post,persistentId:"act_00000042",formId:"thirdForm",path:"/third",
+    fields:[{...post.fields[0],id:"third"}]};
+  const project=structuredClone(order);
+  project.features[0].actions.push(other,unrelated);
+  const scope=scopeFor(project);
+  scope.reads[other.persistentId].push("quantity");
+  for(const mode of ["shadow","incremental"]){
+    const session=mode==="shadow"?createProjectAnalyzer():createProjectAnalyzer(mode);
+    const sample=async(p=project,context=scope)=>{
+      const {result,stats}=await session.analyze(p,context);
+      assert.deepEqual(result,await analyzeProject(p));
+      assert.equal(stats.mode,mode);
+      return stats;
+    };
+    assert.equal((await sample()).fallback,"cold");
+    assert.equal((await sample()).reused.length,3);
+    project.features[0].actions[0].fields[0].max++;
+    const delta=await sample();
+    assert.deepEqual(delta.checked,[post.persistentId,other.persistentId]);
+    assert.deepEqual(delta.reused,[unrelated.persistentId]);
+    assert.deepEqual((await sample({...project,generation:2})).checked,[]);
+    for(const field of ["guard","handler","validator","maxBytes"]){
+      const changed=structuredClone(project);
+      changed.features[0].actions[0][field]=field==="maxBytes"?2048:"replace@2";
+      assert.ok((await sample(changed)).checked.includes(post.persistentId));
+      await sample();
+    }
+    for(const key of ["environment","parser","version","policy"]){
+      assert.equal((await sample(project,{...scope,[key]:"different"})).fallback,"context-changed");
+      assert.equal((await sample()).checked.length,3);
+    }
+    for(const reads of [{},{...scope.reads,[other.persistentId]:null},{...scope.reads,[other.persistentId]:["unknown"]}]){
+      const fallback=await sample(project,{...scope,reads});
+      assert.equal(fallback.fallback,"unknown-reads-or-context");
+      assert.equal(fallback.reused.length,0);
+      assert.equal((await sample()).fallback,"cold");
+    }
+    await assert.rejects(session.analyze({...project,retired:["quantity"]},scope));
+    assert.equal((await sample()).fallback,"cold");
+    session.clear();
+    assert.equal((await sample()).fallback,"cold");
+  }
+});
+
+test("history respects independent retention fences, CAS, archive recovery and duplicate receipts",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await compileManifest(mixed);
+    const target=manifest.actions.find(a=>a.action.persistentId===edit.persistentId);
+    const until=Date.now()+3600000;
+    const generation={provider:"shop",generation:1,planId:target.planId,state:"released",rollbackUntil:0};
+    const rules={complete:true,validUntil:until,undo:3,generations:[generation],queues:[]};
+    const history=sqliteHistory(db,()=>rules);
+    const docs=(await createReferenceRuntime({...options,store:history.store,manifest})).documents(edit.persistentId);
+    const id="privateDoc",allow=async()=>true;
+    let head=await docs.initialize(id,"epoch",initial);
+    let first;
+    for(let i=1;i<=24;i++){
+      const request=docs.draft(head,"batch"+i,[{...intent[0],change:{op:"set",name:"f17",values:[String(i)]}}]).edit;
+      first??=request;
+      assert.equal((await docs.commit(request,"user",allow)).status,200);
+      head=await docs.read(id);
+    }
+    const preview=()=>history.preview(target,id);
+    const held=async()=>assert.equal((await preview()).status,"hold");
+    for(const patch of [{complete:false},{validUntil:0},{undo:24},{queues:[{lastCommit:0,reconnectUntil:null}]},
+      {queues:[{lastCommit:0,reconnectUntil:until}]},{generations:[]},
+      ...[{rollbackUntil:null},{rollbackUntil:until},{state:"unknown"},{state:"retained"},{provider:"other"}]
+        .map(change=>({generations:[{...generation,...change}]}))]){
+      const save={...rules};
+      Object.assign(rules,patch);
+      await held();
+      Object.assign(rules,save);
+    }
+    rules.undo=23;
+    assert.equal((await preview()).reason,"below-savings-target");
+    rules.undo=3;
+    const row=db.prepare("SELECT data FROM mensor_documents_v1").get().data;
+    const corrupt=JSON.parse(row);
+    corrupt.journal.patches.at(-1).batchId="otherBatch";
+    const replace=db.prepare("UPDATE mensor_documents_v1 SET data=?");
+    replace.run(JSON.stringify(corrupt));
+    await assert.rejects(history.replay(target,id,24),/History mismatch/);
+    await assert.rejects(history.undoDraft(target,id,"bad"),/History mismatch/);
+    replace.run(row);
+    const report=await preview();
+    assert.equal(report.through,21);
+    assert.ok(!JSON.stringify(report).includes(id));
+    const count=()=>db.prepare("SELECT count(*) AS n FROM mensor_history_v1").get().n;
+    assert.equal(count(),0);
+    rules.queues=[{lastCommit:16,reconnectUntil:until}];
+    assert.equal((await preview()).through,16);
+    await assert.rejects(history.publish(target,id,report.ticket));
+    rules.queues=[];
+    db.exec("CREATE TRIGGER fail_pack BEFORE UPDATE ON mensor_documents_v1 BEGIN SELECT RAISE(ABORT,'stop'); END");
+    await assert.rejects(history.publish(target,id,report.ticket),/stop/);
+    assert.equal(count(),0);
+    assert.deepEqual(await docs.read(id),head);
+    db.exec("DROP TRIGGER fail_pack");
+    const published=await history.publish(target,id,report.ticket);
+    assert.equal(count(),1);
+    await assert.rejects(history.publish(target,id,report.ticket));
+    assert.deepEqual((await docs.lookup(first,"user",allow)).receipt,head.receipts[0]);
+    assert.equal((await docs.commit(first,"user",allow)).status,409);
+    assert.equal((await history.replay(target,id,5)).entries[0].value,"5");
+    await assert.rejects(history.undoDraft(target,id,"over",4));
+    const undo=await history.undoDraft(target,id,"back",3);
+    assert.equal((await docs.commit(undo,"user",async()=>false)).status,403);
+    assert.equal((await docs.commit(undo,"user",allow)).status,200);
+    await assert.rejects(history.restore(target,id,published.revision));
+    const latest=await docs.read(id);
+    assert.equal(latest.data.entries[0].value,"21");
+    await history.restore(target,id,latest.revision);
+    assert.deepEqual(await docs.read(id),{...latest,revision:latest.revision+1});
+    assert.equal(count(),1);
+    await history.publish(target,id,(await preview()).ticket);
+    rules.undo=0;
+    const more=await preview();
+    assert.equal(more.from,23);
+    await history.publish(target,id,more.ticket);
+    assert.deepEqual((await docs.read(id)).receipts,latest.receipts);
+    assert.equal((await history.replay(target,id,25)).entries[0].value,"21");
+    db.exec("UPDATE mensor_history_v1 SET packed='broken'");
+    await assert.rejects(docs.read(id));
+  }finally{db.close();}
+});
+
+test("history cannot reconstruct pre-journal commits from receipts",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await compileManifest(mixed);
+    const target=manifest.actions.find(a=>a.action.persistentId===edit.persistentId);
+    const open=async store=>(await createReferenceRuntime({...options,manifest,store})).documents(edit.persistentId);
+    const old=await open(sqliteStore(db));
+    const base=await old.initialize("prior","epoch",initial);
+    const first=old.draft(base,"old",intent).edit;
+    const allow=async()=>true;
+    assert.equal((await old.commit(first,"user",allow)).status,200);
+    const history=sqliteHistory(db,()=>({complete:true,undo:1,validUntil:Date.now()+60000,queues:[],
+      generations:[{generation:1,provider:"shop",planId:target.planId,state:"released",rollbackUntil:0}]}));
+    const docs=await open(history.store);
+    const change=docs.draft(await docs.read("prior"),"new",intent).edit;
+    assert.equal((await docs.commit(change,"user",allow)).status,200);
+    assert.equal((await docs.lookup(first,"user",allow)).status,200);
+    assert.equal((await history.preview(target,"prior")).status,"hold");
+    await assert.rejects(history.replay(target,"prior",0));
+    await assert.rejects(old.read("prior"),/sqliteHistory/);
+  }finally{db.close();}
+});
+
+test("shadow rehearsal fences the rollback writer and never approves external deployment",async()=>{
+  const baseline={...mixed,generation:2,features:[...mixed.features,{version:3,id:"other",actions:[
+    {...post,persistentId:"act_00000007",formId:"otherForm",path:"/other",atomicGroup:"other",
+      fields:[{...post.fields[0],id:"otherValue"}]}]}]};
+  const source={...baseline,generation:3};
+  const providers=await registryFor(await buildRevision(source,baseline));
+  const revision=await buildRevision(source,baseline,providers);
+  const {observation,environment,evidence}=await recoveryProof(revision);
+  const keys=generateKeyPairSync("ed25519");
+  const trust={environment,observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"}),providers};
+  const signed=async groups=>{
+    const o={...observation,providers:await observeProviders(revision.providers,groups,async row=>[row])};
+    return {environment,evidence,observation:o,signature:sign(null,Buffer.from(await hash(o)),keys.privateKey).toString("base64")};
+  };
+  const full=await signed(revision.marker.order.forward),partial=await signed(["orders"]);
+  const change=n=>[{...intent[0],change:{...intent[0].change,values:[String(n)]}}];
+  const fixture={edit:edit.persistentId,post:post.persistentId,initial,fields:{f17:"4"},
+    history:Array.from({length:10},(_,i)=>change(i+1)),delayed:change(12),offline:change(13)};
+  const run=(f=fixture,p=partial)=>rehearseRecovery(source,baseline,full,p,trust,f);
+  for(let trial=0;trial<3;trial++){
+    const result=await run();
+    assert.equal(result.status,"replayed",JSON.stringify(result));
+    assert.equal(result.stage,"reconnect");
+    assert.equal(result.approved,false);
+    assert.deepEqual(result.forms,[post.formId,edit.formId]);
+    assert.equal((await run(fixture,{environment,evidence})).status,"hold");
+    const forged=await run(fixture,{...partial,signature:"invalid"});
+    assert.equal(forged.status,"blocked");
+    assert.equal(forged.stage,"review");
+    const bad=await run({...fixture,fields:{f17:"private-invalid-value"}});
+    assert.equal(bad.status,"blocked");
+    assert.equal(bad.stage,"submit");
+    assert.deepEqual(bad.forms,[post.formId]);
+    assert.ok(!JSON.stringify(bad).includes("private-invalid-value"));
+  }
+  const short=await run({...fixture,history:[]});
+  assert.equal(short.status,"hold");
+  assert.equal(short.stage,"compact");
+  const rejected=await run({...fixture,offline:change(51)});
+  assert.equal(rejected.status,"blocked",JSON.stringify(rejected));
+  assert.equal(rejected.stage,"partial");
+  assert.equal(rejected.reason,"invalid-destination-values");
+  assert.deepEqual(rejected.forms,[edit.formId]);
+},30000);

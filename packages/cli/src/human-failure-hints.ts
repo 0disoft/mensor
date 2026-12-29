@@ -1,4 +1,4 @@
-import type { CompilerFailure } from "@0disoft/mensor-compiler";
+import type { CompilerFailure } from "@0disoft/mensor-compiler/migration-v1";
 
 const enumSchema = "#/$defs/enumDecoder/";
 const decoderPath = /^\/actions\/[0-9]+\/input\/formCodec\/bindings\/[0-9]+\/decode$/u;
@@ -12,6 +12,7 @@ export function humanFailureHints(failure: CompilerFailure, projectConfig?: stri
       `Run from the directory containing it, select the correct root or --config path, ` +
       `or create the project contract and its referenced feature contracts. ` +
       `Installing Mensor does not create contract files.`,
+      "For static HTML, replace views/task.html with your file and run mensor inspect-form . --source views/task.html.",
     ];
   }
   if (failure.kind !== "configuration" || failure.code !== "contract.invalid") {

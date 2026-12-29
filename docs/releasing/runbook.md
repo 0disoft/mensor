@@ -11,14 +11,14 @@ explicit confirmation at the action boundary; interactive 2FA remains human-owne
 
 ## Common Gate
 
-Run from a clean release commit with Node 24 and pnpm 12.3.4. The contributor
+Run from a clean release commit with Node 24 and pnpm 12.31.0. The contributor
 minimum remains Node 22.13; the Node 22 CI lane protects public runtime support:
 
 ```text
 pnpm install --frozen-lockfile
-pnpm run release-check -- --version 0.10.0 --tag latest
+pnpm run release-check -- --version 2.14.0 --tag latest
 pnpm run check
-pnpm run release:pack -- --version 0.10.0
+pnpm run release:pack -- --version 2.14.0
 ```
 
 Review `dist/release/manifest.json`, the four tarballs, package names,
@@ -59,8 +59,9 @@ one-time local bootstrap therefore overrides that setting with
 `--provenance=false`. Version `0.1.0` will not carry provenance; later releases
 published through the trusted GitHub publisher will receive it automatically.
 
-After each successful publish, verify the exact package version in the public
-registry before publishing its dependent:
+These lookup examples also refer to the historical bootstrap. For a new release,
+verify each published version before publishing its dependents and check
+all four packages after publication.
 
 ```text
 npm view @0disoft/mensor-contract@0.1.0 version --json
@@ -151,6 +152,12 @@ Enable GitHub private vulnerability reporting for `0disoft/mensor`, submit a
 harmless test report, and verify the maintainer notification path before the
 first public release. Do not put vulnerability details in a public issue when
 the private reporting UI is unavailable.
+
+## Integration branch dependency verification
+
+Use pnpm audit at the workspace root, bun audit in packages/typehtml and npm audit in both HonoX projects and packages/typehtml/integrations/vscode. Repeat npm audit in a clean consumer of the packed archives because workspace overrides do not propagate. Compare the affected version ranges in open Dependabot alerts to every resolved instance in the corresponding manifest. GitHub tracks alerts on the default branch separately.
+
+Hono stays on 4.x for TypeHTML's Node 22.0 minimum. The two private HonoX projects retain Vite 7 and override @hono/node-server and minimatch to patched majors. After dependency changes, build both servers, run the HTTP tests and check GET /rsvp on both Vite development servers. Keep the exact pnpm version synchronized across workspace metadata, workflows and the prepared onboarding profile. Preserve the original trial observations.
 
 ## Dependency Update Checklist
 

@@ -1,0 +1,153 @@
+name: Verify TypeHTML
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: '1.4.5'
+  NODE_VERSION: '22.x'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      archive: ${{ steps.pack.outputs.archive }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+      builds: ${{ steps.pack.outputs.builds }}
+      start: ${{ steps.start.outputs.epoch }}
+    steps:
+      - name: Start workflow timer
+        id: start
+        run: echo "epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run generate:check
+      - run: bun test --timeout 60000
+      - name: Build and pack once
+        id: pack
+        shell: bash
+        run: |
+          started=$SECONDS
+          bun run pack
+          version=$(node -p "require('./package.json').version")
+          archive="0disoft-typehtml-$version.tgz"
+          sum=$(sha256sum "artifacts/$archive")
+          digest=${sum%% *}
+          {
+            echo "archive=$archive"
+            echo "sha256=$digest"
+            echo 'builds=1'
+          } >> "$GITHUB_OUTPUT"
+          printf 'Package builds: 1 in %ss\n\nArchive SHA-256: `%s`\n' "$((SECONDS - started))" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: typehtml-package
+          path: artifacts/${{ steps.pack.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    name: ${{ matrix.check }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: package-install
+          - check: fetch-workerd
+          - check: next-production
+          - check: sveltekit-production
+          - check: browser-chrome
+            engine: chrome
+          - check: browser-firefox
+            engine: firefox
+          - check: browser-webkit
+            engine: webkit
+    env:
+      TYPEHTML_SMOKE_ARCHIVE: artifacts/${{ needs.build.outputs.archive }}
+      TYPEHTML_SMOKE_SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: typehtml-package
+          path: artifacts
+      - name: Verify the downloaded archive
+        shell: bash
+        run: printf '%s  %s\n' "$TYPEHTML_SMOKE_SHA256" "$TYPEHTML_SMOKE_ARCHIVE" | sha256sum --check --strict
+      - name: Install the compiler for package consumer type checks
+        if: matrix.check == 'package-install'
+        run: bun install --frozen-lockfile
+      - name: Run verification and record duration
+        shell: bash
+        env:
+          CHECK: ${{ matrix.check }}
+          ENGINE: ${{ matrix.engine }}
+          TYPEHTML_BROWSER_EVIDENCE_DIR: browser-evidence
+        run: |
+          started=$SECONDS
+          trap 'printf "%s duration: %ss\n\nArchive SHA-256: \`%s\`\n" "$CHECK" "$((SECONDS - started))" "$TYPEHTML_SMOKE_SHA256" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          case "$CHECK" in
+            package-install) bun run package:smoke ;;
+            fetch-workerd) bun scripts/fetch-contract-smoke.ts ;;
+            next-production) bun scripts/next-route-smoke.ts --production ;;
+            sveltekit-production) bun scripts/next-route-smoke.ts --sveltekit ;;
+            browser-*)
+              mkdir -p browser-evidence
+              bun scripts/browser-hydration-smoke.ts --engines "$ENGINE" --install --with-deps | tee browser-evidence/smoke.log
+              ;;
+            *) exit 2 ;;
+          esac
+      - uses: actions/upload-artifact@v6
+        if: always() && matrix.engine != ''
+        with:
+          name: evidence-${{ matrix.engine }}
+          path: browser-evidence
+          if-no-files-found: warn
+
+  summary:
+    if: always()
+    needs: [build, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Record total wall time and build count
+        shell: bash
+        env:
+          BUILD_START: ${{ needs.build.outputs.start }}
+          BUILDS: ${{ needs.build.outputs.builds }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          {
+            printf 'Package builds: %s\n\nBuild: %s\n\nVerification: %s\n' "${BUILDS:-not recorded}" "$BUILD_RESULT" "$VERIFY_RESULT"
+            if [[ "$BUILD_START" =~ ^[0-9]+$ ]]; then
+              printf '\nElapsed from build start through the verification jobs: %ss\n' "$(($(date -u +%s) - BUILD_START))"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

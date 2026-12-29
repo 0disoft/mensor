@@ -1,6 +1,10 @@
 # RouteIndex v1
 
-- Status: Implemented public artifact
+- Status: Historical 0.x behavior
+
+For RouteIndex v2, see the [1.x contract guide](../releasing/1.0.0.md)
+and [current API](../library/public-api.md).
+
 - Authority: ADR-0033
 - Schema: `packages/contract/spec/route-index-v1.schema.json`
 

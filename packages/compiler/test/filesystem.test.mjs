@@ -45,6 +45,7 @@ test("reads through one bounded handle and verifies the post-read identity", asy
   assert.deepEqual(calls.map(([name]) => name), [
     "lstat",
     "lstat",
+    "lstat",
     "open",
     "fstat",
     "read",
@@ -181,6 +182,7 @@ test("reads a discovered file without rechecking every parent directory", async 
     "data",
   );
   assert.deepEqual(calls.map(([name]) => name), [
+    "lstat",
     "open",
     "fstat",
     "read",
@@ -246,3 +248,36 @@ function directoryStat() {
     isFile: () => false,
   };
 }
+
+test("explicit and discovered inputs reject links and special files before opening", async () => {
+  for (const [entry, code] of [
+    [fileStat({isSymbolicLink: () => true, isFile: () => false}), "path.symlink_forbidden"],
+    [fileStat({isFile: () => false}), "path.not_file"],
+  ]) {
+    let opens = 0;
+    const operations = {
+      async lstat(file) { return file.endsWith("entry") ? entry : directoryStat(); },
+      async open() { opens++; throw new Error("unexpected open"); },
+    };
+    await assert.rejects(readProjectFile("C:/project","src/entry",8,operations),{code});
+    await assert.rejects(readProjectSnapshotFile("C:/project","src/entry",8,fileStat(),operations),{code});
+    assert.equal(opens,0);
+  }
+});
+
+test("a replaced file is closed before reading or charging the byte budget", async () => {
+  const calls = [];
+  const operations = {
+    async lstat() { return fileStat({ino:1n,size:4n}); },
+    async open() {
+      return {
+        async stat() { return fileStat({ino:2n,size:4n}); },
+        async read() { calls.push("read"); return {bytesRead:0}; },
+        async close() { calls.push("close"); },
+      };
+    },
+  };
+  await assert.rejects(readProjectFile("C:/project","entry",4,operations,()=>calls.push("reserve")),
+    {code:"file.changed_during_read"});
+  assert.deepEqual(calls,["close"]);
+});

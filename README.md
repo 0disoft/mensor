@@ -12,22 +12,125 @@ action input contracts, optional source-bound route facts, source-file roles,
 import boundaries, and feature ownership, then reports violations in stable
 JSON that a person, CI job, or coding agent can act on.
 
+## TypeHTML integration preview
+
+[TypeHTML](packages/typehtml/README.md) remains a separately installed Bun project with its original package name and CLI. Mensor uses pnpm and does not install TypeHTML. The [optional connector](packages/typehtml-integration/README.md) uses reviewed IDs and static artifacts. Its [local acceptance and rollback log](docs/releasing/typehtml-integration.md) distinguishes installed tarballs from registry releases.
+
 ## Status
 
-Version `0.10.2` is the current public preview. It adds human guidance for
-missing project contracts while preserving JSON failures and exit codes.
-All four packages are published to npm through the OIDC release workflow
-and passed isolated registry installation checks.
+Version `2.14.0` is the current release candidate. The last published preview
+documented here is 0.10.2. See [the migration guide](docs/releasing/2.0.0.md).
+A v2 project must explicitly choose manifest or external deployment.
 
 ## Registry Installation
 
-Install the CLI in your application's existing package directory:
+After 2.14.0 is published, use the following command. For local evaluation use
+the workspace build and `pnpm mensor`.
 
 ```text
-pnpm add --save-dev @0disoft/mensor-cli@0.10.2
+pnpm add --save-dev @0disoft/mensor-cli@2.14.0
 ```
 
-Before the first check, create `mensor.project.jsonc` at the application root
+Use [2.14 recovery batches](docs/releasing/2.14.0.md) to verify alternatives from one observed state.
+
+Use [2.13 order comparisons](docs/releasing/2.13.0.md) to check alternatives against a chosen rollout order.
+
+See [2.12 pack publication](docs/releasing/2.12.0.md) for storage requirements and retries.
+
+Use [2.11 history explanations](docs/releasing/2.11.0.md) to locate missing parents and distinguish checked merges from advisory comparisons.
+
+Use [2.10 composition explanations](docs/releasing/2.10.0.md) to find feature candidates for missing routes.
+
+See [2.9 revision verification](docs/releasing/2.9.0.md) for input limits, file stability and replay checks.
+
+Use the [2.8 combined compiler API](docs/releasing/2.8.0.md) when a job needs more than one of the report, evidence snapshot and impact index.
+
+Use `mensor check . --sarif` to produce a local code-scanning report. See [2.7 PR review](docs/releasing/2.7.0.md) for exit codes and CI handling.
+
+If your first check exits 2 with an input error, try `mensor check . --diagnose`. See [2.6 input diagnostics](docs/releasing/2.6.0.md).
+
+See the [2.5 producer compatibility guide](docs/releasing/2.5.0.md) before mixing revisions.
+
+See [2.4 recovery checks](docs/releasing/2.4.0.md) for interrupted deployments, [2.3 packed review](docs/releasing/2.3.0.md) for portable review and [2.2 composition](docs/releasing/2.2.0.md) for partial bundles and [2.1 action history](docs/releasing/2.1.0.md) for multi-generation checks. Read the [2.0 migration and rollback guide](docs/releasing/2.0.0.md) before using this local candidate. Release approval is pending.
+
+## First local 2.x check
+
+Run `pnpm run build` at the repository root. Save this as `trial.mjs` there.
+It creates a fresh example beside the pinned 1.x app and stops if that directory exists.
+The fixed ID belongs only to this demo. Use the [reviewed identity map](docs/releasing/2.0.0.md) for existing projects.
+
+```js
+import fs from "node:fs";
+const root = "examples/mensor-trial";
+fs.mkdirSync(root);
+fs.cpSync("examples/dogfood-tasks", root, { recursive: true });
+const file = root + "/src/features/tasks/feature.mensor.jsonc";
+const feature = JSON.parse(fs.readFileSync(file, "utf8"));
+feature.version = 2;
+feature.$schema = feature.$schema.replace("feature-contract-v1", "feature-contract-v2");
+feature.actions[0].persistentId = "act_taskdemo1";
+feature.actions[0].form.documentPath = "/";
+fs.writeFileSync(file, JSON.stringify(feature, null, 2));
+```
+
+```sh
+node trial.mjs
+node packages/cli/dist/src/bin.js check examples/mensor-trial --json
+node packages/cli/dist/src/bin.js bundle examples/mensor-trial --genesis --out first --json
+```
+
+Expect schemaVersion 4 and status passed, then scope full and a release ID.
+Keep that ID with `examples/mensor-trial/first/release.json`. Use it as
+`--parent-id` with `--parent first` and a fresh output for the next revision.
+The sample title is free text. A later history check can return manual with
+unknown-values even when check passed and the parent chain is intact. Review the
+submission evidence before approving a rollout.
+
+Remove the trial script and example when finished. See the [2.14 release review](docs/releasing/2.14.0-review.md).
+
+## 1.x replay reference
+
+The examples below document the previous contract. Use the pinned 1.23.0 tools or prefix commands with `mensor migration-v1` in a separate evaluation directory.
+
+Check [older pages against two deployment bundles](docs/releasing/1.22.0.md) with `retention-check --baseline-bundle old --current-bundle next --retained older/manifest.json`.
+
+Compare [several rollout orders](docs/releasing/1.20.0.md) by repeating `--verify-orders <file>` with `rollout`.
+
+See [how to correct deployment options](docs/releasing/1.19.0.md) when a retention command fails.
+
+Check [already open pages](docs/releasing/1.18.0.md) against the proposed and rollback servers with `retention-check`.
+
+Use [prepareRolloutVerification](docs/releasing/1.17.0.md) in the compiler to check several proposed orders against the same release pair.
+
+Use [structured CI explanations](docs/releasing/1.16.0.md) with `--explain-json` on compatibility, rollout and order verification.
+
+Compare [deployment bundles](docs/releasing/1.15.0.md) with `mensor rollout . --baseline-bundle old --current-bundle next`.
+
+Generate an [editable order](docs/releasing/1.14.0.md) with `rollout --order-template` before editing route groups.
+
+Check a proposed rollout and rollback with [1.13 order verification](docs/releasing/1.13.0.md) before switching routes.
+
+Use [1.12 submission explanations](docs/releasing/1.12.0.md) to locate a field
+or form that needs a browser or server test. Add `--explain` to compatibility
+or rollout in human mode. Keep `--json` for automation.
+
+The [1.11 rollout update](docs/releasing/1.11.0.md) validates each input artifact
+once per plan. Keep the baseline and candidate on the same producer version.
+
+For a passing manifest deployment, run `pnpm exec mensor bundle . --out release-a`
+to produce a manifest and full impact index from one analysis. See the
+[1.10 bundle guide](docs/releasing/1.10.0.md) for partial selection and rollback.
+
+Before the first check, you can inspect a static form without a project contract:
+
+```sh
+pnpm exec mensor inspect-form . --source views/task.html
+```
+
+Replace the example path with a project-relative UTF-8 HTML file. See the
+[1.9 inspection guide](docs/releasing/1.9.0.md) for output and limits.
+
+To enable checks, create `mensor.project.jsonc` at the application root
 and the feature contracts it lists. Follow the
 [complete contract authoring example](packages/contract/spec/README.md#complete-authoring-example)
 and adapt its paths, form identity, field names and handler export to your
@@ -45,13 +148,14 @@ From the directory containing `mensor.project.jsonc`, run:
 
 ```text
 pnpm exec mensor check . --json
-pnpm exec mensor check . --json --report-version 2
+pnpm exec mensor check . --json --report-version 3
 ```
 
-Exit `0` means the configured checks passed; revision 2 also reports which
+Exit `0` means the configured checks passed; revision 3 also reports which
 checks ran in `inspection`. Exit `1` reports source/contract mismatches in
-`diagnostics`. Exit `2` reports configuration problems in `failure`; correct
-those before interpreting a check as a pass. For a concrete correction, see
+`diagnostics`. Exit `2` can mean a configuration failure or a completed `unverified` report.
+Inspect `status` before reading `failure` or `diagnostics`. Exit `3` indicates
+a filesystem or internal failure. For a concrete correction, see
 [check, correct, and recheck](packages/contract/spec/README.md#check-correct-and-recheck).
 Application runtime tests remain separate.
 
@@ -68,12 +172,34 @@ pnpm exec mensor index-hono-routes . --source src/routes.ts --receiver app
 pnpm exec mensor index-ts-forms . --source src/views.ts --tag html
 ```
 
-See the [`0.10.2` release note](docs/releasing/0.10.2.md), the
+See the [1.8 rollout guide](docs/releasing/1.8.0.md), [1.7 compatibility guide](docs/releasing/1.7.0.md), [1.6 partial manifest guide](docs/releasing/1.6.0.md), [1.4 split check guide](docs/releasing/1.4.0.md), [1.3 incremental guide](docs/releasing/1.3.0.md), [1.2 impact guide](docs/releasing/1.2.0.md), [1.1 evidence comparison guide](docs/releasing/1.1.0.md), [1.0 migration](docs/releasing/1.0.0.md), [`0.10.2` release note](docs/releasing/0.10.2.md), the
 [`0.10.1` release note](docs/releasing/0.10.1.md), the
 [release runbook](docs/releasing/runbook.md), the [`0.10.0` migration
 note](docs/releasing/0.10.0.md), and the prior
 [`0.2.0` release audit](docs/product/0.2.0-release-audit.md) for the publication
 process and compatibility boundary.
+
+## Review Evidence Changes
+
+From a passing revision, save a snapshot outside the source tree. Run the
+same analyzer after the edit, without replacing the baseline.
+
+```text
+pnpm exec mensor snapshot . --json > baseline.json
+pnpm exec mensor snapshot . --json > candidate.json
+pnpm exec mensor compare . --baseline baseline.json --current candidate.json --json
+```
+
+The standalone comparison checks for removed actions, changed targets and
+weaker inspection even when both checks passed. Keep the ordinary check in CI.
+
+## Trace Changed Exports
+
+Capture the reviewed revision with `mensor impact-index . --json > before.json`.
+Repeat on the candidate into `after.json`, then run
+`mensor impact . --baseline before.json --current after.json`.
+The result follows dependencies to registered actions and their forms on
+both revisions. Keep the full check in CI.
 
 ## Contract Path Bases
 
@@ -104,13 +230,12 @@ pnpm 12:
 pnpm install --frozen-lockfile
 pnpm build
 pnpm mensor check fixtures/valid/tiny-tasks --json
-pnpm mensor check fixtures/valid/tiny-tasks --json --report-version 2
+pnpm mensor check fixtures/valid/tiny-tasks --json --report-version 3
 pnpm mensor compile fixtures/valid/tiny-tasks --out .mensor/manifest.json
 pnpm mensor index-hono-routes fixtures/valid/hono-static-tasks --source src/features/tasks/routes/tasks.mjs --receiver app
 ```
 
-Both check commands exit `0`. The first preserves DiagnosticReport v1; the
-second adds compiler-derived inspection states through Check Output v2. To
+Both checks emit Check Output v3 with inspection and action evidence. To
 inspect a deterministic contract failure, run:
 
 ```text
@@ -132,7 +257,7 @@ The current proof:
 3. detects form, route, handler, import-boundary, placement, and ownership
    violations;
 4. emits byte-stable diagnostics through `mensor check --json`;
-5. atomically writes RuntimeManifest v1 only after a clean compile; and
+5. atomically writes RuntimeManifest v2 only after a clean compile; and
 6. rejects checker-clean repairs that weaken a protected contract or delete
    feature semantics.
 
@@ -150,16 +275,16 @@ producer is run by the compiler. The CLI can explicitly index caller-selected
 TypeScript or JavaScript files containing no-substitution templates tagged by
 caller-selected identifiers. Interpolation marks a document incomplete, and
 the producer never imports or executes the source.
-An optional canonical RouteIndex lets an explicit producer supply static route
+For external deployments, a required canonical RouteIndex v2 lets an explicit producer supply static route
 facts without granting the compiler code-execution authority. The CLI includes
-one narrow Hono producer for explicitly listed source files and receiver names.
+bounded Node and Hono producers for explicitly listed source files and receivers.
 It accepts only static direct or chained `get` and `post` calls; dynamic paths,
 mounted routers, `on`, `all`, and optional chaining fail closed.
-When `routeIndex` is omitted, Mensor does not inspect application route
+In manifest mode, Mensor does not inspect application route
 declarations and does not run the `route.missing` rule. A passing check means
 only that every configured static contract check passed; it never proves
 runtime application semantics.
-RuntimeManifest v1 and a bounded Request/Response reference consumer are
+RuntimeManifest v2 and a bounded Request/Response reference consumer are
 implemented. General dynamic-template adapters, production framework integration,
 autofix, arbitrary plugins, cloud processing, and telemetry remain deferred.
 
@@ -188,3 +313,27 @@ Report suspected vulnerabilities through the private process in
 
 Mensor is licensed under the Apache License, Version 2.0. See
 [LICENSE](LICENSE).
+
+## Mensor 3.0 candidate
+
+For local evaluation of the unified order form, see the [3.0 candidate guide](docs/releasing/3.0.0.md). The default workspace still builds 2.14.0.
+
+Evaluate [3.1 one-to-one moves](docs/releasing/3.1.0.md) with the current candidate archives.
+
+See [3.2 routing for open tabs](docs/releasing/3.2.0.md) before enabling a canary.
+
+See [3.3 offline draft and queue handoff](docs/releasing/3.3.0.md) before moving pending edits.
+
+See [3.4 lost-response recovery](docs/releasing/3.4.0.md) for staged receipt lookup and replay.
+
+See [3.5 POST action splits and joins](docs/releasing/3.5.0.md) for intent mapping, duplicate handling and rollback.
+
+See [3.6 provider deployment](docs/releasing/3.6.0.md) for signed route assignments and dependency-aware rollback.
+
+See [3.7 incremental verification](docs/releasing/3.7.0.md) to compare a long-lived analyzer against full checks.
+
+See [3.8 SQLite history](docs/releasing/3.8.0.md) for opt-in recovery journals, retention checks and the storage trial.
+
+See the [3.9 recovery rehearsal](docs/releasing/3.9.0.md) to replay a partial writer change, a delayed receipt and offline recovery without deploying.
+
+The [3.9 release review](docs/releasing/3.9.0-review.md) lists the local installation requirements and remaining publication and archive gates.

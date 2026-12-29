@@ -49,7 +49,7 @@ async function createProject(root, sourceFileCount) {
   await mkdir(sharedRoot, { recursive: true });
 
   const projectContract = `${JSON.stringify({
-    version: 1,
+    version: 2, deployment: "manifest",
     sourceRoot: "src",
     featureContracts: ["src/features/tasks/feature.mensor.jsonc"],
     fileRoles: [

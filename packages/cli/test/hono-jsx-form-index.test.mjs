@@ -6,7 +6,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "@typescript/typescript6";
 import { jsx } from "hono/jsx";
-import { runCli } from "@0disoft/mensor-cli";
+import { runCli } from "@0disoft/mensor-cli/migration-v1";
 import { parseFormIndex } from "@0disoft/mensor-contract";
 import { verifyExternalFormIndex } from "../../compiler/dist/src/form-index.js";
 import { extractHonoJsxFormDocument } from "@0disoft/mensor-compiler/hono-jsx";
@@ -297,12 +297,13 @@ test("JSX CLI artifact is consumed by check and rejects a stale renderer", async
   await mkdir(path.join(root, "site/server"));
   await cp(new URL("../../../fixtures/valid/tiny-tasks/src/features/tasks/server/create-task.ts", import.meta.url), path.join(root, "site/server/create-task.ts"));
   await writeFile(path.join(root, "mensor.project.jsonc"), JSON.stringify({
-    version: 1, sourceRoot: "site", formIndex: "mensor.form-index.json",
+    version: 2, deployment: "manifest", sourceRoot: "site", formIndex: "mensor.form-index.json",
     featureContracts: ["site/feature.mensor.jsonc"],
     fileRoles: [{ role: "server", withinFeature: "server" }, { role: "view", withinFeature: "app/routes" }],
   }));
   const featurePath = path.join(root, "site/feature.mensor.jsonc");
   const feature = JSON.parse(await readFile(new URL("../../../fixtures/valid/tiny-tasks/src/features/tasks/feature.mensor.jsonc", import.meta.url), "utf8"));
+  delete feature.actions[0].form.documentPath;
   feature.actions[0].form.template = "app/routes/index.tsx";
   await writeFile(featurePath, JSON.stringify(feature));
   const view = "site/app/routes/index.tsx";
@@ -311,7 +312,7 @@ test("JSX CLI artifact is consumed by check and rejects a stale renderer", async
   await writeFile(path.join(root, renderer), files["app/routes/_renderer.tsx"]);
   const selected = args.map((arg) => Object.hasOwn(files, arg) ? `site/${arg}` : arg);
   assert.equal((await invoke(root, selected)).code, 0);
-  const checked = await invoke(root, ["check", "--json", "--report-version", "2"]);
+  const checked = await invoke(root, ["check", "--json", "--report-version", "3"]);
   assert.equal(checked.code, 0, checked.stdout);
   assert.deepEqual(JSON.parse(checked.stdout).inspection.forms, { state: "checked", basis: "form-index" });
   await writeFile(path.join(root, renderer), files["app/routes/_renderer.tsx"] + "\n");

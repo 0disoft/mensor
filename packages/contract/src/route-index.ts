@@ -79,7 +79,7 @@ function canonicalRouteIndex(value: RouteIndex): RouteIndex {
   };
 }
 
-function routeIndexSemanticIssues(value: RouteIndex): readonly ContractIssue[] {
+export function routeIndexSemanticIssues(value: RouteIndex): readonly ContractIssue[] {
   const issues: ContractIssue[] = [];
   const routeKeys = new Set<string>();
   value.routes.forEach((route, index) => {
@@ -107,7 +107,7 @@ function routeIndexSemanticIssues(value: RouteIndex): readonly ContractIssue[] {
   return issues;
 }
 
-function portableSourcePath(value: string): boolean {
+export function portableSourcePath(value: string): boolean {
   return value.split("/").every((segment) =>
     segment.length > 0
     && segment !== "."
@@ -119,7 +119,7 @@ function portableSourcePath(value: string): boolean {
   );
 }
 
-function compareRoutes(left: IndexedRoute, right: IndexedRoute): number {
+export function compareRoutes(left: IndexedRoute, right: IndexedRoute): number {
   return compareText(left.method, right.method)
     || compareText(left.path, right.path)
     || compareText(left.source.file, right.source.file)
@@ -135,7 +135,7 @@ function comparePositions(left: SourcePosition, right: SourcePosition): number {
   return left.line - right.line || left.character - right.character;
 }
 
-function rangeIsOrdered(range: SourceRange): boolean {
+export function rangeIsOrdered(range: SourceRange): boolean {
   return comparePositions(range.start, range.end) <= 0;
 }
 

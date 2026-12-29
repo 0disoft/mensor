@@ -13,6 +13,7 @@ import {
   parseFormIndex,
   parseJsonc,
   parseProjectContract,
+  parseProjectContractV2,
   parseRouteIndex,
   parseRuntimeManifest,
   serializeRouteIndex,
@@ -38,7 +39,7 @@ test("orders canonical text by code unit instead of process locale", () => {
 });
 
 test("parses the valid project, feature, and report fixtures", async () => {
-  const project = parseProjectContract(
+  const project = parseProjectContractV2(
     await fixtureText("valid/tiny-tasks/mensor.project.jsonc"),
   );
   const feature = parseFeatureContract(
@@ -56,7 +57,11 @@ test("parses the valid project, feature, and report fixtures", async () => {
 });
 
 test("parses the maintained canonical RSVP authoring contracts", async () => {
-  const project = parseProjectContract(
+  const archived = parseProjectContract(
+    await readFile(new URL("mensor.project-v1.jsonc", authoringRoot), "utf8"),
+  );
+  assert.equal(archived.ok, true);
+  const project = parseProjectContractV2(
     await readFile(new URL("mensor.project.jsonc", authoringRoot), "utf8"),
   );
   const feature = parseFeatureContract(
@@ -64,6 +69,7 @@ test("parses the maintained canonical RSVP authoring contracts", async () => {
   );
 
   assert.equal(project.ok, true);
+  assert.equal(project.value.deployment, "manifest");
   assert.equal(feature.ok, true);
 });
 
@@ -178,11 +184,13 @@ test("rejects unknown project keys and root-escaping paths", () => {
 test("accepts one optional project RouteIndex path", async () => {
   const text = await fixtureText("valid/tiny-tasks/mensor.project.jsonc");
   const value = JSON.parse(text);
+  value.deployment = "external";
+  value.routeSources = [{ file: "src/server.ts", kind: "hono", receiver: "app" }];
   value.routeIndex = "mensor.route-index.json";
 
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, true);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, true);
   value.routeIndex = "../route-index.json";
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, false);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, false);
 });
 
 test("accepts one optional project FormIndex path", async () => {
@@ -190,9 +198,9 @@ test("accepts one optional project FormIndex path", async () => {
   const value = JSON.parse(text);
   value.formIndex = "mensor.form-index.json";
 
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, true);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, true);
   value.formIndex = "../form-index.json";
-  assert.equal(parseProjectContract(JSON.stringify(value)).ok, false);
+  assert.equal(parseProjectContractV2(JSON.stringify(value)).ok, false);
 });
 
 test("canonicalizes strict source-bound FormIndex JSON", () => {
@@ -738,6 +746,17 @@ test("recognizes only finite JSON values and plain objects", () => {
   assert.equal(isJsonValue(Number.NaN), false);
   assert.equal(isJsonValue(Number.POSITIVE_INFINITY), false);
   assert.equal(isJsonValue(new Date(0)), false);
+});
+
+test("JSON validation handles wide containers without spreading their contents into a call", () => {
+  const items = Array(160000).fill(1);
+  const record = { ...items };
+  assert.equal(isJsonValue(items), true);
+  assert.equal(isJsonValue(record), true);
+  items[0] = Number.NaN;
+  record[0] = undefined;
+  assert.equal(isJsonValue(items), false);
+  assert.equal(isJsonValue(record), false);
 });
 
 async function fixtureText(relativePath) {

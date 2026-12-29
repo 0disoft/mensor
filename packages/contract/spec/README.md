@@ -1,5 +1,13 @@
 # Contract Specifications
 
+## 2.10 composition explanations
+
+[CompositionExplanationV1](composition-explanation-v1.schema.json) is the advisory output of explainComposition. It is distinct from the composition input. Only verified release components establish coverage.
+
+## 1.x contract baseline
+
+[The 1.0 contract and migration guide](../../../docs/releasing/1.0.0.md) supersedes the 0.x defaults below. Use project v2 with explicit deployment, route and runtime artifacts v2, and check output v3. Feature and form schemas remain v1. Archived v1 report fixtures exercise the unchanged diagnostic subset.
+
 - Status: Active
 
 This directory owns Mensor's machine-readable contract surfaces. Schemas use
@@ -34,14 +42,17 @@ value is explicit in the authoring contract.
 
 ## Files
 
-- `project-contract-v1.schema.json`: project root and feature-contract inputs
+- `project-contract-v2.schema.json`: project root and feature-contract inputs
 - `feature-contract-v1.schema.json`: one feature and its form-backed actions
-- `diagnostic-report-v1.schema.json`: canonical check output
+- `diagnostic-report-v1.schema.json`: legacy diagnostics and shared diagnostic definitions
 - `form-index-v1.schema.json`: canonical source-bound template form facts
-- `route-index-v1.schema.json`: canonical source-bound application route facts
-- `runtime-manifest-v1.schema.json`: source-free GET page and POST action runtime artifact
-- `check-output-v2.schema.json`: opt-in reports and pre-report error envelopes
+- `route-index-v2.schema.json`: canonical source-bound application route facts
+- `runtime-manifest-v2.schema.json`: source-free GET page and POST action runtime artifact
+- `check-output-v3.schema.json`: reports and pre-report error envelopes
   with compiler-derived inspection states
+- `evidence-snapshot-v1.schema.json`, `action-renames-v1.schema.json` and
+  `evidence-comparison-v1.schema.json` for reviewed comparisons
+- `impact-index-v1.schema.json` and `impact-report-v1.schema.json` for reverse dependency analysis
 
 ## Complete Authoring Example
 
@@ -53,7 +64,8 @@ Project contract at `mensor.project.jsonc`:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
+  "deployment": "manifest",
   "sourceRoot": "src",
   "featureContracts": [
     "src/features/guestbook/feature.mensor.jsonc"
@@ -299,11 +311,11 @@ feature contracts.
    handle that as a separate runtime design decision, not an enum option.
 
 3. **Recheck the complete project.** Run
-   `pnpm exec mensor check . --json --report-version 2`. Correcting this decoder
+   `pnpm exec mensor check . --json --report-version 3`. Correcting this decoder
    removes this configuration failure; it does not guarantee a passing project.
    Exit `0` means the configured checks passed. Exit `1` means contract
    diagnostics remain; inspect `diagnostics`. Exit `2` means a configuration
-   failure remains; inspect `failure`. A completed revision-2 report also lists
+   failure remains; inspect `failure`. A completed revision-3 report also lists
    `inspection` states so you can see which checks were configured.
 
 Run the application's own tests separately. A passing Mensor report does not
@@ -329,6 +341,7 @@ declared properties, inverted string length bounds, and schema properties that
 do not have an explicit form binding. These are contract contradictions rather
 than source diagnostics and fail before compiler rules run.
 
+Use parseCheckOutputV3 for current checks, including action evidence and the unverified verdict.
 Diagnostic reports are semantically validated after schema validation. Status,
 summary counts, and ordered source ranges must agree with their diagnostics.
 `DiagnosticReport` and `parseDiagnosticReport` remain revision-1 compatibility
@@ -343,9 +356,10 @@ files in the wrong slot and for matching files with no declared feature owner.
 
 ## RouteIndex Slice
 
-`ProjectContract.routeIndex` optionally selects a project-root-relative strict
+For external deployment `ProjectContractV2.routeIndex` must select a project-root-relative strict
 JSON RouteIndex. The artifact records static `GET` and `POST` method/path pairs
-with their source file, SHA-256 digest, and UTF-16 range. It is parsed and
+with their source file, SHA-256 digest, UTF-16 range, receiver and call evidence.
+The files list must match every declared routeSources entry. It is parsed and
 canonicalized by `@0disoft/mensor-contract`; the compiler verifies freshness against
 discovered source before using it.
 
@@ -354,9 +368,9 @@ failure. A fresh index that lacks an action's exact `POST` route emits
 `route.missing`. Extra routes are allowed. The compiler never executes or
 loads an index producer, and producer identity is not a trust grant.
 
-When `routeIndex` is omitted, route facts are unavailable and Mensor does not
-run `route.missing`. A zero-diagnostic report must not be interpreted as route
-coverage in that configuration.
+Manifest deployments omit `routeIndex` and validate generated dispatch. External
+deployments require it. Each file and receiver pair has one router profile,
+including sources with no registrations. Source and target ranges must be ordered.
 
 HTML parser nodes are not contract values. Source ranges, field names, method,
 and action are normalized compiler facts before any rule runs.
@@ -364,3 +378,34 @@ and action are normalized compiler facts before any rule runs.
 Version `1` project, feature, diagnostic, and RouteIndex contracts became
 public preview surfaces in `0.1.0`. FormIndex v1 became public in `0.7.0`.
 Check Output v2 is additive and does not change those revision-1 schemas.
+
+## Evidence comparison (1.1)
+
+Use `mensor snapshot . --json` to record a reviewed baseline and a candidate.
+Run `mensor compare . --baseline baseline.json --current current.json --json`
+with matching analyzer versions. The compiler exposes `snapshotProject` and
+`compareEvidenceFiles`. The contract package exposes `compareEvidence` on
+JSON text, `parseEvidenceSnapshot`, `parseActionRenames`, `parseEvidenceComparison` and the schemas
+`evidence-snapshot-v1.schema.json`, `action-renames-v1.schema.json` and
+`evidence-comparison-v1.schema.json`.
+
+## 1.2 impact review
+
+Capture two revisions with `mensor impact-index . --json`. Use
+`mensor impact . --baseline before.json --current after.json` to review
+affected forms. The compiler exports indexProjectImpact, traceImpact and
+traceImpactFiles. The contract exports parseImpactIndex and parseImpactReport
+with impact-index-v1.schema.json and impact-report-v1.schema.json. A trace
+is advisory and cannot replace the full check.
+
+## History explanations (2.11)
+
+history-explanation-v1.schema.json describes segment IDs, break reasons, required revisions and merge evidence. The lineage input remains action-lineage-v1.
+
+## Rollout order comparison (2.13)
+
+order-comparison-v1.schema.json describes rollout comparison results in file order. Rollout order inputs remain v2.
+
+## Recovery batches (2.14)
+
+recovery-batch-v1.schema.json and recovery-batch-report-v1.schema.json reference recovery-v1.schema.json. Batch input validation covers the common observation and count. Validate every reconstructed candidate separately.

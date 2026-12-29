@@ -1,5 +1,7 @@
 import type {
-  Diagnostic,
+  DiagnosticV3 as Diagnostic,
+  DiagnosticReportV3,
+  DiagnosticReportV4,
   DiagnosticReport,
   DiagnosticReportV2,
   RelatedLocation,
@@ -9,8 +11,12 @@ import type {
 const sarifSchema = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json";
 
 export function formatDiagnosticReportSarif(
-  report: DiagnosticReport | DiagnosticReportV2,
+  report: DiagnosticReport | DiagnosticReportV2 | DiagnosticReportV3 | DiagnosticReportV4,
 ): string {
+  // Preserve the original v1–v3 projection. Encode v4 paths one segment at a time.
+  const uri = (file: string) => report.schemaVersion === 4
+    ? file.split("/").map(encodeURIComponent).join("/")
+    : file;
   const codes = [...new Set(report.diagnostics.map((diagnostic) => diagnostic.code))]
     .sort(compareText);
   const firstByCode = new Map<string, Diagnostic>();
@@ -39,12 +45,12 @@ export function formatDiagnosticReportSarif(
     ruleIndex: requiredRuleIndex(ruleIndexes, diagnostic.code),
     level: diagnostic.severity,
     message: { text: diagnostic.message },
-    locations: [physicalLocation(diagnostic.file, diagnostic.range)],
+    locations: [physicalLocation(uri(diagnostic.file), diagnostic.range)],
     ...(diagnostic.related.length === 0
       ? {}
       : {
           relatedLocations: diagnostic.related.map((related, index) =>
-            sarifRelatedLocation(related, index + 1)),
+            sarifRelatedLocation(related, index + 1, uri(related.file))),
         }),
     properties: {
       category: diagnostic.category,
@@ -80,14 +86,11 @@ function physicalLocation(file: string, range: SourceRange) {
   };
 }
 
-function sarifRelatedLocation(related: RelatedLocation, id: number) {
+function sarifRelatedLocation(related: RelatedLocation, id: number, uri: string) {
   return {
     id,
     message: { text: related.message },
-    physicalLocation: {
-      artifactLocation: { uri: related.file },
-      region: sarifRegion(related.range),
-    },
+    ...physicalLocation(uri, related.range),
     properties: { role: related.role },
   };
 }

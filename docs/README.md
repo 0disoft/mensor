@@ -1,14 +1,91 @@
 # Documentation
 
+## 2.10 composition explanations
+
+Use [composition explanations](releasing/2.10.0.md) to identify single-feature candidates for missing routes.
+
+## 2.9 revision verification
+
+See [revision verification](releasing/2.9.0.md) for component budgets and changed-file handling.
+
+## 2.8 combined analysis
+
+See [combined analysis](releasing/2.8.0.md) for selecting several compiler outputs from one pass.
+
+## 2.7 SARIF output
+
+Use [SARIF for PR review](releasing/2.7.0.md) to project completed 2.x checks for your code-scanning consumer.
+
+## 2.6 input diagnostics
+
+See [first input failure guidance](releasing/2.6.0.md) for project setup, feature contracts and release pin errors.
+
+## 2.5 producer compatibility
+
+Start with the [2.5 producer compatibility guide](releasing/2.5.0.md) when evaluating a new package set.
+
+## 2.4 mixed deployment recovery
+
+Verify an explicit recovery sequence after an interrupted mixed deployment. See the [recovery guide](releasing/2.4.0.md).
+
+## 2.3 packed review
+
+Transport a review and retained evidence without copying repeated pages. See the [packed review guide](releasing/2.3.0.md).
+
+## 2.2 release composition
+
+Check whether pinned partial releases cover a whole project before using them as one review input. See the [composition guide](releasing/2.2.0.md).
+
+## 2.1 action history
+
+Start with action history for multi-generation moves and branch conflicts. See the [history guide](releasing/2.1.0.md).
+
+Start with [2.0 identity, release and order migration](releasing/2.0.0.md). The older guides describe replay inputs.
+
+See the [1.23 release review](releasing/1.23.0-review.md) for roadmap results and outstanding release conditions.
+
+Use [release-review](releasing/1.23.0.md) to check one order and earlier page submissions together.
+
+[Check retained pages against deployment bundles](releasing/1.22.0.md) with explicit per-server scope.
+
+[Retained form performance trial](performance/retention.md) records why the 1.21 optimization was held.
+
+[Compare rollout candidates](releasing/1.20.0.md) using a single invocation and one row per proposal.
+
+[Correct deployment command arguments](releasing/1.19.0.md) using the first reported option and its example.
+
+[Check retained page submissions](releasing/1.18.0.md) before switching or reverting servers. See the [1.18 release review](releasing/1.18.0-review.md) for local results and outstanding release conditions.
+
+[Verify multiple orders from one analysis](releasing/1.17.0.md) with the compiler API.
+
+[Read structured deployment explanations in CI](releasing/1.16.0.md) with --explain-json.
+
+[Compare deployment bundles](releasing/1.15.0.md) using two project-relative directories.
+
+[Generate an editable rollout order](releasing/1.14.0.md) from the baseline and candidate bundles.
+
+[Verify a proposed rollout and rollback](releasing/1.13.0.md) with the same artifacts used for planning. See the [1.13 release review](releasing/1.13.0-review.md) for verified behavior and open release conditions.
+
+See [1.12 submission explanations](releasing/1.12.0.md) for detailed compatibility and rollout guidance.
+
+See the [1.11 rollout comparison update](releasing/1.11.0.md) for validation boundaries and measurements.
+
+See [1.10 deployment bundles](releasing/1.10.0.md) for paired manifest and impact generation.
+
+See the [1.9 inspection guide](releasing/1.9.0.md) for the contract-free first step.
+
 - Status: Active
 
 ## Sources of Truth
 
+See the [1.8 release review](releasing/1.8.0-review.md) for current acceptance evidence and outstanding gates.
+
 - Product identity and outcomes: `docs/product/00-product-brief.md`
 - MVP requirements and acceptance criteria: `docs/product/02-spec.md`
 - Component and trust boundaries: `docs/architecture/00-system-boundary.md`
-- Runtime manifest artifact: `docs/architecture/runtime-manifest-v1.md`
-- Reference runtime consumer: `docs/architecture/reference-runtime-v1.md`
+- Current runtime and dispatch: [1.x contract guide](releasing/1.0.0.md)
+- Archived runtime manifest artifact: `docs/architecture/runtime-manifest-v1.md`
+- Archived reference runtime consumer: `docs/architecture/reference-runtime-v1.md`
 - Non-negotiable engineering rules: `docs/engineering/00-project-invariants.md`
 - Operational and release expectations: `docs/ops/00-operational-contract.md`
 - Package ownership and dependency direction: `docs/monorepo/workspace-boundaries.md`
@@ -30,7 +107,7 @@
 - Form codec expansion migration note: `releasing/0.3.0.md`
 - Reference runtime migration note: `releasing/0.4.0.md`
 - Compile command migration note: `releasing/0.5.0.md`
-- Hono RouteIndex producer: `architecture/hono-route-index-producer-v1.md`
+- Archived Hono RouteIndex producer: `architecture/hono-route-index-producer-v1.md`
 - Hono producer migration note: `releasing/0.6.0.md`
 - FormIndex v1 migration note: `releasing/0.7.0.md`
 - TypeScript tagged-template producer: `architecture/typescript-template-form-index-producer-v1.md`
@@ -87,8 +164,9 @@
 - Response-artifact observations: `../internal/agent-runner/observations/codex-subagents-response-v1-oracle-v3-replay/`
 - FormIndex v0 design: `docs/architecture/form-index-v0.md`
 - FormIndex v1 public contract: `docs/architecture/form-index-v1.md`
-- RouteIndex v1 contract: `docs/architecture/route-index-v1.md`
-- Accepted Check Output v2 inspection design:
+- Current application and runtime contracts: `docs/releasing/1.0.0.md`
+- Archived RouteIndex v1 contract: `docs/architecture/route-index-v1.md`
+- Historical Check Output v2 inspection design:
   `docs/architecture/check-output-v2.md`
 - FormIndex boundary decision: `docs/adr/0030-form-index-is-the-template-fact-boundary.md`
 - Public FormIndex input decision: `docs/adr/0039-form-index-v1-is-a-public-source-bound-input.md`
@@ -111,3 +189,21 @@
 Summary pages may link to these contracts but must not redefine them. When two
 documents disagree, update the owning source first and then synchronize its
 summaries.
+
+## History explanations (2.11)
+
+[2.11 history explanations](releasing/2.11.0.md) cover missing release evidence and merge checks.
+
+## Review pack publication (2.12)
+
+[2.12 pack publication](releasing/2.12.0.md) covers storage requirements, concurrent writers and retries.
+
+## Rollout order comparison (2.13)
+
+[2.13 rollout comparisons](releasing/2.13.0.md) explain order differences and shared retention decisions.
+
+## Recovery batches (2.14)
+
+[2.14 recovery batches](releasing/2.14.0.md) verify alternative steps against one observed state.
+
+See the [2.14 release review](releasing/2.14.0-review.md) for verification results and outstanding release conditions.

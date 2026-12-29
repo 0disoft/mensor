@@ -1,3 +1,4 @@
+import { checkPersistentConsumer } from "./lib/persistent-consumer.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
@@ -84,8 +85,8 @@ try {
     `import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseCheckOutputV2, parseRouteIndex, serializeRouteIndex } from "@0disoft/mensor-contract";
-import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli";
-import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime";
+import { formatDiagnosticReportSarif } from "@0disoft/mensor-cli/migration-v1";
+import { createReferenceRuntime } from "@0disoft/mensor-reference-runtime/migration-v1";
 import { extractHonoJsxFormDocument } from "@0disoft/mensor-compiler/hono-jsx";
 
 const jsx = extractHonoJsxFormDocument("view.tsx", 'const view = <><h1>Smoke</h1><form id="smoke" /></>;');
@@ -132,6 +133,11 @@ assert.equal(JSON.parse(formatDiagnosticReportSarif({
   diagnostics: [],
   summary: { errorCount: 0, warningCount: 0 }
 })).version, "2.1.0");
+for (const id of ["project-contract-v2", "route-index-v2", "runtime-manifest-v2", "check-output-v3"]) {
+  const name = id + ".schema.json";
+  const url = import.meta.resolve("@0disoft/mensor-contract/schemas/" + name);
+  assert.equal(JSON.parse(await readFile(new URL(url), "utf8")).$id, name);
+}
 const schemaUrl = import.meta.resolve(
   "@0disoft/mensor-contract/schemas/route-index-v1.schema.json"
 );
@@ -146,9 +152,10 @@ const checkOutputSchema = JSON.parse(
 assert.equal(checkOutputSchema.$id, "check-output-v2.schema.json");
 const runtime = createReferenceRuntime({
   manifest: {
-    manifestVersion: 1,
+    manifestVersion: 2,
+    analysisId: "sha256:" + "0".repeat(64),
     producer: { name: "registry-smoke", version: "${version}" },
-    pages: [{ id: "smoke.page", method: "GET", path: "/smoke", html: "ok\\n" }],
+    pages: [{ id: JSON.stringify(["page","/smoke"]), method: "GET", path: "/smoke", html: "ok\\n" }],
     actions: []
   },
   handlers: {}
@@ -233,6 +240,7 @@ assert.equal(await response.text(), "ok\\n");
   }
 
   await run(process.execPath, ["contract-smoke.mjs"], consumerRoot);
+  await checkPersistentConsumer(repositoryRoot, consumerRoot, run, capture);
   const cliEntrypoint = path.join(
     consumerRoot,
     "node_modules",
@@ -240,7 +248,7 @@ assert.equal(await response.text(), "ok\\n");
     "mensor-cli",
     "dist",
     "src",
-    "bin.js",
+    "migration-bin.js",
   );
   const valid = await capture(
     process.execPath,
@@ -250,15 +258,16 @@ assert.equal(await response.text(), "ok\\n");
   assert.equal(valid.code, 0, valid.stderr);
   assert.equal(JSON.parse(valid.stdout).status, "passed");
 
-  const validV2 = await capture(
+  const validV3 = await capture(
     process.execPath,
-    [cliEntrypoint, "check", "valid", "--json", "--report-version", "2"],
+    [cliEntrypoint, "check", "valid", "--json", "--report-version", "3"],
     consumerRoot,
   );
-  assert.equal(validV2.code, 0, validV2.stderr);
-  const validV2Report = JSON.parse(validV2.stdout);
-  assert.equal(validV2Report.schemaVersion, 2);
-  assert.equal(validV2Report.inspection.routes.state, "not-configured");
+  assert.equal(validV3.code, 0, validV3.stderr);
+  const validV3Report = JSON.parse(validV3.stdout);
+  assert.equal(validV3Report.schemaVersion, 3);
+  assert.deepEqual(JSON.parse(valid.stdout), validV3Report);
+  assert.equal(validV3Report.inspection.routes.state, "not-configured");
 
   const compiled = await capture(
     process.execPath,
@@ -271,7 +280,7 @@ assert.equal(await response.text(), "ok\\n");
     "utf8",
   );
   assert.equal(compiledManifestText, compiled.stdout);
-  assert.equal(JSON.parse(compiledManifestText).manifestVersion, 1);
+  assert.equal(JSON.parse(compiledManifestText).manifestVersion, 2);
 
   const honoIndex = await capture(
     process.execPath,
@@ -308,7 +317,7 @@ assert.equal(await response.text(), "ok\\n");
   assert.equal(JSON.parse(formIndex.stdout).producer.name, "mensor-typescript-template-form-indexer");
   const typedProject = await capture(
     process.execPath,
-    [cliEntrypoint, "check", "valid-ts", "--json", "--report-version", "2"],
+    [cliEntrypoint, "check", "valid-ts", "--json", "--report-version", "3"],
     consumerRoot,
   );
   assert.equal(typedProject.code, 0, typedProject.stderr);
@@ -320,7 +329,7 @@ assert.equal(await response.text(), "ok\\n");
     "--build-config", "vite.config.ts", "--json",
   ], consumerRoot);
   const checkJsx = (fixture) => capture(process.execPath, [
-    cliEntrypoint, "check", fixture, "--json", "--report-version", "2",
+    cliEntrypoint, "check", fixture, "--json", "--report-version", "3",
   ], consumerRoot);
   for (const [fixture, source, field] of [
     ["valid-jsx", "app/routes/index.tsx", "title"],
@@ -380,15 +389,15 @@ assert.equal(await response.text(), "ok\\n");
     ["form.field_missing"],
   );
 
-  const invalidV2 = await capture(
+  const invalidV3 = await capture(
     process.execPath,
-    [cliEntrypoint, "check", "invalid", "--json", "--report-version=2"],
+    [cliEntrypoint, "check", "invalid", "--json", "--report-version=3"],
     consumerRoot,
   );
-  assert.equal(invalidV2.code, 1, invalidV2.stderr);
-  const invalidV2Report = JSON.parse(invalidV2.stdout);
-  assert.equal(invalidV2Report.schemaVersion, 2);
-  assert.equal(invalidV2Report.inspection.forms.state, "checked");
+  assert.equal(invalidV3.code, 1, invalidV3.stderr);
+  const invalidV3Report = JSON.parse(invalidV3.stdout);
+  assert.equal(invalidV3Report.schemaVersion, 3);
+  assert.equal(invalidV3Report.inspection.forms.state, "checked");
 
   process.stdout.write(
     `${JSON.stringify(
@@ -424,7 +433,7 @@ async function prepareTypeScriptFormFixture(root) {
   const featurePath = path.join(root, "src", "features", "tasks", "feature.mensor.jsonc");
   const htmlPath = path.join(root, "src", "features", "tasks", "views", "index.html");
   const sourcePath = path.join(root, "src", "features", "tasks", "views", "index.ts");
-  const html = await readFile(htmlPath, "utf8");
+  const html = (await readFile(htmlPath, "utf8")).replace('<form ', '<form action="/tasks" ');
   await rename(htmlPath, sourcePath);
   await writeFile(sourcePath, `export const view = html\`${html}\`;\n`, "utf8");
   const project = JSON.parse(await readFile(projectPath, "utf8"));
@@ -432,6 +441,7 @@ async function prepareTypeScriptFormFixture(root) {
   await writeFile(projectPath, `${JSON.stringify(project, null, 2)}\n`, "utf8");
   const feature = JSON.parse(await readFile(featurePath, "utf8"));
   feature.actions[0].form.template = "views/index.ts";
+  delete feature.actions[0].form.documentPath;
   await writeFile(featurePath, `${JSON.stringify(feature, null, 2)}\n`, "utf8");
 }
 

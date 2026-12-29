@@ -293,3 +293,49 @@ function inspection() {
     pidsLimit: 128,
   };
 }
+
+test("a late create result is removed once after the caller has timed out", async () => {
+  const events = [];
+  const port = successfulPort(events);
+  let finishCreate;
+  port.create = () => new Promise(resolve => {
+    events.push("create");
+    finishCreate = resolve;
+  });
+  port.remove = async (handle, signal) => {
+    events.push(["remove", handle, signal.aborted]);
+  };
+  await assert.rejects(
+    runDockerSandbox({ ...runOptions(port), plan: sandboxPlan({ timeoutMs: 20 }) }),
+    /exceeded its timeout/,
+  );
+  assert.deepEqual(events, ["create"]);
+  finishCreate("late-container");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["create", ["remove", "late-container", false]]);
+});
+
+test("late cleanup has a separate deadline even when the port ignores create cancellation", {
+  timeout: 2000,
+}, async () => {
+  const events = [];
+  const port = successfulPort(events);
+  port.create = (_plan, _root, signal) => new Promise(resolve => {
+    signal.addEventListener("abort", () => resolve("late-container"), { once: true });
+  });
+  let finish;
+  const aborted = new Promise(resolve => { finish = resolve; });
+  port.remove = (handle, signal) => new Promise((_, reject) => {
+    events.push(handle);
+    signal.addEventListener("abort", () => {
+      finish();
+      reject(new Error("cleanup timed out"));
+    }, { once: true });
+  });
+  await assert.rejects(
+    runDockerSandbox({ ...runOptions(port), plan: sandboxPlan({ timeoutMs: 20 }), cleanupTimeoutMs: 100 }),
+    /exceeded its timeout/,
+  );
+  await aborted;
+  assert.deepEqual(events, ["late-container"]);
+});

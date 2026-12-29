@@ -17,7 +17,7 @@ export async function prepareInput() {
   assert.equal(profile.cohortId, "published-onboarding-v3");
   assert.equal(profile.status, "prepared-not-run");
   assert.equal(profile.packageVersion, "0.10.0");
-  assert.equal(profile.packageManager, "pnpm@12.3.4");
+  assert.equal(profile.packageManager, "pnpm@12.31.0");
   assert.equal(profile.trialCount, 1);
   assert.equal(profile.correctionLimit, 1);
   assert.deepEqual(profile.documentation, allowedDocumentation);

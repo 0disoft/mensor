@@ -56,7 +56,7 @@ export async function createPerformanceProject(root, shape) {
     }
   }
   const project = {
-    version: 1, sourceRoot: "src", featureContracts: contracts,
+    version: 2, deployment: "manifest", sourceRoot: "src", featureContracts: contracts,
     fileRoles: [
       { role: "server", withinFeature: "server" },
       { role: "shared", withinFeature: "shared" },

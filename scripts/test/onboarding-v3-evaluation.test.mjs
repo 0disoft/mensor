@@ -13,7 +13,7 @@ test("review binds exact response and protected input identity", () => {
 });
 
 test("package gate rejects old packages and install hooks before execution", () => {
-  const metadata = { private: true, type: "module", packageManager: "pnpm@12.3.4", devDependencies: Object.fromEntries(["cli", "compiler", "contract", "reference-runtime"].map((name) => [`@0disoft/mensor-${name}`, "0.10.0"])) };
+  const metadata = { private: true, type: "module", packageManager: "pnpm@12.31.0", devDependencies: Object.fromEntries(["cli", "compiler", "contract", "reference-runtime"].map((name) => [`@0disoft/mensor-${name}`, "0.10.0"])) };
   const artifact = (value, extra = []) => ({ files: [{ path: "package.json", content: JSON.stringify(value) }, ...extra] });
   assert.doesNotThrow(() => assertPackageContract(artifact(metadata)));
   assert.throws(() => assertPackageContract(artifact({ ...metadata, scripts: { postinstall: "node malicious.js" } })));

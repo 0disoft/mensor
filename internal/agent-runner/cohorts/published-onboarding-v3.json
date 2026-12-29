@@ -3,7 +3,7 @@
   "cohortId": "published-onboarding-v3",
   "status": "prepared-not-run",
   "packageVersion": "0.10.0",
-  "packageManager": "pnpm@12.3.4",
+  "packageManager": "pnpm@12.31.0",
   "registry": "https://registry.npmjs.org/",
   "trialCount": 1,
   "correctionLimit": 1,

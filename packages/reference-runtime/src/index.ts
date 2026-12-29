@@ -13,3 +13,4 @@ export type {
   ReferenceRuntimeOptions,
   RequestMetadata,
 } from "./types.js";
+export { createPersistentRuntime, type PersistentRuntimeOptions } from "./runtime.js";

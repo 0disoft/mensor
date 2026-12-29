@@ -1,6 +1,12 @@
 # @0disoft/mensor-reference-runtime
 
-Bounded reference consumer for a clean Mensor RuntimeManifest v1 artifact.
+## 2.0 release candidate
+
+Call createReferenceRuntime({manifest, handlers, guards}) with a canonical RuntimeManifest v3 and two exact persistent ID registries. The old actionGuard option is available only via the migration-v1 subpath. See the [migration guide](https://github.com/0disoft/mensor/blob/main/docs/releasing/2.0.0.md).
+
+## Earlier versions and migration-v1 replay
+
+Bounded reference consumer for a clean Mensor RuntimeManifest v2 artifact.
 It serves embedded static GET pages and dispatches URL-encoded POST actions to
 an exact host-supplied handler registry.
 
@@ -19,7 +25,7 @@ const runtime = createReferenceRuntime({
     status: 403,
   }),
   handlers: {
-    "tasks.create": async ({ input }) => {
+    [JSON.stringify(["tasks", "tasks.create"])]: async ({ input, actionKey }) => {
       await createTask(input);
       return { kind: "redirect", location: "/tasks" };
     },

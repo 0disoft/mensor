@@ -27,3 +27,5 @@ internal/agent-runner/trial-output/
 
 # Project-owned compiler output
 .mensor/
+
+/packages/compiler/src/producer-version.generated.ts

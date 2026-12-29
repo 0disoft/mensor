@@ -1,0 +1,39 @@
+{
+  "version": 3,
+  "generation": 1,
+  "retired": [],
+  "features": [
+    {
+      "version": 3,
+      "id": "orders",
+      "actions": [
+        {
+          "persistentId": "act_00000001",
+          "name": "purchase",
+          "kind": "post",
+          "path": "/orders",
+          "formId": "orderForm",
+          "scope": null,
+          "fields": [
+            {
+              "id": "quantity",
+              "wire": "f17",
+              "name": "qty",
+              "type": "integer",
+              "required": true,
+              "min": 1,
+              "max": 50
+            }
+          ],
+          "handler": "buy@1",
+          "guard": "member@1",
+          "validator": "stock@1",
+          "provider": "shop",
+          "atomicGroup": "orders",
+          "predecessors": [],
+          "maxBytes": 16384
+        }
+      ]
+    }
+  ]
+}

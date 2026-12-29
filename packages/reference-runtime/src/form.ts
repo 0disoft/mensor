@@ -28,12 +28,14 @@ export async function readUrlEncodedFields(
   const bytes = await readBoundedBody(request, limits.maxBodyBytes);
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new RequestFailure(400, "Invalid form submission.");
   }
 
-  const entries = [...new URLSearchParams(text).entries()];
+  // Supply the query marker consumed by URLSearchParams so a leading
+  // question mark in the body stays part of the first field name.
+  const entries = [...new URLSearchParams("?" + text).entries()];
   if (entries.length > limits.maxFields) {
     throw new RequestFailure(413, "Request body contains too many fields.");
   }
@@ -109,7 +111,7 @@ export function decodeActionInput(
         `Action ${JSON.stringify(action.id)} binds an unknown schema property.`,
       );
     }
-    const values = fields[binding.name];
+    const values = Object.hasOwn(fields, binding.name) ? fields[binding.name] : undefined;
     if (values === undefined) {
       if (binding.decode.kind === "checkbox") {
         decoded[propertyName] = binding.decode.missing;
@@ -268,7 +270,8 @@ async function readBoundedBody(request: Request, maximum: number): Promise<Uint8
         void reader.cancel().catch(() => undefined);
         throw new RequestFailure(413, "Request body too large.");
       }
-      chunks.push(item.value);
+      // The next pull may reuse the same backing storage, including for Node Buffers.
+      if (item.value.byteLength) chunks.push(new Uint8Array(item.value));
     }
   } finally {
     reader.releaseLock();

@@ -103,3 +103,29 @@ export type {
   RepeatItemDecoder,
   TextDecoder,
 } from "./types.js";
+export {
+  actionRegistryKey, parseProjectContractV2, parseCheckOutputV3, parseRuntimeManifestV2,
+  serializeRuntimeManifestV2, parseRouteIndexV2, serializeRouteIndexV2,
+  type ActionKey, type RouteScope, type ProjectContractV2, type LinkedRoute, type RouteIndexV2,
+  type RuntimeManifestV2, type ActionEvidence, type TargetDiagnostic, type DiagnosticV3,
+  type DiagnosticReportV3, type CheckOutputV3,
+} from "./next.js";
+export {
+  compareEvidence, parseActionRenames, parseEvidenceComparison, parseEvidenceSnapshot,
+  type ActionRenames, type EvidenceChange, type EvidenceComparison, type EvidenceSnapshot, type EvidenceTarget,
+} from "./evidence.js";
+export {
+  parseImpactIndex, parseImpactReport, type SymbolRef, type ImpactEdge, type ImpactSymbol, type ImpactIndex,
+  type ImpactStep, type ImpactSide, type FormImpact, type ImpactReport,
+} from "./impact.js";
+
+export * from "./persistent.js";
+export { validateReleaseV1, validateReviewContextV1, validateRolloutOrderV2 } from "./schemas.js";
+export { validateActionLineageV1, type ActionLineageV1, type RevisionRef } from "./schemas.js";
+export { validateCompositionV1, type CompositionV1 } from "./schemas.js";
+export { validateRecoveryV1, type RecoveryV1, type RouteProvider } from "./schemas.js";
+export { validateCompositionExplanationV1, type CompositionExplanationV1 } from "./schemas.js";
+export { validateHistoryExplanationV1, type HistoryExplanationV1 } from "./schemas.js";
+export { validateOrderComparisonV1, type OrderComparisonV1 } from "./schemas.js";
+export { validateRecoveryBatchV1, validateRecoveryBatchReportV1, type RecoveryBatchV1,
+  type RecoveryBatchReportV1, type RecoveryFinding, type RecoveryReport } from "./schemas.js";
