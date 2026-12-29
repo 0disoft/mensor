@@ -1011,6 +1011,31 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
         assert.deepEqual(calls,[[joined.persistentId,7]]);
       }
       const count=calls.length;
+      const recoveryDb=await database(":memory:");
+      try{
+        const target=source===split?save:joined;
+        const identity={intent:source===split?"draft":"continue",batch:"interrupted"};
+        const failure=new Error("Handler lost its reply");
+        let executions=0;
+        const recovering=await createSuccessionRuntime(source,baseline,input,trust,{
+          ...config,claim:sqliteClaims(recoveryDb),identify:()=>identity,
+          current:{...current,handlers:{...current.handlers,[target.handler]:async ctx=>{
+            assert.equal(++executions,1);
+            assert.equal(ctx.action,target.persistentId);
+            assert.throws(()=>recovering.rollback(),/Drain submissions/);
+            const duplicate=await send(recovering,before.actions.at(-1));
+            assert.equal(duplicate.status,409);
+            assert.throws(()=>recovering.rollback(),/Drain submissions/);
+            throw failure;
+          }}}
+        });
+        await assert.rejects(send(recovering,before.actions[0]),error=>error===failure);
+        recovering.rollback();
+        assert.equal((await send(recovering,after.actions[0])).status,404);
+        assert.equal((await send(recovering,before.actions[0])).status,409);
+        assert.equal(executions,1);
+        assert.equal(calls.length,count);
+      }finally{recoveryDb.close();}
       app.rollback();
       assert.equal((await send(app,before.actions[0])).status,409);
       assert.equal(calls.length,count);
