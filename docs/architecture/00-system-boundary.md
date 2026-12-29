@@ -289,3 +289,5 @@ checkRecoveryBatch shares bounded revision reads, provider indexes, validated st
 The [3.0 candidate](../releasing/3.0.0.md) runs in an isolated consumer with its own document namespace. The operator controls the exclusive write pause. Only the trusted deployment environment supplies the verification key.
 
 The [3.1 ownership registry](../releasing/3.1.0.md) belongs to trusted deployment configuration. Recheck revocations at activation.
+
+The [3.2 rollout runtime](../releasing/3.2.0.md) controls one process. Operators coordinate cohorts, replicas, evidence refresh and the retention deadline.

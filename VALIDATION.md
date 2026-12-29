@@ -339,3 +339,5 @@ Use the [final review](docs/releasing/2.14.0-review.md) alongside the version gu
 After packing TypeHTML, run `npm run pack:major` and `npm run test:major`. For the Chrome check, set MENSOR_PLAYWRIGHT as described in the [candidate guide](docs/releasing/3.0.0.md). Record browser results separately.
 
 For [3.1 moves](docs/releasing/3.1.0.md), verify owner signatures, revoked routing and both HTTP endpoints in the installed package suite.
+
+For [3.2](docs/releasing/3.2.0.md), test both submission directions, stopped issuance, CSRF rotation and retained Chrome tabs. Use mensor rollout for the dual-routing gate.
