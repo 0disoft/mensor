@@ -123,8 +123,10 @@ release path and must be scoped, short-lived, and rotated independently.
    pending, cancelled or failed push runs of `ci.yml`, `guarded-rsvp.yml`,
    `typehtml.yml` and `typehtml-integration.yml` for that exact SHA. The latest
    run of each must pass. GitHub `actions: read` is used only for this gate.
-5. After packing, the workflow rechecks main and saves the SHA and run IDs
-   in `ci.json` alongside the package checksums in `manifest.json`. The
+5. After packing, the workflow checks the release version and the name,
+   byte count and SHA-256 of all four tarballs against `manifest.json`.
+   It rechecks main and saves the version, SHA and run IDs in `ci.json`.
+   Rebuild the whole set if any file is missing or differs. The
    artifact name includes the version, SHA and attempt. It records the
    pre-publication checks. Publication then proceeds in dependency order
    using short-lived OIDC credentials and provenance.

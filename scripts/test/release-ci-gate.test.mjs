@@ -6,7 +6,7 @@ const sha = "a".repeat(40);
 const valid = () => ({
   sha, ref: "refs/heads/main", repository: "0disoft/mensor", mainSha: sha,
   runs: ["ci.yml", "guarded-rsvp.yml", "typehtml.yml", "typehtml-integration.yml"].map((workflow, id) => ({
-    id, path: `.github/workflows/${workflow}`, event: "push", head_branch: "main",
+    id: id + 1, path: `.github/workflows/${workflow}`, event: "push", head_branch: "main",
     head_sha: sha, status: "completed", conclusion: "success",
   })),
 });
@@ -46,4 +46,15 @@ test("release CI gate rejects wrong source, incomplete, failed and newer failed 
   const input = valid();
   input.runs.push({ ...input.runs[0], id: 100, conclusion: "failure" });
   assert.throws(() => assertReleaseCi(input));
+});
+
+test("release CI distinguishes stale main, missing checks and unusable run IDs", () => {
+  const input = valid();
+  assert.throws(() => assertReleaseCi({ ...input, mainSha: "b".repeat(40) }), /no longer current/);
+  assert.throws(() => assertReleaseCi({ ...input, runs: [] }), /no main push run found/);
+  assert.throws(() => assertReleaseCi({ ...input, runs: null }), /workflow runs/);
+  for (const id of [undefined, 0, -1, 1.5]) {
+    const runs = [...input.runs, { ...input.runs[0], id, conclusion: "failure" }];
+    assert.throws(() => assertReleaseCi({ ...input, runs }), /Invalid run ID/);
+  }
 });

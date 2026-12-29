@@ -16,6 +16,25 @@ export function releaseArtifactFileName(packageName, version) {
   return `0disoft-mensor-${packageName}-${version}.tgz`;
 }
 
+export async function verifyReleaseArtifacts(directory, version) {
+  const manifest = JSON.parse(await readFile(path.join(directory, "manifest.json"), "utf8"));
+  if (manifest.schemaVersion !== 1 || manifest.version !== version ||
+      !Array.isArray(manifest.artifacts) || manifest.artifacts.length !== releasePackageNames.length) {
+    throw new Error(`Expected a complete workspace release manifest for ${version}.`);
+  }
+  for (const name of releasePackageNames) {
+    const file = releaseArtifactFileName(name, version);
+    const entry = manifest.artifacts.find(item => item?.file === file);
+    if (entry?.name !== `@0disoft/mensor-${name}` || entry.version !== version) {
+      throw new Error(`Missing or inconsistent release manifest entry for ${file}.`);
+    }
+    const bytes = await readFile(path.join(directory, file));
+    if (bytes.length !== entry.size || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
+      throw new Error(`Release archive differs from manifest.json: ${file}. Rebuild and recheck the release.`);
+    }
+  }
+}
+
 export async function packReleaseArtifacts({
   repositoryRoot,
   outputRoot,
