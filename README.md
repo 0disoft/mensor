@@ -331,3 +331,5 @@ See [3.5 POST action splits and joins](docs/releasing/3.5.0.md) for intent mappi
 See [3.6 provider deployment](docs/releasing/3.6.0.md) for signed route assignments and dependency-aware rollback.
 
 See [3.7 incremental verification](docs/releasing/3.7.0.md) to compare a long-lived analyzer against full checks.
+
+See [3.8 SQLite history](docs/releasing/3.8.0.md) for opt-in recovery journals, retention checks and the storage trial.

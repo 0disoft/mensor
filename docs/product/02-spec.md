@@ -674,3 +674,5 @@ The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for sca
 [3.6](../releasing/3.6.0.md) allows independent groups to switch only after both complete provider inventories and the full release pass verification.
 
 [3.7](../releasing/3.7.0.md) lets teams compare incremental checks with full results before opting in. Unknown custom validator reads trigger full analysis.
+
+[3.8](../releasing/3.8.0.md) packs only history released by every retention constraint. Unknown inventory or insufficient savings keeps the current representation. Undo creates a new guarded edit and retains prior receipts.

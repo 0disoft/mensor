@@ -399,3 +399,5 @@ The [3.1 compiler](../releasing/3.1.0.md) adds ownerMessage and selectRouting. b
 [3.6](../releasing/3.6.0.md) adds a registry argument to buildRevision, observeProviders, reviewDeployment, the providers CLI command and createProviderDeployment under the runtime /providers export.
 
 [3.7](../releasing/3.7.0.md) adds compiler createProjectAnalyzer, AnalysisScope and AnalysisMode plus contract recompileManifest. The analyzer starts in shadow mode and supports analyze, review, reviewDeployment and clear.
+
+[3.8](../releasing/3.8.0.md) adds sqliteHistory and Retention under @0disoft/mensor-reference-runtime/history. Its store opts into private DocumentState.journal capture. Only trusted server code may call preview, publish, restore, replay and undoDraft.

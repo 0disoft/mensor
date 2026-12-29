@@ -351,3 +351,5 @@ For [3.5](docs/releasing/3.5.0.md), run the split and join tests with complete b
 For [3.6](docs/releasing/3.6.0.md), compare full and partial authorization. Test reversed order, provider drift, missing routes, writer boundaries and failed recovery.
 
 For [3.7](docs/releasing/3.7.0.md), run npm run bench:major after packing. Keep full verification enabled when parity, p95 or RSS targets fail.
+
+For [3.8](docs/releasing/3.8.0.md), run npm run pack:major, npm run test:major and npm run bench:history on Node 24. Require at least 25% savings on both serialized history and live SQLite pages, with every replay and undo check passing.
