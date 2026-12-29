@@ -349,6 +349,15 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       assert.equal(wrong.reason,"unverified-prefix");
       const last=await newDocs.commit(refreshed.pending[1].edit,"user",async()=>true);
       assert.equal(last.status,200);
+      for(const [index,receipt] of [first.receipt,last.receipt].entries()){
+        const pending=transfer.pending[index];
+        assert.deepEqual(receipt,pending.receipt);
+        assert.deepEqual(receipt,refreshed.pending[index].receipt);
+        assert.equal(receipt.commit,index+1);
+        assert.equal(receipt.digest,await hash(pending.edit));
+        assert.equal(receipt.documentId,"multiple");
+        assert.equal(receipt.epoch,"epoch");
+      }
       assert.deepEqual(structuredClone((await newDocs.read("multiple")).data.entries),[{key:"f17",value:"4"},{key:"f18",value:"memo"}]);
       writeFileSync("multi.json",JSON.stringify({transfer,refreshed,first:first.receipt,last:last.receipt}));
     }

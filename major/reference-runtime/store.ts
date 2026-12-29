@@ -1,4 +1,4 @@
-import {binding,same,key,envelope,EditInputError} from "./binding.js";
+import {binding,same,key,envelope,receiptFor,EditInputError} from "./binding.js";
 import {checkLedger,lookupReceipt,writerControls,type AllowReceipt} from "./receipts.js";
 import { current, type AtomicStore, applyPatch, checkSnapshot, checkPatch, decode, hash, snapshot, patchEnvelope, captureEditQueue,
   type Snapshot, type Patch, type Intent, type Plan } from "@0disoft/typehtml/v4";
@@ -146,8 +146,7 @@ export function documents(entry:Entry,plan:Plan,store:Store){
         if(replay&&!await store.exchange(address,expected,{...doc,revision:expected.revision+1})) return {status:409} as const;
         return {status:403} as const;
       }
-      const receipt:Receipt={...target,format:"mensor-receipt/1",batch:patch.batchId,commit:next.commit,actor,digest,
-        documentId:patch.documentId,epoch:patch.epoch,fields:request.fields,reads:request.reads};
+      const receipt=receiptFor(target,request,actor,digest,patch);
       const receipts=[...doc.receipts,receipt];
       const journal=doc.journal??(store.captureHistory?{base:doc.data,patches:[]}:undefined);
       const saved={...doc,...(journal?{journal:{base:journal.base,patches:[...journal.patches,patch]}}:{}),

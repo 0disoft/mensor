@@ -1,6 +1,6 @@
 import {immutable,type Entry} from "@0disoft/mensor-contract";
 import type {Patch} from "@0disoft/typehtml/v4";
-import type {Edit,Binding} from "./store.js";
+import type {Edit,Binding,Receipt} from "./store.js";
 
 export function binding(entry:Entry):Binding {
   const scope=entry.action.scope;
@@ -21,6 +21,13 @@ export function envelope(entry:Entry,patch:Patch):Edit {
   return immutable({format:"mensor-patch/1",...binding(entry),patch,
     fields:patch.changes.map(op=>id(op.change.name)),
     reads:patch.changes.flatMap(op=>Object.keys(op.reads).map(id))});
+}
+
+export function receiptFor(target:Binding,edit:Edit,actor:string,digest:string,
+  document:Pick<Patch,"documentId"|"epoch">):Receipt {
+  const {patch,fields,reads}=edit;
+  return {...target,format:"mensor-receipt/1",batch:patch.batchId,commit:patch.baseCommit+1,actor,digest,
+    documentId:document.documentId,epoch:document.epoch,fields,reads};
 }
 
 export class EditInputError extends Error {

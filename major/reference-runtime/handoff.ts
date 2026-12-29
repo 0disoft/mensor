@@ -1,8 +1,8 @@
 import {applyPatch,checkSnapshot,decode,hash,openEditQueue,type Patch} from "@0disoft/typehtml/v4";
 import {compileAction,immutable} from "@0disoft/mensor-contract";
 import {selectRouting,type Review,type Trust} from "@0disoft/mensor-compiler";
-import {binding,envelope,same} from "./binding.js";
-import type {documents,DocumentState,Receipt} from "./store.js";
+import {binding,envelope,receiptFor,same} from "./binding.js";
+import type {documents,DocumentState} from "./store.js";
 
 export type OfflineDraft=ReturnType<ReturnType<typeof documents>["draft"]>;
 export type Transfer=Extract<Awaited<ReturnType<typeof prepareQueueTransfer>>,{status:"ready"}>;
@@ -61,9 +61,7 @@ export async function prepareQueueTransfer(source:unknown,baseline:unknown,input
         if(decode(next,base.entries).issues.length) return hold("invalid-destination-values");
       }
       const edit=envelope(to,converted);
-      const receipt:Receipt={...after,format:"mensor-receipt/1",batch:converted.batchId,actor,
-        commit:startCommit+index+1,digest:await hash(edit),epoch:base.epoch,documentId:base.documentId,
-        fields:edit.fields,reads:edit.reads};
+      const receipt=receiptFor(after,edit,actor,await hash(edit),base);
       if(index<verifiedOffset&&(!recorded||await hash(recorded)!==await hash(receipt))) return hold("unverified-prefix");
       pending.push({edit,receipt});
     }
