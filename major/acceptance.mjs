@@ -12,7 +12,11 @@ try{
   if(packages.length!==4) throw Error("Expected four candidate packages.");
   run(process.execPath,[process.env.npm_execpath,"install","--ignore-scripts","--no-audit","--no-fund",
     resolve("../packages/typehtml/artifacts/0disoft-typehtml-4.9.0.tgz"),...packages]);
-  if(process.argv.includes("--benchmark")){
+  if(process.argv.includes("--history")){
+    copyFileSync("history-benchmark.mjs",join(cwd,"history-benchmark.mjs"));
+    copyFileSync("order.json",join(cwd,"order.json"));
+    run(process.execPath,["history-benchmark.mjs"]);
+  }else if(process.argv.includes("--benchmark")){
     copyFileSync("benchmark.mjs",join(cwd,"benchmark.mjs"));
     copyFileSync("order.json",join(cwd,"order.json"));
     run(process.execPath,["benchmark.mjs"]);

@@ -7,7 +7,7 @@ const rounds=30;
 async function sample(n,rate,mode){
   const project=JSON.parse(readFileSync("order.json","utf8"));
   const action=project.features[0].actions[0];
-  const context={environment:"local",parser:"typehtml/4.9.0",policy:"mensor-3.7.0",version:"1",reads:{}};
+  const context={environment:"local",parser:"typehtml/4.9.0",policy:"mensor-3.8.0",version:"1",reads:{}};
   project.features=Array.from({length:n/100},(_,i)=>({id:"feature"+i,version:3,
     actions:Array.from({length:100},(_,j)=>{
       const id=i*100+j,persistentId="act_"+String(id).padStart(8,"0");

@@ -76,7 +76,7 @@ function dependencies(project:Project,scope:AnalysisScope){
       a.kind==="edit"?project.generation:null])});
   }
   const links=providers?.dependencies??[];
-  return {units,fields,reverse,groups,links,domain:JSON.stringify(["mensor-3.7.0","typehtml-4.9.0",
+  return {units,fields,reverse,groups,links,domain:JSON.stringify(["mensor-3.8.0","typehtml-4.9.0",
     environment,parser,policy,version,links,project.retired])};
 }
 type Index=NonNullable<ReturnType<typeof dependencies>>;

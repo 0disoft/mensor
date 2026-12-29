@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/mensor-reference-runtime",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -12,6 +12,10 @@
     "directory": "major/reference-runtime"
   },
   "exports": {
+    "./history": {
+      "types": "./history.d.ts",
+      "import": "./history.js"
+    },
     "./providers": {
       "types": "./providers.d.ts",
       "import": "./providers.js"
@@ -34,8 +38,8 @@
     }
   },
   "dependencies": {
-    "@0disoft/mensor-compiler": "3.7.0",
-    "@0disoft/mensor-contract": "3.7.0",
+    "@0disoft/mensor-compiler": "3.8.0",
+    "@0disoft/mensor-contract": "3.8.0",
     "@0disoft/typehtml": "4.9.0"
   }
 }

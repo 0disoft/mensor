@@ -5,11 +5,12 @@ import { current, type AtomicStore, applyPatch, checkSnapshot, checkPatch, decod
 import { immutable, type Entry } from "@0disoft/mensor-contract";
 
 export type Binding={owner:string;scope:string;planId:string;generation:number};
-export type DocumentState=Binding & {format:"mensor-snapshot/1";revision:number;data:Snapshot;receipts:Receipt[];paused?:boolean;writerPaused?:boolean;receiptSeal?:string;pending?:{batch:string;digest:string;actor:string};legacy?:{version:string;digest:string;commit:number;used:string[]}};
+export type DocumentState=Binding & {format:"mensor-snapshot/1";revision:number;data:Snapshot;receipts:Receipt[];journal?:{base:Snapshot;patches:Patch[]};paused?:boolean;writerPaused?:boolean;receiptSeal?:string;pending?:{batch:string;digest:string;actor:string};legacy?:{version:string;digest:string;commit:number;used:string[]}};
 export type Edit=Binding & {format:"mensor-patch/1";patch:Patch;fields:string[];reads:string[]};
 export type Receipt=Binding & {format:"mensor-receipt/1";batch:string;commit:number;actor:string;digest:string;
   documentId:string;epoch:string;fields:string[];reads:string[]};
 export interface Store {
+  readonly captureHistory?:boolean;
   load(key:string):Promise<DocumentState|undefined>;
   exchange(key:string,expected:{revision:number;generation:number}|null,next:DocumentState):Promise<boolean>;
 }
@@ -26,28 +27,40 @@ export function memoryStore():Store {
   };
 }
 
-interface Database {
+export interface Database {
   exec(sql:string):unknown;
   prepare(sql:string):{get(...values:string[]):unknown;run(...values:(string|number)[]):{changes:number|bigint}};
 }
-export function sqliteStore(db:Database):Store {
+export function sqliteTable<T extends DocumentState>(db:Database){
   db.exec("CREATE TABLE IF NOT EXISTS mensor_documents_v1 (id TEXT PRIMARY KEY, generation INTEGER NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL)");
   const read=db.prepare("SELECT data FROM mensor_documents_v1 WHERE id=?");
   const insert=db.prepare("INSERT INTO mensor_documents_v1(id,generation,revision,data) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING");
   const change=db.prepare("UPDATE mensor_documents_v1 SET generation=?,revision=?,data=? WHERE id=? AND generation=? AND revision=?");
   return {
-    async load(key){
+    load(key:string):T|undefined{
       const row=read.get(key);
       if(!row) return undefined;
       if(typeof row!=="object"||!("data" in row)||typeof row.data!=="string") throw new Error("Unreadable document.");
       return immutable(JSON.parse(row.data));
     },
-    async exchange(key,expected,next){
+    exchange(key:string,expected:{revision:number;generation:number}|null,next:T){
       const data=JSON.stringify(next);
       const result=expected===null?insert.run(key,next.generation,next.revision,data)
         :change.run(next.generation,next.revision,data,key,expected.generation,expected.revision);
       return Number(result.changes)===1;
     }
+  };
+}
+
+export function sqliteStore(db:Database):Store {
+  const table=sqliteTable<DocumentState>(db);
+  return {
+    async load(address){
+      const doc=table.load(address);
+      if(doc&&("segments" in doc||doc.journal)) throw new Error("Open this document with sqliteHistory.");
+      return doc;
+    },
+    async exchange(address,expected,next){return table.exchange(address,expected,next);}
   };
 }
 
@@ -132,7 +145,9 @@ export function documents(entry:Entry,plan:Plan,store:Store){
       const receipt:Receipt={...target,format:"mensor-receipt/1",batch:patch.batchId,commit:next.commit,actor,digest,
         documentId:patch.documentId,epoch:patch.epoch,fields:request.fields,reads:request.reads};
       const receipts=[...doc.receipts,receipt];
-      const saved={...doc,data:next,receipts,receiptSeal:await hash(receipts),revision:expected.revision+1};
+      const journal=doc.journal??(store.captureHistory?{base:doc.data,patches:[]}:undefined);
+      const saved={...doc,...(journal?{journal:{base:journal.base,patches:[...journal.patches,patch]}}:{}),
+        data:next,receipts,receiptSeal:await hash(receipts),revision:expected.revision+1};
       if(!await store.exchange(address,expected,saved)) return {status:409} as const;
       return {status:200,receipt:immutable(receipt)} as const;
     }

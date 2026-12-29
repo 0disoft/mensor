@@ -1,3 +1,4 @@
+export {sqliteHistory,type Retention} from "@0disoft/mensor-reference-runtime/history";
 export {createProjectAnalyzer,type AnalysisScope,type AnalysisMode} from "@0disoft/mensor-compiler";
 export {createProviderDeployment,type ProviderAdapter} from "@0disoft/mensor-reference-runtime/providers";
 export {observeProviders,reviewDeployment,type ProviderRoute} from "@0disoft/mensor-compiler";

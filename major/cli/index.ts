@@ -14,7 +14,7 @@ async function read(file:string){
 }
 export async function runCli(args:string[],out:(text:string)=>void,err:(text:string)=>void){
   const [command,...paths]=args;
-  if(command==="--version"){out("3.7.0\n");return 0;}
+  if(command==="--version"){out("3.8.0\n");return 0;}
   if(command==="--help"){out(help);return 0;}
   if(!command||paths.length!==(command==="review"||command==="rollout"||command==="providers"?3:command==="release"?2:1)||
      !["check","compile","release","review","rollout","providers"].includes(command)){err(help);return 3;}

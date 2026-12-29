@@ -10,6 +10,7 @@
   },
   "scripts": {
     "pack:major": "node major/build.mjs",
+    "bench:history": "node major/acceptance.mjs --history",
     "bench:major": "node major/acceptance.mjs --benchmark",
     "test:major": "node major/acceptance.mjs",
     "check:text": "node scripts/check-text-format.mjs",

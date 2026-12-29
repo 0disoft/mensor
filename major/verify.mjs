@@ -1,3 +1,4 @@
+import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
 import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
 import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
 import {observeProviders,reviewDeployment} from "@0disoft/mensor-compiler";
@@ -1087,4 +1088,102 @@ test("static verification tracks custom reads, invalidation and independent cach
     session.clear();
     assert.equal((await sample()).fallback,"cold");
   }
+});
+
+test("history respects independent retention fences, CAS, archive recovery and duplicate receipts",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await compileManifest(mixed);
+    const target=manifest.actions.find(a=>a.action.persistentId===edit.persistentId);
+    const until=Date.now()+3600000;
+    const generation={provider:"shop",generation:1,planId:target.planId,state:"released",rollbackUntil:0};
+    const rules={complete:true,validUntil:until,undo:3,generations:[generation],queues:[]};
+    const history=sqliteHistory(db,()=>rules);
+    const docs=(await createReferenceRuntime({...options,store:history.store,manifest})).documents(edit.persistentId);
+    const id="privateDoc",allow=async()=>true;
+    let head=await docs.initialize(id,"epoch",initial);
+    let first;
+    for(let i=1;i<=24;i++){
+      const request=docs.draft(head,"batch"+i,[{...intent[0],change:{op:"set",name:"f17",values:[String(i)]}}]).edit;
+      first??=request;
+      assert.equal((await docs.commit(request,"user",allow)).status,200);
+      head=await docs.read(id);
+    }
+    const preview=()=>history.preview(target,id);
+    const held=async()=>assert.equal((await preview()).status,"hold");
+    for(const patch of [{complete:false},{validUntil:0},{undo:24},{queues:[{lastCommit:0,reconnectUntil:null}]},
+      {queues:[{lastCommit:0,reconnectUntil:until}]},{generations:[]},
+      ...[{rollbackUntil:null},{rollbackUntil:until},{state:"unknown"},{state:"retained"},{provider:"other"}]
+        .map(change=>({generations:[{...generation,...change}]}))]){
+      const save={...rules};
+      Object.assign(rules,patch);
+      await held();
+      Object.assign(rules,save);
+    }
+    rules.undo=23;
+    assert.equal((await preview()).reason,"below-savings-target");
+    rules.undo=3;
+    const report=await preview();
+    assert.equal(report.through,21);
+    assert.ok(!JSON.stringify(report).includes(id));
+    const count=()=>db.prepare("SELECT count(*) AS n FROM mensor_history_v1").get().n;
+    assert.equal(count(),0);
+    rules.queues=[{lastCommit:16,reconnectUntil:until}];
+    assert.equal((await preview()).through,16);
+    await assert.rejects(history.publish(target,id,report.ticket));
+    rules.queues=[];
+    db.exec("CREATE TRIGGER fail_pack BEFORE UPDATE ON mensor_documents_v1 BEGIN SELECT RAISE(ABORT,'stop'); END");
+    await assert.rejects(history.publish(target,id,report.ticket),/stop/);
+    assert.equal(count(),0);
+    assert.deepEqual(await docs.read(id),head);
+    db.exec("DROP TRIGGER fail_pack");
+    const published=await history.publish(target,id,report.ticket);
+    assert.equal(count(),1);
+    await assert.rejects(history.publish(target,id,report.ticket));
+    assert.deepEqual((await docs.lookup(first,"user",allow)).receipt,head.receipts[0]);
+    assert.equal((await docs.commit(first,"user",allow)).status,409);
+    assert.equal((await history.replay(target,id,5)).entries[0].value,"5");
+    await assert.rejects(history.undoDraft(target,id,"over",4));
+    const undo=await history.undoDraft(target,id,"back",3);
+    assert.equal((await docs.commit(undo,"user",async()=>false)).status,403);
+    assert.equal((await docs.commit(undo,"user",allow)).status,200);
+    await assert.rejects(history.restore(target,id,published.revision));
+    const latest=await docs.read(id);
+    assert.equal(latest.data.entries[0].value,"21");
+    await history.restore(target,id,latest.revision);
+    assert.deepEqual(await docs.read(id),{...latest,revision:latest.revision+1});
+    assert.equal(count(),1);
+    await history.publish(target,id,(await preview()).ticket);
+    rules.undo=0;
+    const more=await preview();
+    assert.equal(more.from,23);
+    await history.publish(target,id,more.ticket);
+    assert.deepEqual((await docs.read(id)).receipts,latest.receipts);
+    assert.equal((await history.replay(target,id,25)).entries[0].value,"21");
+    db.exec("UPDATE mensor_history_v1 SET packed='broken'");
+    await assert.rejects(docs.read(id));
+  }finally{db.close();}
+});
+
+test("history cannot reconstruct pre-journal commits from receipts",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await compileManifest(mixed);
+    const target=manifest.actions.find(a=>a.action.persistentId===edit.persistentId);
+    const open=async store=>(await createReferenceRuntime({...options,manifest,store})).documents(edit.persistentId);
+    const old=await open(sqliteStore(db));
+    const base=await old.initialize("prior","epoch",initial);
+    const first=old.draft(base,"old",intent).edit;
+    const allow=async()=>true;
+    assert.equal((await old.commit(first,"user",allow)).status,200);
+    const history=sqliteHistory(db,()=>({complete:true,undo:1,validUntil:Date.now()+60000,queues:[],
+      generations:[{generation:1,provider:"shop",planId:target.planId,state:"released",rollbackUntil:0}]}));
+    const docs=await open(history.store);
+    const change=docs.draft(await docs.read("prior"),"new",intent).edit;
+    assert.equal((await docs.commit(change,"user",allow)).status,200);
+    assert.equal((await docs.lookup(first,"user",allow)).status,200);
+    assert.equal((await history.preview(target,"prior")).status,"hold");
+    await assert.rejects(history.replay(target,"prior",0));
+    await assert.rejects(old.read("prior"),/sqliteHistory/);
+  }finally{db.close();}
 });
