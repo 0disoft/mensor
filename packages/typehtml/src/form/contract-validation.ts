@@ -46,7 +46,7 @@ type DeclaredEntry<Map, Key extends PropertyKey> = Map extends unknown
   : never;
 type WithMembers<Group extends FormCollection, Possible, Declared> =
   [Extract<Possible, readonly string[]>[number]] extends [never] ? Group
-    : Omit<Group, 'fields'> & Pick<Group, 'maxItems' | 'rowKey'> & Readonly<{ fields: RequireSelectedFields<Group['fields'], Possible, Declared> }>;
+    : Omit<Group, 'fields'> & Pick<FormCollection, 'minItems'> & Pick<Group, 'maxItems' | 'rowKey'> & Readonly<{ fields: RequireSelectedFields<Group['fields'], Possible, Declared> }>;
 type WithMinimum<Group extends FormCollection, A, Name> = Rules<A> extends never ? Group
   : Name extends keyof NonNullable<Rules<A>['minRows']> ? Pick<Group, 'maxItems' | 'rowKey' | 'fields'> & Readonly<{ minItems?: number }> : Group;
 
