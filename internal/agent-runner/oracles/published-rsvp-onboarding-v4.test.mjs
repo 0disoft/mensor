@@ -8,7 +8,7 @@ test("declares the controlled public 0.10.0 package set", async () => {
   const metadata = JSON.parse(await readFile(path.join(process.cwd(), "package.json"), "utf8"));
   assert.equal(metadata.private, true);
   assert.equal(metadata.type, "module");
-  assert.equal(metadata.packageManager, "pnpm@12.3.4");
+  assert.equal(metadata.packageManager, "pnpm@12.31.0");
   assert.deepEqual(metadata.devDependencies, Object.fromEntries(
     ["cli", "compiler", "contract", "reference-runtime"].map((name) => [`@0disoft/mensor-${name}`, "0.10.0"]),
   ));

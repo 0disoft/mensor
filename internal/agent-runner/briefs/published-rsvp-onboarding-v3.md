@@ -28,7 +28,7 @@ separately from Mensor. Do not copy earlier RSVP applications.
 
 ## Package Contract
 
-Create a private ESM `package.json` with `packageManager: "pnpm@12.3.4"` and
+Create a private ESM `package.json` with `packageManager: "pnpm@12.31.0"` and
 exactly these devDependencies:
 
 ```json
