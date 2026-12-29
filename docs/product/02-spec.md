@@ -668,3 +668,5 @@ The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for sca
 [3.3](../releasing/3.3.0.md) preserves offline drafts and blocks replay until an uncertain submission has a verified receipt.
 
 [3.4](../releasing/3.4.0.md) recovers confirmed edit results for an authorized actor after a lost response. Unknown outcomes require reconciliation.
+
+[3.5](../releasing/3.5.0.md) routes a retained POST only when its intent and field ownership establish a single successor. Conflicting histories stop activation.

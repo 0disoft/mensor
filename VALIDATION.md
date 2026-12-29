@@ -345,3 +345,5 @@ For [3.2](docs/releasing/3.2.0.md), test both submission directions, stopped iss
 For [3.3](docs/releasing/3.3.0.md), run the Chrome IndexedDB scenario with two tabs, lost acknowledgement, restart, verified partial progress and restoration.
 
 For [3.4](docs/releasing/3.4.0.md), verify all four SQLite child-process exit points, writer rotation, revoked access and browser receipt lookup.
+
+For [3.5](docs/releasing/3.5.0.md), run the split and join tests with complete branch histories and the two-tab Chrome rollback check.
