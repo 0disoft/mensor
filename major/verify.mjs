@@ -916,6 +916,29 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       decision=null;
       assert.equal((await send(app,before.actions[0])).status,409);
       if(source===split){
+        const isolated=await database(":memory:");
+        try{
+          const shared={intent:"draft",batch:"original"};
+          let original;
+          const guarded=await createSuccessionRuntime(source,baseline,input,trust,{
+            ...config,claim:sqliteClaims(isolated),identify:ctx=>{original=ctx;return shared;},
+            current:{...current,guards:{"member@1":async()=>{
+              shared.batch="later";
+              shared.intent="publish";
+              return true;
+            }}}
+          });
+          assert.equal((await send(guarded,before.actions[0])).status,303);
+          const receipt=isolated.prepare("SELECT operation,digest FROM mensor_claims_v1").get();
+          assert.equal(receipt.operation,await operationId("user","original"));
+          assert.equal(receipt.digest,await hash([original.action,"draft",original.input]));
+          assert.equal((await send(guarded,before.actions[0])).status,303);
+          shared.intent="draft";
+          shared.batch="original";
+          assert.equal((await send(guarded,before.actions[0])).status,409);
+          assert.deepEqual(calls,[[save.persistentId,7],[final.persistentId,7]]);
+          calls.length=0;
+        }finally{isolated.close();}
         decision={intent:"draft",batch:"first"};
         assert.equal((await send(app,after.actions[1])).status,409);
         allowed=false;

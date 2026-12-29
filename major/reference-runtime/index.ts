@@ -208,12 +208,15 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
   const dispatch:Dispatch=async(entry,ctx,data,handler,request)=>{
     const inherited=succession.sources.includes(ctx.action);
     if(!inherited&&!destinations.has(ctx.action)) return handler(ctx);
-    const decision=await identify(ctx,request);
-    if(!decision||typeof decision.batch!=="string"||!decision.batch.trim()||!decision.intent) return hold();
-    if(!inherited&&!succession.edges.some(e=>e.id===ctx.action&&e.intent===decision.intent)) return hold();
+    const result=identify(ctx,request);
+    const decision=result&&typeof result==="object"&&"then" in result?await result:result;
+    if(!decision) return hold();
+    const {batch,intent}=decision;
+    if(typeof batch!=="string"||!batch.trim()||!intent) return hold();
+    if(!inherited&&!succession.edges.some(e=>e.id===ctx.action&&e.intent===intent)) return hold();
     let selected=ctx,execute=handler;
     if(inherited&&!restored){
-      const matches=succession.edges.filter(e=>e.source===ctx.action&&e.intent===decision.intent);
+      const matches=succession.edges.filter(e=>e.source===ctx.action&&e.intent===intent);
       const edge=matches[0];
       if(matches.length!==1||!edge) return hold();
       const target=destinations.get(edge.id);
@@ -233,8 +236,8 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
       if(await target.validate(selected)!==true) return reply(422);
       execute=target.handler;
     }
-    const operation=await operationId(ctx.principal,decision.batch);
-    const digest=await hash([ctx.action,decision.intent,ctx.input]);
+    const operation=await operationId(ctx.principal,batch);
+    const digest=await hash([ctx.action,intent,ctx.input]);
     ctx.signal.throwIfAborted();
     if(historical.has(operation)||Date.now()>=expiresAt||await claim(operation,digest)!==true) return hold();
     ctx.signal.throwIfAborted();
