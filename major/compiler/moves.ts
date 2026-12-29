@@ -2,12 +2,12 @@ import {createPublicKey, verify} from "node:crypto";
 import {hash} from "@0disoft/typehtml/v4";
 import type {Action, Project, Owner} from "@0disoft/mensor-contract";
 
-function index(project:Project){
+export function index(project:Project){
   return new Map(project.features.flatMap(feature=>feature.actions.map(action=>
     [action.persistentId,{feature:feature.id,action}] as const)));
 }
 
-function endpoint({feature,action:a}:{feature:string;action:Action}){
+export function endpoint({feature,action:a}:{feature:string;action:Action}){
   return {feature,provider:a.provider,form:a.formId,name:a.name,path:a.path};
 }
 
@@ -44,7 +44,7 @@ export async function compareMoves(previous:Project,current:Project){
   }
   return {rows,created:[...after.keys()].filter(id=>!before.has(id)),retired:[...before.keys()].filter(id=>!after.has(id))};
 }
-type Move=Awaited<ReturnType<typeof compareMoves>>["rows"][number];
+type Move={moveId:string;id:string;from:ReturnType<typeof endpoint>;to:ReturnType<typeof endpoint>;status:string};
 export type {Owner} from "@0disoft/mensor-contract";
 export interface Approval {moveId:string;owner:string;signature:string}
 

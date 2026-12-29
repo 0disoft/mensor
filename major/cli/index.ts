@@ -13,7 +13,7 @@ async function read(file:string){
 }
 export async function runCli(args:string[],out:(text:string)=>void,err:(text:string)=>void){
   const [command,...paths]=args;
-  if(command==="--version"){out("3.4.0\n");return 0;}
+  if(command==="--version"){out("3.5.0\n");return 0;}
   if(command==="--help"){out(help);return 0;}
   if(!command||paths.length!==(command==="review"||command==="rollout"?3:command==="release"?2:1)||
      !["check","compile","release","review","rollout"].includes(command)){err(help);return 3;}
@@ -30,7 +30,7 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
       const revision=await buildRevision(project,baseline);
       emit(revision);
       const states=[revision.before.report.status,revision.after.report.status];
-      return states.includes("failed")?1:states.includes("manual")?2:0;
+      return states.includes("failed")?1:states.includes("manual")||revision.succession.issues.length?2:0;
     }
     const {MENSOR_OBSERVER:observer,MENSOR_ENVIRONMENT:environment,MENSOR_PUBLIC_KEY_FILE:key}=process.env;
     if(!observer||!environment||!key||!isAbsolute(key)) throw new Error("Missing trusted CI configuration.");

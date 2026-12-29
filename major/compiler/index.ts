@@ -1,3 +1,5 @@
+import {successionPlan,reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
+export {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 import {compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";
 export {ownerMessage,type Owner,type Approval} from "./moves.js";
 export {migrateReviewed,type MigrationInput} from "./migration.js";
@@ -9,7 +11,7 @@ import {checkReview,compileManifest,compileAction,immutable,renderForm,type Proj
 export function parseProject(text:string){
   return decodeStrictJson(text,{integerOnly:true,maxBytes:1048576,maxDepth:32});
 }
-const policy="mensor-3.4.0";
+const policy="mensor-3.5.0";
 export async function analyzeProject(source:unknown){
   const manifest=await compileManifest(source);
   const diagnostics:{action:string;source:string;code:string}[]=[];
@@ -67,8 +69,9 @@ export async function buildRevision(source:unknown,baseline:unknown){
   const order={schemaVersion:3,forward,rollback:[...forward].reverse()};
   const recovery={schemaVersion:2,start,target,rollback:start};
   const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
-  const marker={schemaVersion:2,context,order,recovery,compiler:"3.4.0",codec:"typehtml-transport/4",
+  const marker={schemaVersion:2,context,order,recovery,compiler:"3.5.0",codec:"typehtml-transport/4",
     baselineDigest:await hash(before),currentDigest:await hash(after)};
+  const succession=await successionPlan(left.project,right.project);
   const moves=await compareMoves(left.project,right.project);
   const matrix=right.actions.map(current=>{
     const id=current.action.persistentId;
@@ -86,12 +89,13 @@ export async function buildRevision(source:unknown,baseline:unknown){
   const rollout={matrix,manual,
     forward:possible?["baseline","canary","active","settled"]:[],
     rollback:possible?["stop-issuing","drain","restored"]:[]};
-  return immutable({releaseId:await hash(marker),marker,before,after,moves,rollout});
+  return immutable({releaseId:await hash(marker),marker,before,after,moves,rollout,succession});
 }
 export type Revision=Awaited<ReturnType<typeof buildRevision>>;
 export interface Observation {
   releaseId:string;environment:string;observer:string;issuedAt:number;expiresAt:number;
   order:Revision["marker"]["order"]; recovery:Revision["marker"]["recovery"];
+  succession?:SuccessionProof;
   cross?:{action:string;oldToNew:Outcome;newToOld:Outcome}[];
   results:{action:string;forward:"passed"|"failed"|"manual";rollback:"passed"|"failed"|"manual";
     registration:"passed"|"failed"|"manual";evidenceId:string}[];
@@ -110,7 +114,8 @@ type Stage="registration"|"forward"|"rollback";
 export async function collectObservation(revision:Revision,environment:string,observer:string,
   evidence:Review["evidence"],ttlMs:number,
   probe:(stage:Stage,entry:Entry,buildId:string)=>Promise<Outcome>,
-  crossProbe?:(issuer:Entry,receiver:Entry)=>Promise<Outcome>):Promise<Observation>{
+  crossProbe?:(issuer:Entry,receiver:Entry, intent?:string)=>Promise<Outcome>,
+  branches?:Branch[]):Promise<Observation>{
   if(!Number.isSafeInteger(ttlMs)||ttlMs<=0||ttlMs>86400000) throw new TypeError("Invalid observation lifetime.");
   const {marker,after,before,releaseId}=revision;
   const issuedAt=Date.now();
@@ -120,15 +125,36 @@ export async function collectObservation(revision:Revision,environment:string,ob
     if(!Object.hasOwn(evidence,action)) throw new TypeError("Missing evidence for "+action);
     results.push({action,evidenceId:await hash(evidence[action]),forward:"manual",rollback:"manual",registration:"manual"});
   }
+  const {succession}=revision;
+  const rollback=new Map<string,Outcome>();
   for(const stage of ["registration","forward","rollback"] as const){
     const manifest=(stage==="rollback"?before:after).snapshot.manifest;
     for(const group of stage==="rollback"?marker.order.rollback:marker.order.forward){
       for(const entry of manifest.actions){
         if(entry.action.atomicGroup!==group) continue;
         const row=results.find(r=>r.action===entry.action.persistentId);
+        if(!row&&stage==="rollback"&&succession.sources.includes(entry.action.persistentId)){
+          rollback.set(entry.action.persistentId,await probe(stage,entry,manifest.buildId));
+          continue;
+        }
         if(!row) throw new TypeError("Action coverage changed during review.");
         row[stage]=await probe(stage,entry,manifest.buildId);
       }
+    }
+  }
+  const transitions:SuccessionProof={branches:structuredClone(branches??[]),edges:[]};
+  const history=reconcileBranches(succession.sources,transitions.branches);
+  if(succession.complete){
+    for(const edge of succession.edges){
+      const issuer=before.snapshot.manifest.actions.find(e=>e.action.persistentId===edge.source);
+      const receiver=after.snapshot.manifest.actions.find(e=>e.action.persistentId===edge.id);
+      const delivery=history==="passed"&&crossProbe&&issuer&&receiver?
+        await crossProbe(issuer,receiver,edge.intent):"manual";
+      transitions.edges.push({moveId:edge.moveId,delivery,rollback:rollback.get(edge.source)??"manual"});
+    }
+    for(const row of results){
+      const states=succession.edges.filter(e=>e.id===row.action).map(e=>rollback.get(e.source));
+      if(states.length) row.rollback=states.includes("failed")?"failed":states.every(v=>v==="passed")?"passed":"manual";
     }
   }
   const cross=[];
@@ -140,7 +166,7 @@ export async function collectObservation(revision:Revision,environment:string,ob
       cross.push({action,oldToNew:await crossProbe(old,current),newToOld:await crossProbe(current,old)});
     }
   }
-  return immutable({...(crossProbe?{cross}:{}),releaseId,environment,observer,issuedAt,expiresAt:issuedAt+ttlMs,order:marker.order,
+  return immutable({...(succession.edges.length?{succession:transitions}:{}),...(crossProbe?{cross}:{}),releaseId,environment,observer,issuedAt,expiresAt:issuedAt+ttlMs,order:marker.order,
     recovery:marker.recovery,results});
 }
 
@@ -169,7 +195,8 @@ export async function selectRouting(source:unknown,baseline:unknown,input:Review
   const active=after.snapshot.manifest.actions;
   const old=before.snapshot.manifest.actions;
   const ids=new Set(active.map(e=>e.action.persistentId));
-  if(!active.length||old.length!==active.length) reasons.add("unsupported-transition");
+  const {succession}=revision;
+  if(!active.length||(old.length!==active.length&&!succession.complete)) reasons.add("unsupported-transition");
   if(Object.keys(evidence).some(id=>!ids.has(id))) throw new TypeError("Unknown evidence target.");
   const now=Date.now();
   let observationId:string|null=null;
@@ -194,8 +221,22 @@ export async function selectRouting(source:unknown,baseline:unknown,input:Review
       }
     }
   }
-  const {rows,created,retired}=revision.moves;
-  if(created.length||retired.length) reasons.add("unsupported-transition");
+  const {created,retired}=revision.moves;
+  const rows=[...revision.moves.rows,...succession.edges];
+  if((created.length||retired.length)&&!succession.complete) reasons.add("unsupported-transition");
+  for(const issue of succession.issues) reasons.add(issue);
+  if(succession.complete){
+    const proof=observation?.succession;
+    const history=reconcileBranches(succession.sources,proof?.branches??[]);
+    if(history!=="passed") reasons.add("unverified-branch-receipts");
+    if(history==="failed") blocked=true;
+    if(proof?.edges.length!==succession.edges.length) reasons.add("incomplete-succession");
+    for(const edge of succession.edges){
+      const check=proof?.edges.find(e=>e.moveId===edge.moveId);
+      if(check?.delivery!=="passed"||check.rollback!=="passed") reasons.add(edge.id+":unverified-delivery");
+      if(check?.delivery==="failed"||check?.rollback==="failed") blocked=true;
+    }
+  }
   const approvals=supplied.approvals??[];
   if(approvals.some(a=>!rows.some(row=>row.moveId===a.moveId))) throw new TypeError("Unknown move.");
   const transfers=[];
@@ -209,7 +250,9 @@ export async function selectRouting(source:unknown,baseline:unknown,input:Review
   for(const entry of active){
     const {action:a}=entry,id=a.persistentId;
     const prior=old.find(e=>e.action.persistentId===id);
-    if(!prior||(prior.planId!==entry.planId&&!transfers.some(t=>t.action===id&&t.status==="approved"))||prior.action.scope!==a.scope) reasons.add(id+":unsupported-transition");
+    const inherited=succession.complete&&succession.targets.includes(id);
+    if(!inherited&&(!prior||(prior.planId!==entry.planId&&!transfers.some(t=>t.action===id&&t.status==="approved"))||
+      prior.action.scope!==a.scope)) reasons.add(id+":unsupported-transition");
     const config=evidence[id];
     if(!config||!Object.hasOwn(evidence,id)||!config.evidence?.length){reasons.add(id+":missing-evidence");continue;}
     if(config.environment!==environment||config.build!==marker.context.current){reasons.add(id+":foreign-build");continue;}
@@ -247,7 +290,7 @@ export async function selectRouting(source:unknown,baseline:unknown,input:Review
   }
   const rollout={...revision.rollout,gaps,ready:!blocked&&!reasons.size&&!gaps.length};
   const routing=blocked||reasons.size?before.snapshot.manifest:after.snapshot.manifest;
-  const body={schemaVersion:2,rollout,transfers,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
+  const body={schemaVersion:2,rollout,transfers,succession,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
     observationId,expiresAt:observation?.expiresAt??null,policy,scope:"deployment-and-recovery",
     status:blocked?"blocked":reasons.size?"hold":"checks-passed",reasons:[...reasons],proofs};
   return immutable({review:{...body,reviewId:await hash(body)},manifest:routing,baseline:before.snapshot.manifest});

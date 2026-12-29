@@ -12,6 +12,7 @@ export interface Action {
   formId:string|null; scope:string|null; fields:Field[];
   handler:string; guard:string; validator:string; provider:string; atomicGroup:string;
   predecessors:string[]; maxBytes:number;
+  inheritance?:{from:string;intent:string;fields:{from:string;to:string}[]}[];
 }
 export interface Project {
   version:3; generation:number; retired:string[];
@@ -61,6 +62,13 @@ export function validateProject(input:unknown):Project {
       }
     }
   }
+  const active=new Set(value.features.flatMap(f=>f.actions.map(a=>a.persistentId)));
+  for(const {actions} of value.features) for(const a of actions){
+    if(a.predecessors.some(id=>active.has(id))) throw new TypeError("Active or cyclic predecessor.");
+    if(a.inheritance&&(!a.predecessors.length||a.inheritance.length!==a.predecessors.length||
+      a.predecessors.some(id=>!value.retired.includes(id)||a.inheritance?.filter(e=>e.from===id).length!==1)))
+      throw new TypeError("Expected one mapping per retired predecessor.");
+  }
   return immutable(value);
 }
 
@@ -91,7 +99,7 @@ export async function compileManifest(input:unknown){
   const project=validateProject(input);
   const actions=[],manual:string[]=[];
   for(const feature of project.features) for(const a of feature.actions){
-    if(a.kind==="external"||a.predecessors.length){manual.push(a.persistentId+":unverified-transition-or-external");continue;}
+    if(a.kind==="external"||(a.predecessors.length&&(!a.inheritance||a.kind!=="post"))){manual.push(a.persistentId+":unverified-transition-or-external");continue;}
     actions.push((await compileAction(a,project.generation)).entry);
   }
   const body={manifestVersion:4 as const,producer:"3.0.0",project,actions,manual};

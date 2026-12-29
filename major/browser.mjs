@@ -4,7 +4,7 @@ import {createServer} from "node:http";
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {compileManifest} from "@0disoft/mensor-contract";
-import {memoryStore,createReferenceRuntime} from "@0disoft/mensor-reference-runtime";
+import {createSuccessionRuntime,memoryStore,createReferenceRuntime,sqliteClaims} from "@0disoft/mensor-reference-runtime";
 
 const {chromium}=await import(pathToFileURL(process.env.MENSOR_PLAYWRIGHT));
 const manifest=await compileManifest(JSON.parse(readFileSync("order.json","utf8")));
@@ -50,6 +50,31 @@ try{
   await page.waitForURL(origin+"/receipt/3");
   assert.deepEqual(purchases,[3]);
   console.log("Chrome without JavaScript: 422 preserved, 303 receipt, single execution.");
+  const succession=JSON.parse(readFileSync("split.json","utf8"));
+  const twin=await browser.newPage({javaScriptEnabled:false});
+  await page.goto(origin+manifest.actions[0].transport.action);
+  await twin.goto(origin+manifest.actions[0].transport.action);
+  await input.fill("11");
+  await twin.locator('[name="f17"]').fill("11");
+  const {DatabaseSync}=await import("node:sqlite");
+  const db=new DatabaseSync(":memory:");
+  try{
+    const rules={guards:{"member@1":()=>true},validators:{"stock@1":()=>true}};
+    const calls=[];
+    const count=ctx=>{calls.push([ctx.action,ctx.input]);return "/receipt/11";};
+    app=await createSuccessionRuntime(succession.source,succession.baseline,succession.input,succession.trust,{
+      origin,authenticate:()=>({principal:"tester",csrf:"test-token"}),
+      previous:{...rules,handlers:{"buy@1":count}},current:{...rules,handlers:{"save@1":count,"final@1":count}},
+      identify:()=>({intent:"draft",batch:"retained-tab"}),claim:sqliteClaims(db)});
+    await submit("11",303);
+    await page.waitForURL(origin+"/receipt/11");
+    app.rollback();
+    const result=twin.waitForResponse(r=>r.request().method()==="POST");
+    await twin.getByRole("button").click();
+    assert.equal((await result).status(),409);
+    assert.deepEqual(calls,[["act_00000021",Object.assign(Object.create(null),{save:11})]]);
+    console.log("Chrome without JavaScript: split selected draft only and rollback fenced the duplicate.");
+  }finally{db.close();await twin.close();}
   const {source,order,input:proof,trust,oldPath,newPath}=JSON.parse(readFileSync("rollout.json","utf8"));
   const registrations=(key,gen)=>({guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
     handlers:{"buy@1":ctx=>{purchases.push([gen,ctx.input[key]]);return "/receipt/"+ctx.input[key];}}});

@@ -7,14 +7,16 @@ function record(properties:Record<string,object>,required=Object.keys(properties
 }
 const field=record({id:token,name:token,wire:token,type:{enum:["string","integer"]},
   required:{type:"boolean"},min:{type:"integer"},max:{type:"integer"}},["id","name","wire","type","required"]);
-const action=record({
+const actionProperties={
   persistentId:actionId,name:token,kind:{enum:["post","edit","external"]},
   path:{type:"string",pattern:"^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$",maxLength:256},
   formId:{anyOf:[token,{type:"null"}]},scope:{anyOf:[token,{type:"null"}]},
   fields:{type:"array",items:field,maxItems:128},handler:ref,guard:ref,validator:ref,
   provider:token,atomicGroup:token,predecessors:ids(actionId),
   maxBytes:{type:"integer",minimum:1024,maximum:1048576}
-});
+};
+const inheritance=ids(record({from:actionId,intent:token,fields:ids(record({from:token,to:token}))}));
+const action=record({...actionProperties,inheritance},Object.keys(actionProperties));
 export const featureSchema=record({version:{const:3},id:token,
   actions:{type:"array",items:action,minItems:1,maxItems:256}});
 export const projectSchema=record({version:{const:3},generation:{type:"integer",minimum:1,maximum:2147483647},
@@ -38,13 +40,15 @@ const snapshot=record({schemaVersion:{const:3},report,manifest,templates:{type:"
 const impact=record({schemaVersion:{const:3},buildId:digest,
   actions:list(record({id:actionId,planId:digest,dependencies:ids(token),handler:ref,guard:ref,validator:ref,provider:token,atomicGroup:token}))});
 const routes=list(record({action:actionId,provider:token,group:token,url:text,plan:digest,kind:{enum:["post","edit"]}}));
-const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0","mensor-3.3.0","mensor-3.4.0"]},baseline:digest,current:digest});
+const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0","mensor-3.3.0","mensor-3.4.0","mensor-3.5.0"]},baseline:digest,current:digest});
 const recovery=record({schemaVersion:{const:2},start:routes,target:routes,rollback:routes});
 const order=record({schemaVersion:{const:3},forward:ids(token),rollback:ids(token)});
-const release=record({schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0","3.3.0","3.4.0"]},codec:{const:"typehtml-transport/4"},
+const release=record({schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0","3.3.0","3.4.0","3.5.0"]},codec:{const:"typehtml-transport/4"},
   baselineDigest:digest,currentDigest:digest});
 const result={enum:["passed","failed","manual"]};
 const observation=record({releaseId:digest,environment:text,observer:text,issuedAt:{type:"integer"},expiresAt:{type:"integer"},
+  succession:record({edges:list(record({moveId:digest,delivery:result,rollback:result})),
+    branches:list(record({action:actionId,receipts:list(record({operation:digest,digest}))}))}),
   cross:list(record({action:actionId,oldToNew:result,newToOld:result})),
   order,recovery,results:list(record({action:actionId,forward:result,rollback:result,registration:result,evidenceId:digest}))},["releaseId","environment","observer","issuedAt","expiresAt","order","recovery","results"]);
 export const reviewSchema=record({environment:text,evidence:{type:"object",maxProperties:1024,propertyNames:actionId,

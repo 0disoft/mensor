@@ -1,3 +1,4 @@
+import {branchReceipts,createSuccessionRuntime,operationId,sqliteClaims} from "@0disoft/mensor-reference-runtime";
 import {prepareQueueTransfer} from "@0disoft/mensor-reference-runtime/handoff";
 import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
 import assert from "node:assert/strict";
@@ -6,7 +7,7 @@ import {generateKeyPairSync,sign} from "node:crypto";
 import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
-import {selectRouting,ownerMessage,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
+import {reconcileBranches,selectRouting,ownerMessage,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
 import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
 import {compileManifest,compileAction} from "@0disoft/mensor-contract";
 import {analyzeProject,parseProject,buildRevision,reviewRelease} from "@0disoft/mensor-compiler";
@@ -593,6 +594,11 @@ test("read-only receipt access, replay, revocation and writer A to B to A",async
         const prior=old.documents(edit.persistentId);
         const paused=await prior.pauseWriter("ticket");
         assert.deepEqual(await prior.pauseWriter("ticket"),paused);
+        const snapshot=await store.load(JSON.stringify(["saved","ticket"]));
+        const branch=await branchReceipts(edit.persistentId,[snapshot]);
+        assert.deepEqual(branch.receipts,[{operation:await operationId("user","once"),digest:receipt.digest}]);
+        assert.equal(reconcileBranches([branch.action],[branch]),"passed");
+        await assert.rejects(branchReceipts(edit.persistentId,[{...snapshot,pending:{digest:receipt.digest}}]));
         assert.equal((await submit(old)).status,409);
         const next=await start(await provider(generation,name));
         const writer=next.documents(edit.persistentId);
@@ -667,4 +673,157 @@ test("SQLite process exits around commit and reply never repeat a confirmed edit
       }
     }finally{db.close();}
   }
+});
+
+function successor(id,wire,name,sources){
+  return {...post,persistentId:id,name,formId:name+"Form",path:"/"+name,handler:name+"@1",
+    fields:[{...post.fields[0],id:name+"Field",wire,name}],
+    predecessors:sources.map(([a])=>a.persistentId),
+    inheritance:sources.map(([a,intent])=>({from:a.persistentId,intent,fields:[{from:a.fields[0].id,to:name+"Field"}]}))};
+}
+function replaceActions(base,actions){
+  const retired=[...base.retired,...base.features[0].actions.flatMap(a=>[a.persistentId,a.formId,...a.fields.map(f=>f.id)])];
+  return {...base,generation:base.generation+1,retired,features:[{...base.features[0],actions}]};
+}
+const save=successor("act_00000021","f21","save",[[post,"draft"]]);
+const final=successor("act_00000022","f22","final",[[post,"publish"]]);
+const split=replaceActions(order,[save,final]);
+const joined=successor("act_00000023","f23","purchase",[[save,"continue"],[final,"continue"]]);
+const merge=replaceActions(split,[joined]);
+
+test("succession rejects cycles, reused identities and ambiguous field ownership before execution",async()=>{
+  const duplicate=structuredClone(split);
+  duplicate.features[0].actions[1].inheritance[0].intent="draft";
+  const ambiguous=await buildRevision(duplicate,order);
+  assert.equal(ambiguous.succession.complete,false);
+  assert.ok(ambiguous.succession.issues.some(reason=>reason.endsWith("ambiguous-intent")));
+  const stolen=structuredClone(split);
+  stolen.features[0].actions[0].inheritance[0].fields[0].from="unowned";
+  assert.equal((await buildRevision(stolen,order)).succession.complete,false);
+  const reused=structuredClone(merge);
+  reused.features[0].actions[0].persistentId=post.persistentId;
+  await assert.rejects(buildRevision(reused,split),/retired/);
+  const cycle=structuredClone(split);
+  for(const [i,a] of cycle.features[0].actions.entries()){
+    const parent=cycle.features[0].actions[1-i].persistentId;
+    a.predecessors=[parent];a.inheritance[0].from=parent;
+  }
+  await assert.rejects(buildRevision(cycle,order),/cyclic/);
+  const unrelated=structuredClone(merge);
+  unrelated.features[0].actions[0].predecessors=[];
+  delete unrelated.features[0].actions[0].inheritance;
+  assert.equal((await buildRevision(unrelated,split)).succession.complete,false);
+});
+
+test("signed split and rejoin deliver once, reconcile both histories and preserve the original routes",async()=>{
+  const keys=generateKeyPairSync("ed25519"),owner=generateKeyPairSync("ed25519");
+  const pem=pair=>pair.publicKey.export({format:"pem",type:"spki"});
+  const environment="ci",observer="runner";
+  const trust={environment,observer,publicKey:pem(keys),
+    owners:[{feature:"orders",provider:"shop",owner:"lead",publicKey:pem(owner)}]};
+  const db=await database(":memory:");
+  try{
+    const claim=sqliteClaims(db);
+    const calls=[];
+    let decision,allowed=true;
+    const regs=project=>({guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
+      handlers:Object.fromEntries(project.features[0].actions.map(a=>[a.handler,ctx=>{
+        assert.equal(ctx.action,a.persistentId);
+        calls.push([ctx.action,ctx.input[a.fields[0].name]]);
+        return "/receipt/"+ctx.input[a.fields[0].name];
+      }]))});
+    for(const [baseline,source] of [[order,split],[split,merge]]){
+      const rev=await buildRevision(source,baseline);
+      assert.equal(rev.succession.complete,true);
+      assert.equal(rev.succession.edges.length,2);
+      const before=rev.before.snapshot.manifest,after=rev.after.snapshot.manifest;
+      const previous=regs(baseline),current=regs(source);
+      current.guards["member@1"]=()=>allowed;
+      const config={origin,authenticate:options.authenticate,previous,current,claim,identify:()=>decision};
+      const old=await createReferenceRuntime({...options,...previous,manifest:before});
+      const next=await createReferenceRuntime({...options,...current,manifest:after});
+      const evidence={},build=after.buildId;
+      for(const entry of after.actions){
+        const {action:a,graphId:contract,planId:actionDigest}=entry,action=a.persistentId;
+        evidence[action]={format:"typehtml-verify/8",build,environment,drafts:[],extensions:{},
+          evidence:[{format:"typehtml-evidence/3",build,environment,action,contract,actionDigest,
+            extensions:{},kind:"template",html:rev.after.snapshot.templates[action]}]};
+      }
+      const send=(app,e)=>app.fetch(make(e.transport.action,"_bc_csrf=test-token&"+e.action.fields[0].wire+"=7"));
+      const receipts=db.prepare("SELECT operation,digest FROM mensor_claims_v1").all();
+      const branches=rev.succession.sources.map(action=>({action,receipts:structuredClone(receipts)}));
+      const observation=await collectObservation(rev,environment,observer,evidence,120000,async(stage,e)=>{
+        const app=stage==="rollback"?old:next;
+        const response=stage==="registration"?await app.fetch(new Request(origin+e.transport.action)):await send(app,e);
+        return response.status===(stage==="registration"?200:303)?"passed":"failed";
+      },async(issuer,target,intent)=>{
+        assert.ok(rev.succession.edges.some(e=>e.intent===intent&&e.source===issuer.action.persistentId&&e.id===target.action.persistentId));
+        const response=await send(next,target);
+        assert.equal(response.headers.get("location"),"/receipt/7");
+        return "passed";
+      },branches);
+      const approvals=[];
+      for(const edge of rev.succession.edges){
+        const msg=await ownerMessage(rev.releaseId,environment,edge.moveId,"lead");
+        approvals.push({moveId:edge.moveId,owner:"lead",signature:sign(null,Buffer.from(msg),owner.privateKey).toString("base64")});
+      }
+      const signed=async obs=>({environment,evidence,approvals,observation:obs,
+        signature:sign(null,Buffer.from(await hash(obs)),keys.privateKey).toString("base64")});
+      const input=await signed(observation);
+      if(source===split) writeFileSync("split.json",JSON.stringify({source,baseline,input,trust}));
+      const review=await reviewRelease(source,baseline,input,trust);
+      assert.equal(review.status,"checks-passed",review.reasons.join(","));
+      assert.equal(review.rollout.ready,false);
+      const missing=structuredClone(observation);
+      missing.succession.branches.pop();
+      assert.equal((await reviewRelease(source,baseline,await signed(missing),trust)).status,"hold");
+      const failed=structuredClone(observation);
+      failed.succession.edges[0].rollback="failed";
+      assert.equal((await reviewRelease(source,baseline,await signed(failed),trust)).status,"blocked");
+      await assert.rejects(createSuccessionRuntime(source,baseline,{...input,approvals:approvals.slice(1)},trust,config));
+      if(source===merge){
+        const conflict=structuredClone(observation);
+        conflict.succession.branches[1].receipts[0].digest=await hash("different");
+        assert.equal((await reviewRelease(source,baseline,await signed(conflict),trust)).status,"blocked");
+      }
+      calls.length=0;
+      const app=await createSuccessionRuntime(source,baseline,input,trust,config);
+      decision=null;
+      assert.equal((await send(app,before.actions[0])).status,409);
+      if(source===split){
+        decision={intent:"draft",batch:"first"};
+        assert.equal((await send(app,after.actions[1])).status,409);
+        allowed=false;
+        assert.equal((await send(app,before.actions[0])).status,403);
+        allowed=true;
+        assert.equal(calls.length,0);
+        assert.equal((await send(app,before.actions[0])).status,303);
+        decision={intent:"publish",batch:"first"};
+        assert.equal((await send(app,before.actions[0])).status,409);
+        decision={intent:"publish",batch:"second"};
+        assert.equal((await send(app,before.actions[0])).status,303);
+        assert.deepEqual(calls,[[save.persistentId,7],[final.persistentId,7]]);
+      }else{
+        const independent=await database(":memory:");
+        try{
+          const fresh=await createSuccessionRuntime(source,baseline,input,trust,{...config,claim:sqliteClaims(independent)});
+          decision={intent:"continue",batch:"first"};
+          assert.equal((await send(fresh,before.actions[0])).status,409);
+          assert.equal(calls.length,0);
+        }finally{independent.close();}
+        decision={intent:"continue",batch:"merged"};
+        const responses=await Promise.all(before.actions.map(e=>send(app,e)));
+        assert.deepEqual(responses.map(r=>r.status).sort(),[303,409]);
+        assert.deepEqual(calls,[[joined.persistentId,7]]);
+      }
+      const count=calls.length;
+      app.rollback();
+      assert.equal((await send(app,before.actions[0])).status,409);
+      assert.equal(calls.length,count);
+      assert.equal((await send(app,after.actions[0])).status,404);
+      decision={intent:"restore",batch:"restored"+source.generation};
+      assert.equal((await send(app,before.actions[0])).status,303);
+      assert.deepEqual(calls.at(-1),[before.actions[0].action.persistentId,7]);
+    }
+  }finally{db.close();}
 });
