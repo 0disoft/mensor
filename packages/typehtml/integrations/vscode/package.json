@@ -47,6 +47,6 @@
     "package": "vsce package --no-dependencies --out ../../artifacts/typehtml-vscode-0.2.0.vsix"
   },
   "dependencies": { "vscode-languageclient": "^12" },
-  "devDependencies": { "@types/node": "^22", "@types/vscode": "^1", "@vscode/vsce": "^4", "typescript": "^7" },
-  "overrides": { "minimatch": "^11.0.9" }
+  "devDependencies": { "@types/node": "^22.20.8", "@types/vscode": "^1.91.0", "@vscode/vsce": "^4.1.1", "typescript": "^7.1.2" },
+  "overrides": { "minimatch": "^11.0.30" }
 }
