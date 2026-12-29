@@ -1,0 +1,38 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "sourceMap": false, "declarationMap": false, "rootDir": ".",
+    "outDir": "dist",
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "paths": {
+      "@0disoft/mensor-contract": [
+        "./contract/index.ts"
+      ],
+      "@0disoft/mensor-compiler": [
+        "./compiler/index.ts"
+      ],
+      "@0disoft/typehtml/v4": [
+        "../packages/typehtml/dist/v4/index.d.ts"
+      ],
+      "@0disoft/typehtml/contract": [
+        "../packages/typehtml/dist/contract/index.d.ts"
+      ],
+      "ajv": [
+        "../packages/contract/node_modules/ajv/dist/ajv.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "contract/*.ts",
+    "compiler/*.ts",
+    "reference-runtime/*.ts",
+    "cli/*.ts"
+  ]
+}

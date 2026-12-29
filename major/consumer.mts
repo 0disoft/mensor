@@ -1,0 +1,9 @@
+import {type Project,compileManifest} from "@0disoft/mensor-contract";
+import {createReferenceRuntime,type Options} from "@0disoft/mensor-reference-runtime";
+import {analyzeProject,buildRevision} from "@0disoft/mensor-compiler";
+import {runCli} from "@0disoft/mensor-cli";
+export async function start(project:Project,baseline:Project,options:Omit<Options,"manifest">){
+  const manifest=await compileManifest(project);
+  const runtime=await createReferenceRuntime({...options,manifest});
+  return {runtime,analysis:await analyzeProject(project),revision:await buildRevision(project,baseline),runCli};
+}

@@ -9,6 +9,8 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "pack:major": "node major/build.mjs",
+    "test:major": "node major/acceptance.mjs",
     "check:text": "node scripts/check-text-format.mjs",
     "check:structure": "node scripts/check-workspace-structure.mjs",
     "format": "pnpm run check:text",

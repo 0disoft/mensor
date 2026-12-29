@@ -1,0 +1,25 @@
+{
+  "name": "@0disoft/mensor-contract",
+  "version": "3.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0disoft/mensor.git",
+    "directory": "major/contract"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    },
+    "./schemas/*": "./schemas/*"
+  },
+  "dependencies": {
+    "ajv": "8.21.0",
+    "@0disoft/typehtml": "4.9.0"
+  }
+}

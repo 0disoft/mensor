@@ -1,0 +1,194 @@
+export {migrateReviewed,type MigrationInput} from "./migration.js";
+import {verify as verifySignature,createPublicKey} from "node:crypto";
+import {decodeStrictJson} from "@0disoft/typehtml/contract";
+import {hash,doctor,verify,defineForm,type Verification} from "@0disoft/typehtml/v4";
+import {checkReview,compileManifest,compileAction,immutable,renderForm,type Project,type Entry} from "@0disoft/mensor-contract";
+
+export function parseProject(text:string){
+  return decodeStrictJson(text,{integerOnly:true,maxBytes:1048576,maxDepth:32});
+}
+const policy="mensor-3.0.0";
+export async function analyzeProject(source:unknown){
+  const manifest=await compileManifest(source);
+  const diagnostics:{action:string;source:string;code:string}[]=[];
+  const templates:Record<string,string>={};
+  for(const entry of manifest.actions){
+    const a=entry.action;
+    if(a.kind!=="post") continue;
+    const template=renderForm(entry,"");
+    const {graph}=await compileAction(a,entry.writerGeneration);
+    const report=await doctor(graph,template);
+    for(const code of report.problems) diagnostics.push({action:a.persistentId,source:"typehtml",code});
+    if(!report.actions.includes(entry.planId)) diagnostics.push({action:a.persistentId,source:"mensor",code:"unbound-template"});
+    templates[a.persistentId]=template;
+  }
+  const report={schemaVersion:5,scope:"static",target:manifest.buildId,approved:false,
+    status:diagnostics.length?"failed":manifest.manual.length?"manual":"passed",diagnostics,manual:manifest.manual};
+  const snapshot={schemaVersion:3,report,templates,manifest};
+  const impact={schemaVersion:3,buildId:manifest.buildId,actions:manifest.actions.map(({action,dependencies,planId})=>({
+    id:action.persistentId,planId,dependencies,handler:action.handler,guard:action.guard,validator:action.validator,
+    provider:action.provider,atomicGroup:action.atomicGroup}))};
+  return immutable({report,snapshot,impact});
+}
+export type Analysis=Awaited<ReturnType<typeof analyzeProject>>;
+
+function route(entry:Entry){
+  return {action:entry.action.persistentId,provider:entry.action.provider,group:entry.action.atomicGroup,
+    url:entry.transport.action,plan:entry.planId,kind:entry.action.kind};
+}
+function inventory(project:Project){
+  const ids=new Map<string,string>();
+  for(const feature of project.features){
+    ids.set(feature.id,"feature");
+    for(const a of feature.actions){
+      ids.set(a.persistentId,"action:"+a.kind);
+      if(a.formId) ids.set(a.formId,"form:"+a.persistentId);
+      if(a.scope) ids.set(a.scope,"scope:"+a.persistentId);
+      for(const f of a.fields) ids.set(f.id,"field:"+a.persistentId);
+    }
+  }
+  return ids;
+}
+export async function buildRevision(source:unknown,baseline:unknown){
+  const before=await analyzeProject(baseline);
+  const after=await analyzeProject(source);
+  const left=before.snapshot.manifest,right=after.snapshot.manifest;
+  if(right.project.generation<=left.project.generation) throw new TypeError("Expected a newer writer generation.");
+  const previous=inventory(left.project),current=inventory(right.project);
+  for(const id of left.project.retired) if(!right.project.retired.includes(id)) throw new TypeError("Retired identity omitted: "+id);
+  for(const [id,owner] of previous){
+    if(current.has(id)?current.get(id)!==owner:!right.project.retired.includes(id))
+      throw new TypeError("Unreviewed identity loss or reuse: "+id);
+  }
+  const start=left.actions.map(route),target=right.actions.map(route);
+  const forward=[...new Set(target.map(row=>row.group))].sort();
+  const order={schemaVersion:3,forward,rollback:[...forward].reverse()};
+  const recovery={schemaVersion:2,start,target,rollback:start};
+  const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
+  const marker={schemaVersion:2,context,order,recovery,compiler:"3.0.0",codec:"typehtml-transport/4",
+    baselineDigest:await hash(before),currentDigest:await hash(after)};
+  return immutable({releaseId:await hash(marker),marker,before,after});
+}
+export type Revision=Awaited<ReturnType<typeof buildRevision>>;
+export interface Observation {
+  releaseId:string;environment:string;observer:string;issuedAt:number;expiresAt:number;
+  order:Revision["marker"]["order"]; recovery:Revision["marker"]["recovery"];
+  results:{action:string;forward:"passed"|"failed"|"manual";rollback:"passed"|"failed"|"manual";
+    registration:"passed"|"failed"|"manual";evidenceId:string}[];
+}
+export interface Review {
+  environment:string;
+  evidence:Record<string,Verification>;
+  observation?:Observation;
+  signature?:string;
+}
+export interface Trust {environment:string;observer:string;publicKey:string}
+
+type Outcome=Observation["results"][number]["forward"];
+type Stage="registration"|"forward"|"rollback";
+export async function collectObservation(revision:Revision,environment:string,observer:string,
+  evidence:Review["evidence"],ttlMs:number,
+  probe:(stage:Stage,entry:Entry,buildId:string)=>Promise<Outcome>):Promise<Observation>{
+  if(!Number.isSafeInteger(ttlMs)||ttlMs<=0||ttlMs>86400000) throw new TypeError("Invalid observation lifetime.");
+  const {marker,after,before,releaseId}=revision;
+  const issuedAt=Date.now();
+  const results:Observation["results"]=[];
+  for(const entry of after.snapshot.manifest.actions){
+    const action=entry.action.persistentId;
+    if(!Object.hasOwn(evidence,action)) throw new TypeError("Missing evidence for "+action);
+    results.push({action,evidenceId:await hash(evidence[action]),forward:"manual",rollback:"manual",registration:"manual"});
+  }
+  for(const stage of ["registration","forward","rollback"] as const){
+    const manifest=(stage==="rollback"?before:after).snapshot.manifest;
+    for(const group of stage==="rollback"?marker.order.rollback:marker.order.forward){
+      for(const entry of manifest.actions){
+        if(entry.action.atomicGroup!==group) continue;
+        const row=results.find(r=>r.action===entry.action.persistentId);
+        if(!row) throw new TypeError("Action coverage changed during review.");
+        row[stage]=await probe(stage,entry,manifest.buildId);
+      }
+    }
+  }
+  return immutable({releaseId,environment,observer,issuedAt,expiresAt:issuedAt+ttlMs,order:marker.order,
+    recovery:marker.recovery,results});
+}
+
+export function assertReview(value:unknown):asserts value is Review {
+  checkReview(value);
+}
+export async function reviewRelease(source:unknown,baseline:unknown,input:Review,trust:Trust){
+  const supplied=structuredClone(input);
+  assertReview(supplied);
+  const revision=await buildRevision(source,baseline);
+  const {releaseId,marker,before,after}=revision;
+  const {environment,evidence,observation,signature}=supplied;
+  const reasons=new Set<string>();
+  let blocked=false;
+  if(!trust.environment||!trust.observer||!environment||!evidence||typeof evidence!=="object"||Array.isArray(evidence))
+    throw new TypeError("Invalid review input.");
+  if(environment!==trust.environment) reasons.add("foreign-environment");
+  for(const analysis of [before,after]){
+    if(analysis.report.status==="failed") blocked=true;
+    if(analysis.report.status!=="passed") reasons.add("static-"+analysis.report.status);
+  }
+  const active=after.snapshot.manifest.actions;
+  const old=before.snapshot.manifest.actions;
+  const ids=new Set(active.map(e=>e.action.persistentId));
+  if(!active.length||old.length!==active.length) reasons.add("unsupported-transition");
+  if(Object.keys(evidence).some(id=>!ids.has(id))) throw new TypeError("Unknown evidence target.");
+  const now=Date.now();
+  let observationId:string|null=null;
+  if(!observation||!signature) reasons.add("missing-trusted-observation");
+  else {
+    observationId=await hash(observation);
+    const key=createPublicKey(trust.publicKey);
+    if(key.asymmetricKeyType!=="ed25519"||!verifySignature(null,Buffer.from(observationId),key,Buffer.from(signature,"base64")))
+      throw new TypeError("Invalid observation signature.");
+    if(observation.environment!==trust.environment||observation.observer!==trust.observer||observation.releaseId!==releaseId||
+       await hash(observation.order)!==await hash(marker.order)||await hash(observation.recovery)!==await hash(marker.recovery))
+      reasons.add("foreign-observation");
+    if(!Number.isSafeInteger(observation.issuedAt)||!Number.isSafeInteger(observation.expiresAt)||
+       observation.issuedAt>now||observation.expiresAt<=now||observation.expiresAt-observation.issuedAt>86400000)
+      reasons.add("stale-observation");
+    if(!Array.isArray(observation.results)||new Set(observation.results.map(r=>r.action)).size!==observation.results.length||
+      observation.results.some(r=>!ids.has(r.action))) throw new TypeError("Invalid observation coverage.");
+    for(const row of observation.results){
+      for(const name of ["registration","forward","rollback"] as const){
+        if(row[name]==="failed") blocked=true;
+        if(row[name]!=="passed") reasons.add(row.action+":"+name);
+      }
+    }
+  }
+  const proofs=[];
+  for(const entry of active){
+    const {action:a}=entry,id=a.persistentId;
+    const prior=old.find(e=>e.action.persistentId===id);
+    if(!prior||prior.planId!==entry.planId||prior.action.scope!==a.scope) reasons.add(id+":unsupported-transition");
+    const config=evidence[id];
+    if(!config||!Object.hasOwn(evidence,id)||!config.evidence?.length){reasons.add(id+":missing-evidence");continue;}
+    if(config.environment!==environment||config.build!==marker.context.current){reasons.add(id+":foreign-build");continue;}
+    const row=observation?.results.find(r=>r.action===id);
+    if(!row||row.evidenceId!==await hash(config)) reasons.add(id+":unobserved");
+    const {graph}=await compileAction(a,entry.writerGeneration);
+    const proof=await verify(graph,config);
+    proofs.push({id,proof});
+    if(a.kind==="edit"){
+      const check=config.recovery;
+      if(proof.recovery.gate==="block") blocked=true;
+      if(check?.mode!=="required"||proof.recovery.gate!=="pass"||!proof.recovery.checked)
+        reasons.add(id+":edit-"+proof.recovery.gate);
+      else if(check.policy.baseline.build!==marker.context.baseline||
+          (await defineForm(check.policy.baseline.definition)).digest!==prior?.graphId)
+        reasons.add(id+":foreign-edit-baseline");
+    } else {
+      if(config.recovery!==undefined) reasons.add(id+":unexpected-recovery");
+      if(config.evidence.some(e=>e.kind!=="template"||e.html!==after.snapshot.templates[id]))
+        reasons.add(id+":foreign-template");
+    }
+  }
+  if(observation && observation.expiresAt<=Date.now()) reasons.add("stale-observation");
+  const body={schemaVersion:2,releaseId,context:marker.context,environment,observer:trust.observer,
+    observationId,expiresAt:observation?.expiresAt??null,policy,scope:"deployment-and-recovery",
+    status:blocked?"blocked":reasons.size?"hold":"checks-passed",reasons:[...reasons],proofs};
+  return immutable({...body,reviewId:await hash(body)});
+}

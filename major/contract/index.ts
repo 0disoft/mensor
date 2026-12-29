@@ -1,0 +1,115 @@
+import {projectSchema,reviewSchema} from "./schema.js";
+export {projectSchema,featureSchema} from "./schema.js";
+import { Ajv } from "ajv";
+import { defineForm, hash, formProps, type Fields, type Graph, type Plan } from "@0disoft/typehtml/v4";
+
+export interface Field {
+  id:string; name:string; wire:string; type:"string"|"integer"; required:boolean;
+  min?:number; max?:number;
+}
+export interface Action {
+  persistentId:string; name:string; kind:"post"|"edit"|"external"; path:string;
+  formId:string|null; scope:string|null; fields:Field[];
+  handler:string; guard:string; validator:string; provider:string; atomicGroup:string;
+  predecessors:string[]; maxBytes:number;
+}
+export interface Project {
+  version:3; generation:number; retired:string[];
+  features:{version:3;id:string;actions:Action[]}[];
+}
+
+const validateReview=new Ajv({strict:true,ownProperties:true}).compile(reviewSchema);
+export function checkReview(value:unknown){
+  if(!validateReview(value)) throw new TypeError("Invalid review input at "+(validateReview.errors?.[0]?.instancePath||"/"));
+}
+const valid=new Ajv({strict:true,ownProperties:true}).compile<Project>(projectSchema);
+
+export function immutable<T>(x:T):T {
+  if(x && typeof x==="object" && !Object.isFrozen(x)){
+    for(const child of Object.values(x)) immutable(child);
+    Object.freeze(x);
+  }
+  return x;
+}
+
+export function validateProject(input:unknown):Project {
+  const value=structuredClone(input);
+  if(!valid(value)) throw new TypeError("Invalid Mensor project v3 at "+(valid.errors?.[0]?.instancePath||"/"));
+  const used=new Set(value.retired);
+  const unique=(id:string)=>{
+    if(used.has(id)||["constructor","prototype","__proto__"].includes(id)) throw new TypeError("Duplicate, reserved or retired identity: "+id);
+    used.add(id);
+  };
+  let count=0;
+  for(const feature of value.features){
+    unique(feature.id);
+    for(const a of feature.actions){
+      if(++count>1024) throw new RangeError("At most 1024 actions.");
+      unique(a.persistentId);
+      if((a.kind==="edit")!==(a.scope!==null) || (a.kind==="external")!==(a.formId===null) ||
+        (a.kind==="external" ? a.fields.length!==0 : !a.fields.length)) throw new TypeError("Inconsistent action scope: "+a.persistentId);
+      if(a.formId) unique(a.formId);
+      if(a.scope) unique(a.scope);
+      const wires=new Set<string>(),names=new Set<string>();
+      for(const f of a.fields){
+        unique(f.id);
+        if(wires.has(f.wire)||names.has(f.name)||!Number.isSafeInteger(f.min??0)||!Number.isSafeInteger(f.max??0)||
+          (f.min!==undefined&&f.max!==undefined&&f.min>f.max)) throw new TypeError("Invalid binding: "+f.id);
+        wires.add(f.wire);names.add(f.name);
+      }
+    }
+  }
+  return immutable(value);
+}
+
+export interface Transport {
+  method:"post";action:string;enctype:string;limits:Plan["limits"];
+  codec:"typehtml-transport/4";unknownFields:"reject";duplicates:"reject";missing:"required-per-field";whitespace:"preserve";
+}
+export async function compileAction(a:Action,generation:number){
+  if(!a.formId) throw new TypeError("External registration requires independent review.");
+  const fields:Fields=Object.fromEntries(a.fields.map(f=>[f.wire,{
+    name:f.name,type:f.type,required:f.required,
+    ...(f.min===undefined?{}:{[f.type==="integer"?"minimum":"minLength"]:f.min}),
+    ...(f.max===undefined?{}:{[f.type==="integer"?"maximum":"maxLength"]:f.max})
+  }]));
+  const executionVersion=await hash(["mensor-plan/4",a]);
+  const graph:Graph=await defineForm({format:"typehtml-form/5",id:a.formId,retired:[],fields,
+    actions:{[a.persistentId]:{path:a.path,executionVersion,output:"opaque",
+      limits:{maxBytes:a.maxBytes,maxValueBytes:Math.min(8192,a.maxBytes)},
+      ...(a.scope?{patch:true,requestKey:true,documentScope:a.scope}:{})}}});
+  const plan=graph.plans[a.persistentId]!;
+  const transport:Transport={...formProps(plan),limits:plan.limits,codec:"typehtml-transport/4",
+    unknownFields:"reject",duplicates:"reject",missing:"required-per-field",whitespace:"preserve"};
+  return {graph,plan,entry:{action:a,transport,planId:plan.digest,graphId:graph.digest,
+    writerGeneration:generation,acceptedPlans:[plan.digest],dependencies:a.fields.map(f=>f.id)}};
+}
+
+export async function compileManifest(input:unknown){
+  const project=validateProject(input);
+  const actions=[],manual:string[]=[];
+  for(const feature of project.features) for(const a of feature.actions){
+    if(a.kind==="external"||a.predecessors.length){manual.push(a.persistentId+":unverified-transition-or-external");continue;}
+    actions.push((await compileAction(a,project.generation)).entry);
+  }
+  const body={manifestVersion:4 as const,producer:"3.0.0",project,actions,manual};
+  return immutable({...body,buildId:await hash(body)});
+}
+export type Manifest=Awaited<ReturnType<typeof compileManifest>>;
+export type Entry=Manifest["actions"][number];
+export async function verifyManifest(input:Manifest){
+  const actual=await compileManifest(input.project);
+  if(await hash(input)!==await hash(actual)) throw new TypeError("Manifest differs from compiled project.");
+  return actual;
+}
+export function renderForm(entry:Entry,csrf:string,values:Readonly<Record<string,string>>={},invalid=false){
+  const esc=(v:string)=>v.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+  const a=entry.action;
+  if(a.kind!=="post") throw new TypeError("Native form rendering requires a POST action.");
+  const inputs=a.fields.map(f=>'<label>'+esc(f.name)+'<input name="'+esc(f.wire)+'" value="'+esc(values[f.wire]??"")+'"'+
+    (f.type==="integer"?' type="number" step="1"':' type="text"')+(f.required?' required':'')+
+    (f.min===undefined?"":" "+(f.type==="integer"?"min":"minlength")+'="'+f.min+'"')+
+    (f.max===undefined?"":" "+(f.type==="integer"?"max":"maxlength")+'="'+f.max+'"')+'></label>').join("");
+  return '<form method="post" action="'+esc(entry.transport.action)+'">'+(invalid?'<p role="alert">Check your input.</p>':'')+
+    inputs+'<input type="hidden" name="_bc_csrf" value="'+esc(csrf)+'"><button>Submit</button></form>';
+}

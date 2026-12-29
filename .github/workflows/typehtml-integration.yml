@@ -32,6 +32,8 @@ jobs:
       - run: pnpm run release:pack -- --version "$(node -p "require('./package.json').version")"
       - working-directory: packages/typehtml
         run: bun install --frozen-lockfile && bun run pack
+      - name: Check independent Mensor 3 candidate archives
+        run: npm run pack:major && npm run test:major
       - run: |
           node packages/html-analysis/sync.mjs
           bun fixtures/typehtml/compare.mjs
