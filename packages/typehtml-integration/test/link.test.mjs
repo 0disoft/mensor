@@ -1,3 +1,4 @@
+import {changes} from "../dist/index.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {defineForm} from "@0disoft/typehtml/v4";
@@ -27,6 +28,10 @@ test("wire and logical names, explicit identity and exact build are independent"
 test("alias changes preserve reviewed IDs but invalidate stale digests", async () => {
   const next = await defineForm({...definition, fields:{f17:{...definition.fields.f17,name:"amount"}}});
   const revised = createLink(next,"b1",mapping);
+  const side=(graph,artifact)=>({graph,artifact:JSON.stringify(artifact),build:"b1",mapping});
+  const delta=await changes(side(graph,link),side(next,revised));
+  assert.deepEqual(delta.rows[0].fieldChanges.renamed,[{wireName:"f17",from:"qty",to:"amount"}]);
+  assert.deepEqual(delta.rows[0].fieldChanges.removed,[]);
   assert.notEqual(revised.contractDigest,link.contractDigest);
   assert.equal(revised.actions[0].persistentId,link.actions[0].persistentId);
   assert.equal(revised.actions[0].fields[0].logicalName,"amount");
