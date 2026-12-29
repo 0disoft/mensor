@@ -30,6 +30,7 @@ jobs:
     steps:
       - name: Start workflow timer
         id: start
+        working-directory: .
         run: echo "epoch=$(date -u +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
