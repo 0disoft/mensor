@@ -103,15 +103,27 @@ export async function compileAction(a:Action,generation:number){
     writerGeneration:generation,acceptedPlans:[plan.digest],dependencies:a.fields.map(f=>f.id)}};
 }
 
-export async function compileManifest(input:unknown){
+type CompiledEntry=Awaited<ReturnType<typeof compileAction>>["entry"];
+const issued=new WeakSet<object>();
+async function assemble(input:unknown,prior?:{actions:CompiledEntry[]},dirty?:ReadonlySet<string>){
+  const previous=new Map(prior&&issued.has(prior)?prior.actions.map(e=>[e.action.persistentId,e]):[]);
   const project=validateProject(input);
   const actions=[],manual:string[]=[];
   for(const feature of project.features) for(const a of feature.actions){
     if(a.kind==="external"||(a.predecessors.length&&(!a.inheritance||a.kind!=="post"))){manual.push(a.persistentId+":unverified-transition-or-external");continue;}
-    actions.push((await compileAction(a,project.generation)).entry);
+    const cached=previous.get(a.persistentId);
+    if(cached&&!dirty?.has(a.persistentId)&&JSON.stringify(cached.action)===JSON.stringify(a)){
+      actions.push({...cached,action:a,writerGeneration:project.generation});
+    }else actions.push((await compileAction(a,project.generation)).entry);
   }
   const body={manifestVersion:4 as const,producer:"3.0.0",project,actions,manual};
-  return immutable({...body,buildId:await hash(body)});
+  const manifest=immutable({...body,buildId:await hash(body)});
+  issued.add(manifest);
+  return manifest;
+}
+export function compileManifest(input:unknown){return assemble(input);}
+export function recompileManifest(input:unknown,prior:Manifest,dirty:ReadonlySet<string>){
+  return assemble(input,prior,dirty);
 }
 export type Manifest=Awaited<ReturnType<typeof compileManifest>>;
 export type Entry=Manifest["actions"][number];

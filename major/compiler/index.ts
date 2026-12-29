@@ -1,3 +1,5 @@
+import {analysisSession,analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
+export {analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
 import {providerPlan,providerIssues,type ProviderProof} from "./providers.js";
 import type {ProviderRegistry} from "@0disoft/mensor-contract";
 export {observeProviders,type ProviderRoute,type ProviderProof} from "./providers.js";
@@ -8,37 +10,13 @@ export {ownerMessage,type Owner,type Approval} from "./moves.js";
 export {migrateReviewed,type MigrationInput} from "./migration.js";
 import {verify as verifySignature,createPublicKey} from "node:crypto";
 import {decodeStrictJson} from "@0disoft/typehtml/contract";
-import {hash,doctor,verify,defineForm,type Verification} from "@0disoft/typehtml/v4";
-import {checkReview,compileManifest,compileAction,immutable,renderForm,type Project,type Entry} from "@0disoft/mensor-contract";
+import {hash,verify,defineForm,type Verification} from "@0disoft/typehtml/v4";
+import {checkReview,compileAction,immutable,type Project,type Entry} from "@0disoft/mensor-contract";
 
 export function parseProject(text:string){
   return decodeStrictJson(text,{integerOnly:true,maxBytes:1048576,maxDepth:32});
 }
-const policy="mensor-3.6.0";
-export async function analyzeProject(source:unknown){
-  const manifest=await compileManifest(source);
-  const diagnostics:{action:string;source:string;code:string}[]=[];
-  const templates:Record<string,string>={};
-  for(const entry of manifest.actions){
-    const a=entry.action;
-    if(a.kind!=="post") continue;
-    const template=renderForm(entry,"");
-    const {graph}=await compileAction(a,entry.writerGeneration);
-    const report=await doctor(graph,template);
-    for(const code of report.problems) diagnostics.push({action:a.persistentId,source:"typehtml",code});
-    if(!report.actions.includes(entry.planId)) diagnostics.push({action:a.persistentId,source:"mensor",code:"unbound-template"});
-    templates[a.persistentId]=template;
-  }
-  const report={schemaVersion:5,scope:"static",target:manifest.buildId,approved:false,
-    status:diagnostics.length?"failed":manifest.manual.length?"manual":"passed",diagnostics,manual:manifest.manual};
-  const snapshot={schemaVersion:3,report,templates,manifest};
-  const impact={schemaVersion:3,buildId:manifest.buildId,actions:manifest.actions.map(({action,dependencies,planId})=>({
-    id:action.persistentId,planId,dependencies,handler:action.handler,guard:action.guard,validator:action.validator,
-    provider:action.provider,atomicGroup:action.atomicGroup}))};
-  return immutable({report,snapshot,impact});
-}
-export type Analysis=Awaited<ReturnType<typeof analyzeProject>>;
-
+const policy="mensor-3.7.0";
 function route(entry:Entry){
   return {action:entry.action.persistentId,provider:entry.action.provider,group:entry.action.atomicGroup,
     url:entry.transport.action,plan:entry.planId,kind:entry.action.kind};
@@ -59,6 +37,9 @@ function inventory(project:Project){
 export async function buildRevision(source:unknown,baseline:unknown,registry?:ProviderRegistry){
   const before=await analyzeProject(baseline);
   const after=await analyzeProject(source);
+  return composeRevision(before,after,registry);
+}
+async function composeRevision(before:Analysis,after:Analysis,registry?:ProviderRegistry){
   const left=before.snapshot.manifest,right=after.snapshot.manifest;
   if(right.project.generation<=left.project.generation) throw new TypeError("Expected a newer writer generation.");
   const previous=inventory(left.project),current=inventory(right.project);
@@ -73,7 +54,7 @@ export async function buildRevision(source:unknown,baseline:unknown,registry?:Pr
   const order={schemaVersion:3,forward,rollback:[...forward].reverse()};
   const recovery={schemaVersion:2,start,target,rollback:start};
   const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
-  const marker={...(providers.policy?{providerDigest:providers.policy.digest}:{}),schemaVersion:2,context,order,recovery,compiler:"3.6.0",codec:"typehtml-transport/4",
+  const marker={...(providers.policy?{providerDigest:providers.policy.digest}:{}),schemaVersion:2,context,order,recovery,compiler:"3.7.0",codec:"typehtml-transport/4",
     baselineDigest:await hash(before),currentDigest:await hash(after)};
   const succession=await successionPlan(left.project,right.project);
   const moves=await compareMoves(left.project,right.project);
@@ -186,17 +167,24 @@ export function selectRouting(source:unknown,baseline:unknown,input:Review,trust
   return assess(source,baseline,input,trust,false);
 }
 export async function reviewDeployment(source:unknown,baseline:unknown,input:Review,trust:Trust){
-  const {review}=await assess(source,baseline,input,trust,true);
+  return deploymentReport((await assess(source,baseline,input,trust,true)).review);
+}
+async function deploymentReport(review:Awaited<ReturnType<typeof assess>>["review"]){
   const {routing,reviewId,...report}=review;
   const selections=report.deployment?.routes.filter(row=>row.side===(
     report.status==="checks-passed"&&report.deployment?.forward.includes(row.group)?"current":"baseline"))??[];
   const body={...report,routing:selections};
   return immutable({...body,reviewId:await hash(body)});
 }
-async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,partial:boolean){
+type TemplateProof={digest:string;plan:string;proof:Awaited<ReturnType<typeof verify>>};
+interface Reuse {
+  revision:Revision;unchanged:Set<string>;previous:Map<string,TemplateProof>;
+  next:Map<string,TemplateProof>;hits:string[];
+}
+async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,partial:boolean,cache?:Reuse){
   const supplied=structuredClone(input);
   assertReview(supplied);
-  const revision=await buildRevision(source,baseline,trust.providers);
+  const revision=cache?.revision??await buildRevision(source,baseline,trust.providers);
   const {releaseId,marker,before,after}=revision;
   const {environment,evidence,observation,signature}=supplied;
   const reasons=new Set<string>();
@@ -273,9 +261,20 @@ async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,p
     if(!config||!Object.hasOwn(evidence,id)||!config.evidence?.length){reasons.add(id+":missing-evidence");continue;}
     if(config.environment!==environment||config.build!==marker.context.current){reasons.add(id+":foreign-build");continue;}
     const row=observation?.results.find(r=>r.action===id);
-    if(!row||row.evidenceId!==await hash(config)) reasons.add(id+":unobserved");
-    const {graph}=await compileAction(a,entry.writerGeneration);
-    const proof=await verify(graph,config);
+    const digest=await hash(config);
+    if(!row||row.evidenceId!==digest) reasons.add(id+":unobserved");
+    const reusable=cache&&a.kind==="post"&&config.recovery===undefined&&Array.isArray(config.drafts)&&
+      !config.drafts.length&&config.evidence.every(e=>e.kind==="template"&&e.html===after.snapshot.templates[id]);
+    const priorProof=reusable&&cache.unchanged.has(id)?cache.previous.get(id):undefined;
+    let proof:TemplateProof["proof"];
+    if(priorProof&&priorProof.digest===digest&&priorProof.plan===entry.planId){
+      proof=priorProof.proof;
+      cache?.hits.push(id);
+    }else{
+      const {graph}=await compileAction(a,entry.writerGeneration);
+      proof=await verify(graph,config);
+    }
+    if(reusable) cache.next.set(id,{digest,plan:entry.planId,proof});
     proofs.push({id,proof});
     if(a.kind==="edit"){
       const check=config.recovery;
@@ -328,4 +327,52 @@ async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,p
     observationId,expiresAt:observation?.expiresAt??null,policy,scope:partial?"provider-deployment":"deployment-and-recovery",
     status:blocked?"blocked":reasons.size?"hold":"checks-passed",reasons:[...reasons],proofs};
   return immutable({review:{...body,reviewId:await hash(body)},manifest:routing,baseline:before.snapshot.manifest});
+}
+
+export function createProjectAnalyzer(mode:AnalysisMode="shadow"){
+  if(mode!=="shadow"&&mode!=="incremental") throw new TypeError("Invalid analysis mode.");
+  const standalone=analysisSession(mode),current=analysisSession(mode),previous=analysisSession(mode);
+  let templates=new Map<string,TemplateProof>(),busy=false,disabled=false;
+  function clear(){
+    standalone.clear();current.clear();previous.clear();templates.clear();
+  }
+  async function check(source:unknown,baseline:unknown,input:Review,trust:Trust,context:AnalysisScope,partial:boolean){
+    if(busy) throw new Error("Review already in progress.");
+    busy=true;
+    try{
+      const settings=structuredClone(trust);
+      const scope=structuredClone(context);
+      if(scope.environment!==settings.environment||disabled) scope.reads={};
+      delete scope.providers;
+      if(settings.providers) scope.providers=settings.providers;
+      const candidate=structuredClone(source),base=structuredClone(baseline),proof=structuredClone(input);
+      const before=await previous.run(base,scope);
+      const after=await current.run(candidate,scope);
+      const revision=await composeRevision(before.result,after.result,settings.providers);
+      const cache:Reuse={revision,previous:templates,next:new Map(),hits:[],
+        unchanged:new Set(!before.stats.fallback?after.stats.reused:[])};
+      const [candidateResult,reference]=await Promise.all([
+        assess(candidate,base,proof,settings,partial,cache),
+        mode==="shadow"?assess(candidate,base,proof,settings,partial):undefined
+      ]);
+      const equivalent=reference?reference.review.reviewId===candidateResult.review.reviewId:null;
+      if(equivalent===false){
+        clear();
+        disabled=true;
+      }else templates=cache.next;
+      const review=equivalent===false?(await assess(candidate,base,proof,settings,partial)).review:
+        (reference??candidateResult).review;
+      return immutable({review,stats:{before:before.stats,after:after.stats,templateHits:cache.hits,equivalent}});
+    }catch(error){clear();throw error;}
+    finally{busy=false;}
+  }
+  return {
+    analyze:standalone.run,clear,
+    review:(source:unknown,baseline:unknown,input:Review,trust:Trust,context:AnalysisScope)=>
+      check(source,baseline,input,trust,context,false),
+    async reviewDeployment(source:unknown,baseline:unknown,input:Review,trust:Trust,context:AnalysisScope){
+      const {review,stats}=await check(source,baseline,input,trust,context,true);
+      return {review:await deploymentReport(review),stats};
+    }
+  };
 }

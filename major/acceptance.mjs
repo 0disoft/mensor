@@ -12,13 +12,19 @@ try{
   if(packages.length!==4) throw Error("Expected four candidate packages.");
   run(process.execPath,[process.env.npm_execpath,"install","--ignore-scripts","--no-audit","--no-fund",
     resolve("../packages/typehtml/artifacts/0disoft-typehtml-4.9.0.tgz"),...packages]);
-  for(const f of ["order.json","verify.mjs","consumer.mts","crash.mjs"]) copyFileSync(f,join(cwd,f));
-  run(process.execPath,[resolve("../node_modules/@typescript/typescript6/bin/tsc6"),"--strict","--exactOptionalPropertyTypes",
-    "--module","nodenext","--target","es2022","--typeRoots",resolve("../node_modules/@types"),"--types","node","--noEmit","consumer.mts"]);
-  run(process.execPath,["--test","verify.mjs"]);
-  if(process.env.MENSOR_PLAYWRIGHT){
-    copyFileSync("browser.mjs",join(cwd,"browser.mjs"));
-    run(process.execPath,["browser.mjs"]);
+  if(process.argv.includes("--benchmark")){
+    copyFileSync("benchmark.mjs",join(cwd,"benchmark.mjs"));
+    copyFileSync("order.json",join(cwd,"order.json"));
+    run(process.execPath,["benchmark.mjs"]);
+  }else{
+    for(const f of ["order.json","verify.mjs","consumer.mts","crash.mjs"]) copyFileSync(f,join(cwd,f));
+    run(process.execPath,[resolve("../node_modules/@typescript/typescript6/bin/tsc6"),"--strict","--exactOptionalPropertyTypes",
+      "--module","nodenext","--target","es2022","--typeRoots",resolve("../node_modules/@types"),"--types","node","--noEmit","consumer.mts"]);
+    run(process.execPath,["--test","verify.mjs"]);
+    if(process.env.MENSOR_PLAYWRIGHT){
+      copyFileSync("browser.mjs",join(cwd,"browser.mjs"));
+      run(process.execPath,["browser.mjs"]);
+    }
+    run("bun",["test","./verify.mjs"]);
   }
-  run("bun",["test","./verify.mjs"]);
 }finally{rmSync(cwd,{recursive:true,force:true});}

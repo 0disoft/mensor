@@ -1,3 +1,4 @@
+import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
 import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
 import {observeProviders,reviewDeployment} from "@0disoft/mensor-compiler";
 import {branchReceipts,createSuccessionRuntime,operationId,sqliteClaims} from "@0disoft/mensor-reference-runtime";
@@ -189,6 +190,36 @@ test("trusted forward and rollback observations, edit replay and negative gates"
     const check=async o=>reviewRelease(source,baseline,await signed(o),trust);
     const pass=await check(observation);
     if(baseline===order){
+      const scope=scopeFor(order);
+      const cached=createProjectAnalyzer("incremental");
+      const approved=await signed(observation);
+      const shadow=createProjectAnalyzer();
+      await shadow.review(source,baseline,approved,trust,scope);
+      const compared=await shadow.review(source,baseline,approved,trust,scope);
+      assert.equal(compared.stats.equivalent,true);
+      assert.deepEqual(compared.stats.templateHits,[post.persistentId]);
+      assert.deepEqual(compared.review,pass);
+      const foreign=await shadow.review(source,baseline,approved,trust,{...scope,environment:"other"});
+      assert.equal(foreign.stats.after.reused.length,0);
+      assert.deepEqual(foreign.stats.templateHits,[]);
+      assert.deepEqual((await cached.review(source,baseline,approved,trust,scope)).review,pass);
+      const warm=await cached.review(source,baseline,approved,trust,scope);
+      assert.deepEqual(warm.review,pass);
+      assert.deepEqual(warm.stats.templateHits,[post.persistentId]);
+      const failed=await signed({...observation,results:results.map(row=>({...row,registration:"failed"}))});
+      const blocked=await cached.review(source,baseline,failed,trust,scope);
+      assert.deepEqual(blocked.review,await reviewRelease(source,baseline,failed,trust));
+      assert.equal(blocked.review.status,"blocked");
+      assert.deepEqual(blocked.stats.templateHits,[post.persistentId]);
+      const expired=await signed({...observation,expiresAt:Date.now()-1});
+      assert.equal((await cached.review(source,baseline,expired,trust,scope)).review.status,"hold");
+      const forged=structuredClone(approved);
+      forged.observation.results[0].registration="manual";
+      await assert.rejects(cached.review(source,baseline,forged,trust,scope),/signature/);
+      assert.equal((await cached.review(source,baseline,approved,trust,scope)).stats.after.fallback,"cold");
+      const different=structuredClone(approved);
+      different.evidence[post.persistentId].evidence[0].html="<form></form>";
+      await assert.rejects(cached.review(source,baseline,different,trust,scope),/template/);
       mkdirSync("project",{recursive:true});
       writeFileSync("observer.pem",trust.publicKey);
       for(const [name,value] of Object.entries({source,baseline,review:await signed(observation)}))
@@ -297,9 +328,14 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       assert.deepEqual(await response.json(),transfer.pending[0].receipt);
       assert.equal((await prepare(draft,await newDocs.read("offline"))).reason,"receipt-reconciliation-required");
       writeFileSync("offline.json",JSON.stringify({transfer,manifest:after.snapshot.manifest}));
+      const editSession=createProjectAnalyzer("incremental");
+      await editSession.review(source,baseline,await signed(observation),trust,scopeFor(mixed));
       const config=evidence[edit.persistentId];
       config.recovery.evidence[0].commits=999;
       assert.equal((await check(observation)).status,"blocked");
+      const replay=await editSession.review(source,baseline,await signed(observation),trust,scopeFor(mixed));
+      assert.equal(replay.review.status,"blocked");
+      assert.deepEqual(replay.stats.templateHits,[post.persistentId]);
     }
   }
 });
@@ -413,6 +449,12 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
     assert.equal((await active.fetch(new Request(newUrl))).status,revoked.length?404:200);
   }
   const pass=await review();
+  const cachedMove=createProjectAnalyzer("incremental");
+  const moveScope=scopeFor(source);
+  assert.deepEqual((await cachedMove.review(source,order,input,trust,moveScope)).review,pass);
+  const revoked=await cachedMove.review(source,order,input,{...trust,revoked:[move.moveId]},moveScope);
+  assert.equal(revoked.review.status,"blocked");
+  assert.deepEqual(revoked.stats.templateHits,[id]);
   assert.equal(pass.rollout.ready,true);
   assert.equal(pass.rollout.matrix[0].oldToNew,"map-by-id");
   assert.equal(pass.rollout.matrix[0].newToOld,"map-by-id");
@@ -905,6 +947,15 @@ test("partial providers require signed full coverage and reverse dependent group
   const partial=await signed({...observation,providers:subset});
   const assess=async proof=>reviewDeployment(source,baseline,proof,trust);
   const decision=await assess(partial);
+  const session=createProjectAnalyzer("incremental");
+  const incremental=(input,config=trust)=>session.reviewDeployment(source,baseline,input,config,scopeFor(source));
+  assert.deepEqual((await incremental(partial)).review,decision);
+  assert.equal((await incremental(partial)).stats.templateHits.length,4);
+  const lost=structuredClone(subset);
+  lost.routes.pop();
+  const degraded=await signed({...observation,providers:lost});
+  assert.deepEqual((await incremental(degraded)).review,await assess(degraded));
+  assert.equal((await incremental(degraded)).review.status,"hold");
   assert.equal(decision.status,"checks-passed",decision.reasons.join(","));
   assert.equal(decision.deployment.fullStatus,"checks-passed");
   assert.equal(decision.routing.length,12);
@@ -934,6 +985,9 @@ test("partial providers require signed full coverage and reverse dependent group
   assert.equal((await assess(await signed({...noRegistration,providers:subset}))).status,"blocked");
   const stale=structuredClone(providers);
   stale.bindings[0].authority=await hash("other grant");
+  const reassessed=await incremental(partial,{...trust,providers:stale});
+  assert.notEqual(reassessed.review.status,"checks-passed");
+  assert.deepEqual(reassessed.stats.after.checked,baseline.features.slice(0,2).map(f=>f.actions[0].persistentId));
   assert.notEqual((await reviewDeployment(source,baseline,partial,{...trust,providers:stale})).status,"checks-passed");
   const cycle=structuredClone(providers);
   cycle.dependencies.push({group:"stock",requires:"billing"});
@@ -981,4 +1035,56 @@ test("partial providers require signed full coverage and reverse dependent group
       MENSOR_PROVIDERS_FILE:process.cwd()+"/registry.json"}});
   assert.equal(cli.status,0,cli.stdout+cli.stderr);
   assert.equal(JSON.parse(cli.stdout).reviewId,decision.reviewId);
+});
+
+function scopeFor(project){
+  return {environment:"ci",parser:"typehtml/4.9.0",version:"implementation-1",policy:"strict",
+    reads:Object.fromEntries(project.features.flatMap(f=>f.actions.map(a=>[a.persistentId,a.fields.map(field=>field.id)])))};
+}
+
+test("static verification tracks custom reads, invalidation and independent cache lifetimes",async()=>{
+  const other={...post,persistentId:"act_00000041",formId:"noteForm",path:"/note",
+    fields:[{...post.fields[0],id:"notes"}],validator:"notes@1"};
+  const unrelated={...post,persistentId:"act_00000042",formId:"thirdForm",path:"/third",
+    fields:[{...post.fields[0],id:"third"}]};
+  const project=structuredClone(order);
+  project.features[0].actions.push(other,unrelated);
+  const scope=scopeFor(project);
+  scope.reads[other.persistentId].push("quantity");
+  for(const mode of ["shadow","incremental"]){
+    const session=mode==="shadow"?createProjectAnalyzer():createProjectAnalyzer(mode);
+    const sample=async(p=project,context=scope)=>{
+      const {result,stats}=await session.analyze(p,context);
+      assert.deepEqual(result,await analyzeProject(p));
+      assert.equal(stats.mode,mode);
+      return stats;
+    };
+    assert.equal((await sample()).fallback,"cold");
+    assert.equal((await sample()).reused.length,3);
+    project.features[0].actions[0].fields[0].max++;
+    const delta=await sample();
+    assert.deepEqual(delta.checked,[post.persistentId,other.persistentId]);
+    assert.deepEqual(delta.reused,[unrelated.persistentId]);
+    assert.deepEqual((await sample({...project,generation:2})).checked,[]);
+    for(const field of ["guard","handler","validator","maxBytes"]){
+      const changed=structuredClone(project);
+      changed.features[0].actions[0][field]=field==="maxBytes"?2048:"replace@2";
+      assert.ok((await sample(changed)).checked.includes(post.persistentId));
+      await sample();
+    }
+    for(const key of ["environment","parser","version","policy"]){
+      assert.equal((await sample(project,{...scope,[key]:"different"})).fallback,"context-changed");
+      assert.equal((await sample()).checked.length,3);
+    }
+    for(const reads of [{},{...scope.reads,[other.persistentId]:null},{...scope.reads,[other.persistentId]:["unknown"]}]){
+      const fallback=await sample(project,{...scope,reads});
+      assert.equal(fallback.fallback,"unknown-reads-or-context");
+      assert.equal(fallback.reused.length,0);
+      assert.equal((await sample()).fallback,"cold");
+    }
+    await assert.rejects(session.analyze({...project,retired:["quantity"]},scope));
+    assert.equal((await sample()).fallback,"cold");
+    session.clear();
+    assert.equal((await sample()).fallback,"cold");
+  }
 });
