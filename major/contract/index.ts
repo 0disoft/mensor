@@ -1,4 +1,4 @@
-import {projectSchema,reviewSchema,registrySchema} from "./schema.js";
+import {projectSchema,reviewSchema,registrySchema,providerSchema} from "./schema.js";
 export {projectSchema,featureSchema} from "./schema.js";
 import { Ajv } from "ajv";
 import { defineForm, hash, formProps, type Fields, type Graph, type Plan } from "@0disoft/typehtml/v4";
@@ -19,6 +19,14 @@ export interface Project {
   features:{version:3;id:string;actions:Action[]}[];
 }
 
+export interface ProviderBinding {
+  side:"baseline"|"current";action:string;role:"get"|"post"|"validator"|"writer";
+  provider:string;authority:string;recovery:string;storage:string|null;
+}
+export interface ProviderRegistry {
+  schemaVersion:1;bindings:ProviderBinding[];dependencies:{group:string;requires:string}[];
+}
+export const validProviders=new Ajv({strict:true,ownProperties:true}).compile<ProviderRegistry>(providerSchema);
 export interface Owner {feature:string;provider:string;owner:string;publicKey:string}
 export const validRegistry=new Ajv({strict:true,ownProperties:true}).compile<{owners:Owner[];revoked:string[]}>(registrySchema);
 const validateReview=new Ajv({strict:true,ownProperties:true}).compile(reviewSchema);

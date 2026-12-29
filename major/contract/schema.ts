@@ -40,13 +40,22 @@ const snapshot=record({schemaVersion:{const:3},report,manifest,templates:{type:"
 const impact=record({schemaVersion:{const:3},buildId:digest,
   actions:list(record({id:actionId,planId:digest,dependencies:ids(token),handler:ref,guard:ref,validator:ref,provider:token,atomicGroup:token}))});
 const routes=list(record({action:actionId,provider:token,group:token,url:text,plan:digest,kind:{enum:["post","edit"]}}));
-const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0","mensor-3.3.0","mensor-3.4.0","mensor-3.5.0"]},baseline:digest,current:digest});
+const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0","mensor-3.3.0","mensor-3.4.0","mensor-3.5.0","mensor-3.6.0"]},baseline:digest,current:digest});
 const recovery=record({schemaVersion:{const:2},start:routes,target:routes,rollback:routes});
 const order=record({schemaVersion:{const:3},forward:ids(token),rollback:ids(token)});
-const release=record({schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0","3.3.0","3.4.0","3.5.0"]},codec:{const:"typehtml-transport/4"},
-  baselineDigest:digest,currentDigest:digest});
+const releaseFields={schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0","3.3.0","3.4.0","3.5.0","3.6.0"]},codec:{const:"typehtml-transport/4"},
+  baselineDigest:digest,currentDigest:digest};
+const release=record({...releaseFields,providerDigest:digest},Object.keys(releaseFields));
+const binding={side:{enum:["baseline","current"]},action:actionId,role:{enum:["get","post","writer","validator"]},
+  provider:token,authority:digest,recovery:digest,storage:{anyOf:[token,{type:"null"}]}};
+const bindings=(items:object)=>({type:"array",items,maxItems:8192});
+export const providerSchema=record({schemaVersion:{const:1},bindings:bindings(record(binding)),
+  dependencies:ids(record({group:token,requires:token}))});
+const observed=record({...binding,group:token,feature:token,build:digest,plan:digest,url:text,registration:text});
+const providerProof=record({forward:ids(token),rollback:ids(token),routes:bindings(observed)});
 const result={enum:["passed","failed","manual"]};
 const observation=record({releaseId:digest,environment:text,observer:text,issuedAt:{type:"integer"},expiresAt:{type:"integer"},
+  providers:providerProof,
   succession:record({edges:list(record({moveId:digest,delivery:result,rollback:result})),
     branches:list(record({action:actionId,receipts:list(record({operation:digest,digest}))}))}),
   cross:list(record({action:actionId,oldToNew:result,newToOld:result})),
@@ -55,6 +64,7 @@ export const reviewSchema=record({environment:text,evidence:{type:"object",maxPr
   additionalProperties:{type:"object"}},observation,signature:text,approvals:list(record({moveId:digest,owner:text,signature:text}))},["environment","evidence"]);
 export const registrySchema=record({owners:list(record({feature:token,provider:token,owner:text,publicKey:text})),revoked:ids(digest)});
 export const schemas={
+  "provider-registry-v1":providerSchema,
   "owner-registry-v1":registrySchema,
   "feature-contract-v3":featureSchema,"project-contract-v3":projectSchema,"runtime-manifest-v4":manifest,
   "check-output-v5":report,"evidence-snapshot-v3":snapshot,"impact-index-v3":impact,"release-v2":release,

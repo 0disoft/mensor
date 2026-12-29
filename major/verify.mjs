@@ -1,3 +1,5 @@
+import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
+import {observeProviders,reviewDeployment} from "@0disoft/mensor-compiler";
 import {branchReceipts,createSuccessionRuntime,operationId,sqliteClaims} from "@0disoft/mensor-reference-runtime";
 import {prepareQueueTransfer} from "@0disoft/mensor-reference-runtime/handoff";
 import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
@@ -232,6 +234,20 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       writeFileSync("multi.json",JSON.stringify({transfer,refreshed,first:first.receipt,last:last.receipt}));
     }
     if(baseline===mixed){
+      const providers=await registryFor(revision);
+      const registered=await buildRevision(source,baseline,providers);
+      assert.equal(registered.providers.policy.routes.filter(r=>r.role==="writer").length,2);
+      const observed=await observeProviders(registered.providers,["orders"],async row=>[row]);
+      const trustedProviders={...trust,providers};
+      const payload=await signed({...observation,releaseId:registered.releaseId,providers:observed});
+      const decision=await reviewDeployment(source,baseline,payload,trustedProviders);
+      assert.equal(decision.status,"checks-passed",decision.reasons.join(","));
+      const separateWriters=structuredClone(providers);
+      separateWriters.bindings.find(b=>b.role==="writer"&&b.side==="current").storage="separate";
+      const incompatible=await buildRevision(source,baseline,separateWriters);
+      assert.ok(incompatible.providers.policy.issues.includes("unshared-writer-boundary"));
+      assert.notEqual(incompatible.releaseId,registered.releaseId);
+      assert.notEqual((await reviewDeployment(source,baseline,payload,{...trust,providers:separateWriters})).status,"checks-passed");
       const oldDocs=previousApp.documents(edit.persistentId),newDocs=app.documents(edit.persistentId);
       const from=await oldDocs.initialize("offline","epoch",initial);
       const target=await newDocs.initialize("offline","epoch",initial);
@@ -770,6 +786,19 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       const signed=async obs=>({environment,evidence,approvals,observation:obs,
         signature:sign(null,Buffer.from(await hash(obs)),keys.privateKey).toString("base64")});
       const input=await signed(observation);
+      const registry=await registryFor(rev);
+      const scoped=await buildRevision(source,baseline,registry);
+      const scopedTrust={...trust,providers:registry};
+      const observedRoutes=await observeProviders(scoped.providers,scoped.marker.order.forward,async e=>[e]);
+      const scopedInput=await signed({...observation,releaseId:scoped.releaseId,providers:observedRoutes});
+      assert.equal((await reviewDeployment(source,baseline,scopedInput,scopedTrust)).status,"blocked");
+      scopedInput.approvals=await Promise.all(scoped.succession.edges.map(async edge=>{
+        const msg=await ownerMessage(scoped.releaseId,environment,edge.moveId,"lead");
+        return {moveId:edge.moveId,owner:"lead",signature:sign(null,Buffer.from(msg),owner.privateKey).toString("base64")};
+      }));
+      const providerDecision=await reviewDeployment(source,baseline,scopedInput,scopedTrust);
+      assert.equal(providerDecision.status,"checks-passed",providerDecision.reasons.join(","));
+      assert.deepEqual([...new Set(providerDecision.routing.map(row=>row.action))],rev.succession.targets);
       if(source===split) writeFileSync("split.json",JSON.stringify({source,baseline,input,trust}));
       const review=await reviewRelease(source,baseline,input,trust);
       assert.equal(review.status,"checks-passed",review.reasons.join(","));
@@ -826,4 +855,130 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       assert.deepEqual(calls.at(-1),[before.actions[0].action.persistentId,7]);
     }
   }finally{db.close();}
+});
+
+async function registryFor(revision,dependencies=[]){
+  const bindings=[];
+  for(const {side,action,role} of revision.providers.slots){
+    bindings.push({side,action,role,provider:side+"_"+role,authority:await hash([action,side,role]),
+      recovery:await hash([action,side,role,"backup"]),storage:role==="writer"?"ordersDb":null});
+  }
+  return {schemaVersion:1,bindings,dependencies};
+}
+
+test("partial providers require signed full coverage and reverse dependent groups only",async()=>{
+  const baseline={...order,features:["stock","billing","search","tracking"].map((id,i)=>({version:3,id,
+    actions:[{...post,persistentId:"act_0000003"+i,formId:id+"Form",path:"/"+id,atomicGroup:id,
+      fields:[{...post.fields[0],id:id+"Value"}]}]}))};
+  const source={...baseline,generation:2},environment="ci",observer="runner";
+  const initial=await buildRevision(source,baseline);
+  const providers=await registryFor(initial,[{group:"billing",requires:"stock"}]);
+  const keys=generateKeyPairSync("ed25519");
+  const trust={observer,environment,providers,publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
+  const revision=await buildRevision(source,baseline,providers);
+  assert.deepEqual(revision.marker.order.forward,["search","stock","billing","tracking"]);
+  const {before,after}=revision;
+  assert.equal(after.snapshot.manifest.buildId,initial.after.snapshot.manifest.buildId);
+  assert.notEqual(revision.releaseId,initial.releaseId);
+  const previous=await createReferenceRuntime({...options,manifest:before.snapshot.manifest});
+  const next=await createReferenceRuntime({...options,manifest:after.snapshot.manifest});
+  const build=next.manifest.buildId,evidence={};
+  for(const entry of next.manifest.actions){
+    const action=entry.action.persistentId;
+    evidence[action]={format:"typehtml-verify/8",build,environment,drafts:[],extensions:{},
+      evidence:[{format:"typehtml-evidence/3",build,environment,action,contract:entry.graphId,actionDigest:entry.planId,
+        extensions:{},kind:"template",html:after.snapshot.templates[action]}]};
+  }
+  const observation=await collectObservation(revision,environment,observer,evidence,120000,async(stage,entry)=>{
+    const app=stage==="rollback"?previous:next;
+    const res=stage==="registration"?await app.fetch(new Request(origin+entry.transport.action)):await submit(app,entry.transport.action,"3");
+    return res.status===(stage==="registration"?200:303)?"passed":"failed";
+  });
+  const signed=async o=>({environment,evidence,observation:o,
+    signature:sign(null,Buffer.from(await hash(o)),keys.privateKey).toString("base64")});
+  const routes=revision.providers.policy.routes;
+  const probe=async slot=>routes.filter(row=>row.action===slot.action&&row.role===slot.role&&row.side===slot.side);
+  const full=await observeProviders(revision.providers,revision.marker.order.forward,probe);
+  const fullProof=await signed({...observation,providers:full});
+  assert.equal((await reviewRelease(source,baseline,fullProof,trust)).status,"checks-passed");
+  const subset=await observeProviders(revision.providers,["search","stock","billing"],probe);
+  const partial=await signed({...observation,providers:subset});
+  const assess=async proof=>reviewDeployment(source,baseline,proof,trust);
+  const decision=await assess(partial);
+  assert.equal(decision.status,"checks-passed",decision.reasons.join(","));
+  assert.equal(decision.deployment.fullStatus,"checks-passed");
+  assert.equal(decision.routing.length,12);
+  for(const row of decision.routing) assert.equal(row.side,row.group==="tracking"?"baseline":"current");
+  assert.equal((await reviewRelease(source,baseline,partial,trust)).status,"hold");
+  assert.equal((await assess(await signed(observation))).status,"hold");
+  for(const [change,status] of [
+    [p=>p.routes.pop(),"hold"],
+    [p=>p.routes.push(p.routes[0]),"blocked"],
+    [p=>p.routes[0].provider="other","blocked"],
+    [p=>p.routes[1].authority="0".repeat(64),"blocked"],
+    [p=>p.routes.at(-1).recovery="1".repeat(64),"blocked"],
+    [p=>p.routes[0].url="/wrong","blocked"],
+    [p=>p.routes.reverse(),"blocked"],
+    [p=>p.forward.reverse(),"blocked"],
+    [p=>p.rollback.reverse(),"blocked"],
+    [p=>{p.forward=["billing"];p.rollback=["billing"];},"hold"]
+  ]){
+    const modified=structuredClone(subset);
+    change(modified);
+    const result=await assess(await signed({...observation,providers:modified}));
+    assert.equal(result.status,status,result.reasons.join(","));
+    assert.ok(result.routing.every(row=>row.side==="baseline"));
+  }
+  const noRegistration=structuredClone(observation);
+  noRegistration.results.at(-1).registration="failed";
+  assert.equal((await assess(await signed({...noRegistration,providers:subset}))).status,"blocked");
+  const stale=structuredClone(providers);
+  stale.bindings[0].authority=await hash("other grant");
+  assert.notEqual((await reviewDeployment(source,baseline,partial,{...trust,providers:stale})).status,"checks-passed");
+  const cycle=structuredClone(providers);
+  cycle.dependencies.push({group:"stock",requires:"billing"});
+  assert.ok((await buildRevision(source,baseline,cycle)).providers.policy.issues.includes("cyclic-dependency"));
+  const live=new Map(revision.marker.order.forward.map(group=>[group,routes.filter(r=>r.group===group&&r.side==="baseline")]));
+  let fail=false,failRestore=false;
+  const events=[];
+  const adapter={inspect:async group=>live.get(group),replace:async(group,expected,target)=>{
+    assert.deepEqual(live.get(group),expected);
+    const side=target[0].side;
+    events.push(group+"-"+side);
+    live.set(group,target);
+    if(fail&&group==="billing"&&side==="current") throw new Error("lost acknowledgement");
+    if(failRestore&&side==="baseline") throw new Error("rollback interrupted");
+  }};
+  const start=()=>createProviderDeployment(source,baseline,partial,trust,adapter);
+  const controller=await start();
+  const original=live.get("tracking");
+  live.set("tracking",original.slice(1));
+  await assert.rejects(controller.activate(),/Unexpected provider state/);
+  assert.deepEqual(events,[]);
+  live.set("tracking",original);
+  const loading=controller.activate();
+  await assert.rejects(controller.activate(),/busy/);
+  assert.deepEqual((await loading).active,subset.forward);
+  assert.equal(live.get("tracking")[0].side,"baseline");
+  assert.deepEqual((await controller.rollback("stock")).active,["search"]);
+  assert.deepEqual(events.slice(-2),["billing-baseline","stock-baseline"]);
+  await controller.rollback();
+  fail=true;
+  await assert.rejects(controller.activate(),/restored/);
+  assert.deepEqual(controller.snapshot(),{active:[],stopped:false});
+  assert.ok([...live.values()].flat().every(row=>row.side==="baseline"));
+  failRestore=true;
+  await assert.rejects(controller.activate(),/Recovery unverified/);
+  assert.equal(controller.snapshot().stopped,true);
+  await assert.rejects(controller.activate(),/stopped/);
+  mkdirSync("providers",{recursive:true});
+  writeFileSync("registry.json",JSON.stringify(providers));
+  writeFileSync("providers.pem",trust.publicKey);
+  for(const [name,value] of Object.entries({source,baseline,partial})) writeFileSync("providers/"+name+".json",JSON.stringify(value));
+  const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","providers",
+    "providers/source.json","providers/baseline.json","providers/partial.json"],{encoding:"utf8",env:{...process.env,
+      MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/providers.pem",
+      MENSOR_PROVIDERS_FILE:process.cwd()+"/registry.json"}});
+  assert.equal(cli.status,0,cli.stdout+cli.stderr);
+  assert.equal(JSON.parse(cli.stdout).reviewId,decision.reviewId);
 });

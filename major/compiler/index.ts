@@ -1,3 +1,6 @@
+import {providerPlan,providerIssues,type ProviderProof} from "./providers.js";
+import type {ProviderRegistry} from "@0disoft/mensor-contract";
+export {observeProviders,type ProviderRoute,type ProviderProof} from "./providers.js";
 import {successionPlan,reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 export {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 import {compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";
@@ -11,7 +14,7 @@ import {checkReview,compileManifest,compileAction,immutable,renderForm,type Proj
 export function parseProject(text:string){
   return decodeStrictJson(text,{integerOnly:true,maxBytes:1048576,maxDepth:32});
 }
-const policy="mensor-3.5.0";
+const policy="mensor-3.6.0";
 export async function analyzeProject(source:unknown){
   const manifest=await compileManifest(source);
   const diagnostics:{action:string;source:string;code:string}[]=[];
@@ -53,7 +56,7 @@ function inventory(project:Project){
   }
   return ids;
 }
-export async function buildRevision(source:unknown,baseline:unknown){
+export async function buildRevision(source:unknown,baseline:unknown,registry?:ProviderRegistry){
   const before=await analyzeProject(baseline);
   const after=await analyzeProject(source);
   const left=before.snapshot.manifest,right=after.snapshot.manifest;
@@ -65,11 +68,12 @@ export async function buildRevision(source:unknown,baseline:unknown){
       throw new TypeError("Unreviewed identity loss or reuse: "+id);
   }
   const start=left.actions.map(route),target=right.actions.map(route);
-  const forward=[...new Set(target.map(row=>row.group))].sort();
+  const providers=await providerPlan(left,right,registry);
+  const forward=providers.policy&&!providers.policy.issues.length?providers.policy.forward:[...new Set(target.map(row=>row.group))].sort();
   const order={schemaVersion:3,forward,rollback:[...forward].reverse()};
   const recovery={schemaVersion:2,start,target,rollback:start};
   const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
-  const marker={schemaVersion:2,context,order,recovery,compiler:"3.5.0",codec:"typehtml-transport/4",
+  const marker={...(providers.policy?{providerDigest:providers.policy.digest}:{}),schemaVersion:2,context,order,recovery,compiler:"3.6.0",codec:"typehtml-transport/4",
     baselineDigest:await hash(before),currentDigest:await hash(after)};
   const succession=await successionPlan(left.project,right.project);
   const moves=await compareMoves(left.project,right.project);
@@ -89,12 +93,13 @@ export async function buildRevision(source:unknown,baseline:unknown){
   const rollout={matrix,manual,
     forward:possible?["baseline","canary","active","settled"]:[],
     rollback:possible?["stop-issuing","drain","restored"]:[]};
-  return immutable({releaseId:await hash(marker),marker,before,after,moves,rollout,succession});
+  return immutable({releaseId:await hash(marker),marker,before,after,moves,rollout,succession,providers});
 }
 export type Revision=Awaited<ReturnType<typeof buildRevision>>;
 export interface Observation {
   releaseId:string;environment:string;observer:string;issuedAt:number;expiresAt:number;
   order:Revision["marker"]["order"]; recovery:Revision["marker"]["recovery"];
+  providers?:ProviderProof;
   succession?:SuccessionProof;
   cross?:{action:string;oldToNew:Outcome;newToOld:Outcome}[];
   results:{action:string;forward:"passed"|"failed"|"manual";rollback:"passed"|"failed"|"manual";
@@ -107,7 +112,7 @@ export interface Review {
   signature?:string;
   approvals?:Approval[];
 }
-export interface Trust {environment:string;observer:string;publicKey:string;owners?:Owner[];revoked?:string[]}
+export interface Trust {environment:string;observer:string;publicKey:string;owners?:Owner[];revoked?:string[];providers?:ProviderRegistry}
 
 type Outcome=Observation["results"][number]["forward"];
 type Stage="registration"|"forward"|"rollback";
@@ -177,10 +182,21 @@ export async function reviewRelease(source:unknown,baseline:unknown,input:Review
   return (await selectRouting(source,baseline,input,trust)).review;
 }
 
-export async function selectRouting(source:unknown,baseline:unknown,input:Review,trust:Trust){
+export function selectRouting(source:unknown,baseline:unknown,input:Review,trust:Trust){
+  return assess(source,baseline,input,trust,false);
+}
+export async function reviewDeployment(source:unknown,baseline:unknown,input:Review,trust:Trust){
+  const {review}=await assess(source,baseline,input,trust,true);
+  const {routing,reviewId,...report}=review;
+  const selections=report.deployment?.routes.filter(row=>row.side===(
+    report.status==="checks-passed"&&report.deployment?.forward.includes(row.group)?"current":"baseline"))??[];
+  const body={...report,routing:selections};
+  return immutable({...body,reviewId:await hash(body)});
+}
+async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,partial:boolean){
   const supplied=structuredClone(input);
   assertReview(supplied);
-  const revision=await buildRevision(source,baseline);
+  const revision=await buildRevision(source,baseline,trust.providers);
   const {releaseId,marker,before,after}=revision;
   const {environment,evidence,observation,signature}=supplied;
   const reasons=new Set<string>();
@@ -288,10 +304,28 @@ export async function selectRouting(source:unknown,baseline:unknown,input:Review
       if(observed?.[direction]==="failed"){blocked=true;reasons.add(row.action+":"+direction);}
     }
   }
+  const bindings=revision.providers.policy;
+  const proof=observation?.providers;
+  const issues=providerIssues(revision.providers,proof);
+  if(partial&&!bindings) issues.push("missing-trusted-registry");
+  for(const issue of issues){
+    reasons.add(issue);
+    if(!issue.startsWith("missing-")) blocked=true;
+  }
+  if(bindings&&proof){
+    for(const row of revision.rollout.matrix){
+      if(row.oldUrl&&row.oldUrl!==row.newUrl&&
+        gaps.some(g=>g.startsWith(row.action+":"))) reasons.add(row.action+":missing-retained-route");
+    }
+  }
+  const fullStatus=blocked?"blocked":reasons.size?"hold":"checks-passed";
+  if(!partial&&bindings&&proof&&proof.forward.length!==bindings.forward.length) reasons.add("use-partial-deployment");
+  const deployment=bindings&&proof?{fullStatus,providerDigest:bindings.digest,dependencies:bindings.dependencies,
+    routes:bindings.routes,forward:proof.forward,rollback:proof.rollback}:null;
   const rollout={...revision.rollout,gaps,ready:!blocked&&!reasons.size&&!gaps.length};
   const routing=blocked||reasons.size?before.snapshot.manifest:after.snapshot.manifest;
-  const body={schemaVersion:2,rollout,transfers,succession,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
-    observationId,expiresAt:observation?.expiresAt??null,policy,scope:"deployment-and-recovery",
+  const body={schemaVersion:2,deployment,rollout,transfers,succession,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
+    observationId,expiresAt:observation?.expiresAt??null,policy,scope:partial?"provider-deployment":"deployment-and-recovery",
     status:blocked?"blocked":reasons.size?"hold":"checks-passed",reasons:[...reasons],proofs};
   return immutable({review:{...body,reviewId:await hash(body)},manifest:routing,baseline:before.snapshot.manifest});
 }

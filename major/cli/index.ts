@@ -1,10 +1,11 @@
-import {validRegistry} from "@0disoft/mensor-contract";
+import {validRegistry,validProviders} from "@0disoft/mensor-contract";
 import {readStrictJson} from "@0disoft/typehtml/contract";
-import {analyzeProject,buildRevision,reviewRelease,assertReview} from "@0disoft/mensor-compiler";
+import {analyzeProject,buildRevision,reviewRelease,reviewDeployment,assertReview} from "@0disoft/mensor-compiler";
 import {resolve,relative,isAbsolute} from "node:path";
 import {lstat,readFile,realpath} from "node:fs/promises";
 
-const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout PROJECT BASELINE EVIDENCE\n"+
+const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout|providers PROJECT BASELINE EVIDENCE\n"+
+  "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 async function read(file:string){
   const stat=await lstat(file);
@@ -13,10 +14,10 @@ async function read(file:string){
 }
 export async function runCli(args:string[],out:(text:string)=>void,err:(text:string)=>void){
   const [command,...paths]=args;
-  if(command==="--version"){out("3.5.0\n");return 0;}
+  if(command==="--version"){out("3.6.0\n");return 0;}
   if(command==="--help"){out(help);return 0;}
-  if(!command||paths.length!==(command==="review"||command==="rollout"?3:command==="release"?2:1)||
-     !["check","compile","release","review","rollout"].includes(command)){err(help);return 3;}
+  if(!command||paths.length!==(command==="review"||command==="rollout"||command==="providers"?3:command==="release"?2:1)||
+     !["check","compile","release","review","rollout","providers"].includes(command)){err(help);return 3;}
   function emit(value:unknown){out(JSON.stringify(value,null,2)+"\n");}
   try {
     const project=await read(paths[0]!);
@@ -26,14 +27,8 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
       return result.report.status==="passed"?0:result.report.status==="failed"?1:2;
     }
     const baseline=await read(paths[1]!);
-    if(command==="release"){
-      const revision=await buildRevision(project,baseline);
-      emit(revision);
-      const states=[revision.before.report.status,revision.after.report.status];
-      return states.includes("failed")?1:states.includes("manual")||revision.succession.issues.length?2:0;
-    }
     const {MENSOR_OBSERVER:observer,MENSOR_ENVIRONMENT:environment,MENSOR_PUBLIC_KEY_FILE:key}=process.env;
-    if(!observer||!environment||!key||!isAbsolute(key)) throw new Error("Missing trusted CI configuration.");
+
     async function trustedFile(path:string){
       if(!isAbsolute(path)) throw new TypeError("Absolute trust path required.");
       const keyFile=await realpath(path);
@@ -42,6 +37,16 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
         throw new Error("Trust files must be outside the project.");
       return keyFile;
     }
+    const providerFile=process.env["MENSOR_PROVIDERS_FILE"];
+    const providers=providerFile?await read(await trustedFile(providerFile)):undefined;
+    if(providers!==undefined&&!validProviders(providers)) throw new TypeError("Invalid provider registry.");
+    if(command==="release"){
+      const revision=await buildRevision(project,baseline,providers);
+      emit(revision);
+      const states=[revision.before.report.status,revision.after.report.status];
+      return states.includes("failed")?1:states.includes("manual")||revision.succession.issues.length||revision.providers.policy?.issues.length?2:0;
+    }
+    if(!observer||!environment||!key||!isAbsolute(key)) throw new Error("Missing trusted CI configuration.");
     const keyFile=await trustedFile(key);
     const file=process.env["MENSOR_OWNERS_FILE"];
     const registry=file?await read(await trustedFile(file)):{owners:[],revoked:[]};
@@ -49,7 +54,8 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     const input=await read(paths[2]!);
     if(!input||typeof input!=="object"||Array.isArray(input)) throw new TypeError("Invalid review.");
     assertReview(input);
-    const result=await reviewRelease(project,baseline,input,{observer,environment,owners:registry.owners,revoked:registry.revoked,publicKey:await readFile(keyFile,"utf8")});
+    const assess=command==="providers"?reviewDeployment:reviewRelease;
+    const result=await assess(project,baseline,input,{observer,environment,...(providers?{providers}:{}),owners:registry.owners,revoked:registry.revoked,publicKey:await readFile(keyFile,"utf8")});
     if(command==="rollout"){
       const status=result.status==="blocked"?"blocked":result.rollout.ready?"checks-passed":"hold";
       emit({schemaVersion:1,releaseId:result.releaseId,reviewId:result.reviewId,scope:"dual-routing",
@@ -60,7 +66,7 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     return result.status==="checks-passed"?0:result.status==="blocked"?1:2;
   } catch(error){
     const detail=error instanceof TypeError&&/^(Invalid Mensor project|Duplicate, reserved|Unreviewed identity|Retired identity|Expected a newer)/.test(error.message)
-      ?error.message:"Check v3 schema, input files, owner registry, trusted observation and proof bindings.";
+      ?error.message:"Check v3 schema, input files, owner and provider registries, trusted observation and proof bindings.";
     emit({schemaVersion:5,status:"error",approved:false,code:"input.invalid",detail});
     return 3;
   }
