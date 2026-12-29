@@ -1,5 +1,7 @@
 # TypeHTML integration log
 
+For current candidate measurements and decisions see [final local review](#final-local-review). Earlier numbers describe their original commits.
+
 Branch integration/typehtml. Mensor 2.14.0 base 85c1d99840922cb58125548750c5d08b484429c8 includes 95 local commits beyond d3d0631. TypeHTML 4.9.0 source 6489cab8923094adf22ee2526e911779a91310d2, annotated tag v4.9.0. Both main worktrees initially clean. No concurrent edits observed. Original checkout read only. No remote, publisher, settings or archive operations approved. npm latest 0.10.2 for each Mensor package and 2.38.1 for TypeHTML. TypeHTML 4.9.0 absent. No publisher authority established.
 
 Each numbered commit's first parent is its rollback point. Inspect files with git show --stat. Revert dependent commits in reverse order on a separate branch. For the import only, use the first Mensor parent. Never reset the source checkouts.
@@ -85,3 +87,48 @@ These are local, ignored build outputs. Re-run packaging after any version or me
 2. Review the independent version, license notices, permissions and provenance. Only Mensor's existing npm-release environment was observed. No TypeHTML-specific publisher authorization was established. No typehtml-v* tag collision was observed. Confirm the original npm owner and fallback build before a separate publishing approval. Public registry smoke for these exact candidates is unavailable. The Docker Desktop Linux engine was unreachable. Historical multi-version replay matrices and physical devices were not run.
 3. After approval, verify hosted CI and publish only approved versions and tags. The private source component needs no registry entry. Keep Mensor's four-package publisher separate. Publish the optional connector only after all peers are available. Compare integrity and test clean installs from npm before announcing migration. If a release fails, leave published versions intact, halt downstream publication and use the approved prior channel or a separately approved patch.
 4. Keep the original repository active until the final SHA is included in main, the new path has actually published, consumers and recovery are proven, and issue, documentation and support handoff is complete. Archive requires separate explicit approval. If local rollout is abandoned, main remains at 85c1d99 and the TypeHTML checkout remains at 6489cab. No branch deletion is needed.
+
+## Final local review
+
+Reviewed the original Integration Prompt and Handoff against 36aa3c1. The original documents were left intact. Both starting heads remain ancestors. The imported subtree at 08b0fcf equals the entire 6489cab tree (b7c7c089b7aa4de941470a1f5c9174a0d339c9ea). Local main still contains 95 commits beyond origin/main.
+
+| Stage | Original commits | Review and outcome |
+|---|---|---|
+| 1 | ae9e723 | Both original and relocated sources match fixtures/typehtml/baseline.json. |
+| 2 | 08b0fcf, 3651f27 | History, isolated install, license and package boundaries retained. |
+| 3 | 76a71bc | 00a60d2 adds independent expected control ownership, legend, datalist and duplicate ID cases in fixtures/typehtml/facts.mjs. |
+| 4 | 9805bfd, 02fec36 | Generated HTML sources match the shared implementation. No policy or schema changes. |
+| 5 | 573c970 | Verified reviewed IDs, logical aliases, wire names, URL and digest tampering. Unsupported codecs and edits stay manual. |
+| 6 | b0114b5 | afd64f7 adds file, stream and occurrence references in connector src/project.ts. Missing locations remain unknown. Raw reports retained. |
+| 7 | 553e25e | 06d5102 adds field deltas, handler source comparison and stricter lineage checks in src/changes.ts and test/link.test.mjs. No identity inference across removed wire names. |
+| 8 | 7777e7b | fa9f638 adds opt-in analysis reuse in compiler src/filesystem.ts and public.ts with analyze-project tests and public API guidance. afd64f7 connects it to createInspector and benchmark.mjs. No disk cache. |
+| 9 | 1d52984 | 79a7a57 binds recovery pins, groups, retained providers and template files in src/release.ts. Connector README and test/check.test.mjs cover the review. Hold for joint release. |
+| 10 | 3136a6c, 88ee449, 59fcfea, 36aa3c1 | Local package acceptance passed. External gates above remain open. |
+
+Each review change is based on the previous first-parent commit. Use git show --stat with the listed SHA for exact paths. Roll back in reverse order to 36aa3c1 to undo only this review. For a fresh analysis use inspectProject. Keep the separate product reports and independent release checks if disabling the connector.
+
+### Verification after review
+
+- Windows, Node 24.24.0, pnpm 12.3.4. Frozen install, build, typecheck, pnpm run check (672 passed, zero skipped, including the compiler test suite, followed by fixture, migration, CLI, package, performance, adoption and docs checks), release-check -- --version 2.14.0 --tag next and release:pack -- --version 2.14.0 passed. Removed only the recognized platform lockfile churn.
+- Bun 1.5.0 in packages/typehtml. Frozen install, typecheck, generate:check, build, pack, bun test --timeout 60000 (1191 passed), v4:smoke and package:smoke passed. Fetch/workerd, production Next and SvelteKit, development and production Chrome, Firefox and WebKit passed. The earlier screen comparison is unchanged and was not repeated in this review.
+- node packages/html-analysis/sync.mjs, bun fixtures/typehtml/facts.mjs and compare.mjs against both checkouts passed. Connector strict typecheck, emit and seven tests each on Node 22.24.0 and 24.24.0 passed (typecheck and emit on Node 24). Installed all six tarballs outside the workspace. smoke.mjs verified CLI, Node and Bun imports and 24 TypeHTML entries. A strict consumer compiled against those packages.
+- Updated local archives supersede two rows above. Compiler 218814 bytes, SHA-256 prefix b5d482584249. Connector 14016 bytes, c4941ef766b8. The other four matched. Existing entry points and version numbers are unchanged. createProjectAnalyzer is additive. No database, runner, publisher or remote changes.
+
+### Repeat analysis measurements
+
+Run node packages/typehtml-integration/benchmark.mjs with MENSOR_BENCH_DOCUMENT unset and then set to large. Each mode runs in its own process on an i5-11400F with three warmups and 20 samples, one project, one form, 100% unchanged input. Sizes refer to HTML. The larger case adds 1024 distinct paragraphs. The benchmark compares report, snapshot, impact and Doctor output hashes across all samples and modes.
+
+| HTML bytes | Mode | p50 ms | p95 ms | Max RSS KiB |
+|---:|---|---:|---:|---:|
+| 219 | sequential | 38.70 | 43.03 | 146432 |
+| 219 | full | 18.30 | 24.51 | 134524 |
+| 219 | warm | 5.50 | 6.87 | 128420 |
+| 47151 | sequential | 59.40 | 83.10 | 167656 |
+| 47151 | full | 32.76 | 43.32 | 152324 |
+| 47151 | warm | 5.71 | 6.75 | 128540 |
+
+Zero output differences. Full p50 saved 52.7% and 44.8% against sequential. Warm p50 saved 70.0% and 82.6% against full. The larger of the two integrated RSS peaks was 8.1% and 9.1% lower than sequential respectively. These meet the three local goals. They do not estimate multi-project throughput or production memory. Separate edit tests exercised restored timestamps, directory changes, missing config, caller mutation and blocked templates.
+
+### Decision
+
+Keep the optional connector in local preview. The all-required policy cannot currently yield a positive joint approval for ordinary forms without an edit matrix or for unsupported patches. Never count off as passed. npm latest was 2.38.1 for TypeHTML and 0.10.2 for all four Mensor products. The connector returned 404. No candidate was published. Remote CI still refers to the two older heads above. Docker was unavailable. Next verify the integrated SHA in hosted CI after approval, resolve the relocation version and publisher, then perform separately authorized registry and rollback acceptance before considering archive.
