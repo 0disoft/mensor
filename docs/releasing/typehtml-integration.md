@@ -1,6 +1,6 @@
 # TypeHTML integration log
 
-See [action-specific release review](#action-specific-release-review) for the current decision and [final local review](#final-local-review) for performance results. Earlier numbers describe their original commits.
+See the [post-merge decision and archive gates](3.9.0-review.md#release-decision-and-fallback) for current status. The [action-specific release review](#action-specific-release-review) and [final local review](#final-local-review) below record earlier integration work. Branch names, rollback points and measurements describe those historical commits.
 
 Branch integration/typehtml. Mensor 2.14.0 base 85c1d99840922cb58125548750c5d08b484429c8 includes 95 local commits beyond d3d0631. TypeHTML 4.9.0 source 6489cab8923094adf22ee2526e911779a91310d2, annotated tag v4.9.0. Both main worktrees initially clean. No concurrent edits observed. Original checkout read only. No remote, publisher, settings or archive operations approved. npm latest 0.10.2 for each Mensor package and 2.38.1 for TypeHTML. TypeHTML 4.9.0 absent. No publisher authority established.
 
@@ -82,6 +82,9 @@ Run the steps in .github/workflows/typehtml-integration.yml from the workspace r
 These are local, ignored build outputs. Re-run packaging after any version or metadata change. Test logs were summarized here before removing disposable consumers. Reproduction uses no global checkout links. No schema migration, data conversion, application execution during static analysis or changes to the agent runner. Code for raw DOM facts is maintained once and copied into each product with a byte check. Product-specific analysis and both recovery engines remain separate. The static checker does not infer equivalent decoding or prove registration in manifest mode. Unsupported edits remain manual. A required recovery gate that is off cannot produce a joint approval. A real positive combined release has not been established. Do not infer it from a successful local test run.
 
 ### External gates and rollback
+
+These were the pre-merge conditions. PR #24 has since merged. Preserve both
+histories on main and use the [current recovery procedure](3.9.0-review.md#remaining-release-gates).
 
 1. Recheck source main and outstanding changes before any authorized push. TypeHTML had zero open PRs and issue #1 open, Mensor four open PRs. Original TypeHTML main CI 52153704887 failed on Firefox. Mensor remote main CI 43867122902 passed for d3d0631 only. Neither run validates this branch. A push includes 95 previously local Mensor commits and TypeHTML ancestry.
 2. Review the independent version, license notices, permissions and provenance. Only Mensor's existing npm-release environment was observed. No TypeHTML-specific publisher authorization was established. No typehtml-v* tag collision was observed. Confirm the original npm owner and fallback build before a separate publishing approval. Public registry smoke for these exact candidates is unavailable. The Docker Desktop Linux engine was unreachable. Historical multi-version replay matrices and physical devices were not run.

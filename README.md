@@ -14,6 +14,11 @@ JSON that a person, CI job, or coding agent can act on.
 
 ## TypeHTML integration preview
 
+For TypeHTML questions or bugs, use [Mensor issues](https://github.com/0disoft/mensor/issues)
+and include the installed package version. Follow [SECURITY.md](SECURITY.md)
+for private reports. See the [release and migration status](docs/releasing/3.9.0-review.md#release-decision-and-fallback)
+before installing a candidate.
+
 [TypeHTML](packages/typehtml/README.md) remains a separately installed Bun project with its original package name and CLI. Mensor uses pnpm and does not install TypeHTML. The [optional connector](packages/typehtml-integration/README.md) uses reviewed IDs and static artifacts. Its [local acceptance and rollback log](docs/releasing/typehtml-integration.md) distinguishes installed tarballs from registry releases.
 
 ## Status
