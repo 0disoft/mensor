@@ -333,3 +333,7 @@ Exercise the eight interrupted states, sixteen permutations, repeated schedules 
 ## 2.14 release review
 
 Use the [final review](docs/releasing/2.14.0-review.md) alongside the version guides. Replay scripts/smoke-recovery.mjs twice with the 2.0, 2.3 and 2.4 installations, selecting 2.13 and then 2.14 as the fourth installation. Both must match historical decisions. The 2.14 consumer must also match the batch CLI, SDK and schema checks. Keep the single-check error priority and the opt-in diagnostic tests in the release suite.
+
+## Mensor 3.0 candidate
+
+After packing TypeHTML, run `npm run pack:major` and `npm run test:major`. For the Chrome check, set MENSOR_PLAYWRIGHT as described in the [candidate guide](docs/releasing/3.0.0.md). Record browser results separately.

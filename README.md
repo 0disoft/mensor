@@ -313,3 +313,7 @@ Report suspected vulnerabilities through the private process in
 
 Mensor is licensed under the Apache License, Version 2.0. See
 [LICENSE](LICENSE).
+
+## Mensor 3.0 candidate
+
+For local evaluation of the unified order form, see the [3.0 candidate guide](docs/releasing/3.0.0.md). The default workspace still builds 2.14.0.

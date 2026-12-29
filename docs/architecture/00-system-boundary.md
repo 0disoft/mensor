@@ -283,3 +283,7 @@ Loose and packed reviews reuse one prepared verifier and the same bounded order 
 ## Recovery batches (2.14)
 
 checkRecoveryBatch shares bounded revision reads, provider indexes, validated states and atomic groups. Each RecoveryV1 simulation starts with an independent current map, registrations, exposed pages and findings. Shared observation failures reject the batch.
+
+## Mensor 3.0 candidate
+
+The [3.0 candidate](../releasing/3.0.0.md) runs in an isolated consumer with its own document namespace. The operator controls the exclusive write pause. Only the trusted deployment environment supplies the verification key.

@@ -381,3 +381,7 @@ prepareReview and preparePackedReview expose compareFiles(files: readonly string
 ## Recovery batches (2.14)
 
 checkRecoveryBatch(rootPath: string, file: string) returns Promise<RecoveryBatchReportV1>. The contract exports RecoveryBatchV1, RecoveryBatchReportV1 and their validate-prefixed validators. See [examples and error isolation](../releasing/2.14.0.md).
+
+## Mensor 3.0 candidate
+
+The [3.0 candidate](../releasing/3.0.0.md) reuses the four package names under major/ with separate 3.0.0 manifests. Install the matching archives together. The existing 2.x entry points retain their contracts.

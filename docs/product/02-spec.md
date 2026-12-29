@@ -656,3 +656,7 @@ Reviewers select a reference among 2–50 orders. Each valid alternative retains
 ## Recovery batches (2.14)
 
 Reviewers can check 1–10 alternative schedules for a single mixed recovery state. The checker returns each decision in input order without executing or optimizing recovery.
+
+## Mensor 3.0 candidate
+
+The [3.0 candidate](../releasing/3.0.0.md) supports a single declaration for scalar order submissions and edits. Keep unsupported forms on their existing generation. Missing deployment evidence holds approval.
