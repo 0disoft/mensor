@@ -27,6 +27,12 @@ test("installed public analysis and Doctor outputs survive the optional command"
   assert.deepEqual(errors.typehtml[0].report,await doctor(graph,changed));
   assert.ok(errors.typehtml[0].report.problems.length);
   assert.ok(errors.mensor.diagnostics.length);
+  const raw=errors.typehtml[0].report;
+  assert.equal(errors.typehtmlDiagnostics.length,raw.problems.length+raw.findings.length);
+  for (const item of errors.typehtmlDiagnostics) {
+    assert.equal(item.file,file);
+    assert.equal(item.code,item.stream==="problems"?raw.problems[item.index]:raw.findings[item.index].code);
+  }
   assert.equal(errors.diagnostics.reduce((n,row)=>n+row.count,0),errors.mensor.diagnostics.length);
 });
 
@@ -51,6 +57,9 @@ test("lineage requires pinned endpoints and never infers identity by name",async
   const out=await changes(req,req,history);
   assert.equal(out.status,"linked",JSON.stringify(out.lineage));
   assert.deepEqual(out.impact.affected,[]);
+  assert.equal(out.handlers[0].fileChanged,false);
+  assert.equal(out.handlers[0].contentChanged,false);
+  assert.deepEqual(out.rows[0].fieldChanges.renamed,[]);
   assert.equal((await changes(req,replaced,history)).status,"manual");
   await assert.rejects(changes(req,req,{...history,current:baseline}),/endpoints/);
 });
@@ -92,6 +101,12 @@ test("joint review replays both engines and holds missing, off and mismatched ev
   const missing=await reviewRelease(req,options);
   assert.equal(missing.status,"hold");
   assert.deepEqual(missing.reasons,["missing-verification"]);
+  await write("other.json",{...observation,steps,scope:"other"});
+  const other=await reviewRelease(req,{...options,recovery:{kind:"single",file:"other.json"}});
+  assert.ok(other.reasons.includes("foreign-recovery"));
+  await write("other.json",{...observation,steps,atomic:[["GET /",post]]});
+  const mixedPolicy=await reviewRelease(req,{...options,recovery:{kind:"single",file:"other.json"}});
+  assert.ok(mixedPolicy.reasons.includes("foreign-recovery"));
   const verification={format:"typehtml-verify/8",environment:"ci",build,extensions:{},drafts:[],
     evidence:[{format:"typehtml-evidence/3",build,environment:"ci",contract:graph.digest,
       action:"save",actionDigest:graph.plans.save.digest,extensions:{},kind:"template",html}]};

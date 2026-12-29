@@ -50,7 +50,14 @@ export async function reviewRelease(request:Request, options:ReleaseInputs): Pro
   } else throw new TypeError("Invalid recovery observation.");
   if (JSON.stringify(data)!==JSON.stringify(strictData(await readArtifact(root,recovery.file))))
     throw new Error("Recovery observation changed.");
-  if (data.scope!==config.scope || !data.revisions.some(r=>r.id===current.id) ||
+  const pinnedRevision = (pin:Pin)=>data.revisions.some(r=>r.id===pin.id && r.directory===pin.directory);
+  const groups = (atomic:readonly (readonly string[])[]) =>
+    JSON.stringify(atomic.map(group=>JSON.stringify([...group].sort())).sort());
+  if (data.scope!==config.scope || data.policy!==config.policy || groups(data.atomic)!==groups(config.atomic) ||
+      !pinnedRevision(current) || !pinnedRevision(config.baseline) ||
+      !config.history.active.every((pin:Pin)=>pinnedRevision(pin) && data.history.active.some(row=>row.provider===pin.id)) ||
+      !data.history.active.every(row=>config.history.active.some((pin:Pin)=>pin.id===row.provider)) ||
+      data.history.known!==config.history.known ||
       !check.link.actions.every(a=>data.target.some(row=>row.route==="POST "+a.path &&
         row.provider===current.id && row.action===a.persistentId))) reasons.push("foreign-recovery");
   for (const report of reports) {
@@ -69,7 +76,9 @@ export async function reviewRelease(request:Request, options:ReleaseInputs): Pro
     for (const evidence of verification.evidence) {
       if (evidence.kind!=="template") continue;
       const source = await hash(evidence.html);
-      if (!check.typehtml.some(d=>d.report.source===source && d.report.actions.includes(evidence.actionDigest)))
+      const id = check.link.actions.find(a=>a.actionId===evidence.action)?.persistentId;
+      const file = check.mensor.actions.find(a=>a.persistentId===id)?.form.file;
+      if (!check.typehtml.some(d=>d.file===file && d.report.source===source && d.report.actions.includes(evidence.actionDigest)))
         reasons.push("foreign-template");
     }
     if (preflight.recovery.gate==="block") blocked=true;
