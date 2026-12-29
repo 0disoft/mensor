@@ -291,3 +291,5 @@ The [3.0 candidate](../releasing/3.0.0.md) runs in an isolated consumer with its
 The [3.1 ownership registry](../releasing/3.1.0.md) belongs to trusted deployment configuration. Recheck revocations at activation.
 
 The [3.2 rollout runtime](../releasing/3.2.0.md) controls one process. Operators coordinate cohorts, replicas, evidence refresh and the retention deadline.
+
+The [3.3 journal](../releasing/3.3.0.md) serializes queue claims in one IndexedDB partition. The host fences old senders and supplies authoritative document and actor information.

@@ -321,3 +321,5 @@ For local evaluation of the unified order form, see the [3.0 candidate guide](do
 Evaluate [3.1 one-to-one moves](docs/releasing/3.1.0.md) with the current candidate archives.
 
 See [3.2 routing for open tabs](docs/releasing/3.2.0.md) before enabling a canary.
+
+See [3.3 offline draft and queue handoff](docs/releasing/3.3.0.md) before moving pending edits.

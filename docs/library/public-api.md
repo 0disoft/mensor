@@ -389,3 +389,5 @@ The [3.0 candidate](../releasing/3.0.0.md) reuses the four package names under m
 The [3.1 compiler](../releasing/3.1.0.md) adds ownerMessage and selectRouting. buildRevision returns moves. reviewRelease reports transfers and routing.
 
 [3.2](../releasing/3.2.0.md) adds an optional cross probe to collectObservation, rollout results and createRolloutRuntime via the reference runtime's /rollout export.
+
+[3.3](../releasing/3.3.0.md) adds optional following patches to documents.draft, prepareQueueTransfer in /handoff and browser-only openQueueJournal in /queue under the reference runtime.
