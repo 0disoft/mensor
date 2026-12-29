@@ -146,6 +146,16 @@ test("concurrent POSTs keep each authenticated principal and CSRF token together
   assert.deepEqual(responses.map(r=>[r.status,r.headers.get("location")]),[[303,"/receipt/alice"],[303,"/receipt/bob"]]);
 });
 
+test("local Unicode receipt paths survive the 303 response",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  const location="/영수증/%2F?name=café#완료";
+  const app=await createReferenceRuntime({...options,manifest,handlers:{"buy@1":()=>location}});
+  const response=await submit(app,path,"4");
+  assert.equal(response.status,303);
+  assert.equal(response.headers.get("location"),new URL(location,origin).href.slice(origin.length));
+});
+
 test("native POST, rejection, no second execution and receipt",async()=>{
   const manifest=await compileManifest(order);
   const path=manifest.actions[0].transport.action;

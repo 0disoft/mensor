@@ -148,7 +148,8 @@ async function runtime(options:Options,dispatch?:Dispatch){
       const location=dispatch?await dispatch(entry,ctx,data,handler,request):await handler(ctx);
       if(dispatch&&location instanceof Response) return location;
       if(typeof location!=="string"||!location.startsWith("/")||new URL(location,origin).origin!==origin) throw new Error("Invalid receipt location.");
-      return new Response(null,{status:303,headers:{location,"cache-control":"no-store"}});
+      const encoded=location.replace(/[^\x00-\x7f]+/gu,encodeURIComponent);
+      return new Response(null,{status:303,headers:{location:encoded,"cache-control":"no-store"}});
     }
   };
 }
