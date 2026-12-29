@@ -32,4 +32,22 @@ For repeated checks, retain one createInspector per environment. The compiler's 
 
 The typehtmlDiagnostics array references each Doctor problem or finding by file, stream and index. A missing position stays unknown. Field changes report logical renames on a stable wire name and list removed and added wire names separately. Handler evidence records files and content digests. A file change alone cannot establish a replacement of a particular function. A changed form identity or an unverified source requires manual review.
 
-Recovery must use the same pinned baseline and current directories, scope, policy, atomic groups and retained providers as the deployment review. Each template must match the file of its mapped action. The current connector cannot grant automatic joint approval. Ordinary POSTs lack an edit recovery matrix and edit patches still need independent review.
+Recovery must use the same pinned baseline and current directories, scope, policy, atomic groups and retained providers as the deployment review. Each template must match the file of its mapped action. The default all-required policy is unchanged.
+
+## Action-specific joint approval
+
+Select by-action explicitly and supply the previous trusted build separately. Use the saved link from that build with the independently reviewed previous graph and mapping. Never reconstruct it from candidate input.
+
+~~~js
+const result = await reviewRelease(request, {
+  ...options, // environment, current, context, order, Mensor recovery and TypeHTML verification
+  policy: "by-action",
+  baselineLink: { graph: previousGraph, build: previousBuild, mapping: previousMapping, artifact: previousLinkText }
+});
+if (result.status !== "checks-passed") throw new Error(result.reasons.join(", "));
+~~~
+
+- Both builds must cover the same reviewed action identities and kinds. The previous routes and IDs must match the pinned baseline and the recovery start. A changed identity, additional unsupported property or missing evidence prevents approval.
+- Ordinary POST actions require verified template evidence matching their analyzed source. For a POST-only graph omit verification.recovery. The native preflight still reports off. The joint scope explicitly marks editRecovery as not-applicable. Explicit off never authorizes release. Mensor recovery remains mandatory.
+- Edit actions require commit replay and verification.recovery in required mode with complete observations for the exact previous build and graph. Use reviewEditTransition and collectRecoveryEvidence with the actual policy. The static report remains manual. Only its edit-patch reservation can be resolved here. No Mensor storage mapping or codec equivalence is implied.
+- A mixed graph needs both kinds of evidence. Inspect scope.templates and scope.edits for coverage. A failed mandatory check blocks the release. Incomplete evidence holds it. Invalid inputs reject the promise. Only checks-passed authorizes the stated checks. Traffic, database, sessions and other operational checks remain separate.
