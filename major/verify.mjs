@@ -2450,14 +2450,14 @@ test("expansion counts only independent signed external runs and never grants de
   }
   const path=process.cwd()+"/consumers.json";
   const args=["expansion",project,baseline];
-  async function run(inputs=files,config=registry,csv=false){
+  async function run(inputs=files,config=registry,csv=false,explain=false){
     write(path,config);
     const env={MENSOR_CONSUMERS_FILE:path,MENSOR_PROVIDERS_FILE:""};
     const old=Object.keys(env).map(name=>[name,process.env[name]]);
     let stdout="";
     try{
       Object.assign(process.env,env);
-      const exit=await runCli([...args,...(csv?["--csv"]:[]),...inputs],s=>stdout+=s,assert.fail);
+      const exit=await runCli([...(explain?["explain"]:[]),...args,...(csv?["--csv"]:[]),...inputs],s=>stdout+=s,assert.fail);
       return {exit,body:csv?stdout:JSON.parse(stdout)};
     }finally{
       for(const [key,value] of old) if(value===undefined) delete process.env[key];else process.env[key]=value;
@@ -2491,6 +2491,22 @@ test("expansion counts only independent signed external runs and never grants de
   assert.equal(empty.exit,2);
   assert.equal(empty.body.credited,0);
   assert.equal((await run([])).body.credited,0);
+  for(const change of [
+    r=>r.releaseId=records[0].payload.providerEvidence,
+    r=>r.consumers[1].workloadId=r.consumers[0].workloadId,
+    r=>r.consumers[0].publicKey="invalid",
+    r=>r.consumers[0].scenarios[0].affectedForms=["unknownForm"]
+  ]){
+    const invalid=structuredClone(registry);
+    change(invalid);
+    const diagnostic=await run([],invalid,false,true);
+    assert.equal(diagnostic.exit,2);
+    assert.equal(diagnostic.body.code,"expansion.registry");
+    assert.equal(diagnostic.body.location,"MENSOR_CONSUMERS_FILE");
+  }
+  const incomplete=await run([],registry,false,true);
+  assert.equal(incomplete.body.code,"expansion.hold");
+  assert.equal(incomplete.body.location,"EVIDENCE");
   const foreign=await run(files,{...registry,releaseId:records[0].payload.providerEvidence});
   assert.equal(foreign.exit,2);
   assert.ok(foreign.body.issues.includes("registry-release-mismatch"));

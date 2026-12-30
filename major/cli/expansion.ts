@@ -25,21 +25,26 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
   const forms=new Set([before,after].flatMap(a=>a.snapshot.manifest.actions.map(e=>e.action.formId)));
   const keys=new Map<string,KeyObject>(),workloads=new Set<string>(),signers=new Set<string>();
   const issues=new Set<string>();
+  let invalidRegistry=false;
+  function rejectRegistry(reason:string){
+    invalidRegistry=true;
+    issues.add(reason);
+  }
   const rejected:{file:number;reason:string}[]=[];
   const coverage=new Map<string,Record<Scenario,number>>();
   const rows=[header];
   if(!registry) issues.add("missing-consumer-registry");
-  if(registry&&registry.releaseId!==releaseId) issues.add("registry-release-mismatch");
+  if(registry&&registry.releaseId!==releaseId) rejectRegistry("registry-release-mismatch");
   if([before,after].some(a=>a.report.status!=="passed")||revision.succession.issues.length||
     revision.providers.policy?.issues.length) issues.add("release-unverified");
   for(const c of registry?.consumers??[]){
     const key=publicKey(c.publicKey);
-    if(!key){issues.add("invalid-consumer-key");continue;}
+    if(!key){rejectRegistry("invalid-consumer-key");continue;}
     const signer=key.export({type:"spki",format:"der"}).toString("base64");
-    if(keys.has(c.id)||workloads.has(c.workloadId)||signers.has(signer)) issues.add("consumers-not-independent");
+    if(keys.has(c.id)||workloads.has(c.workloadId)||signers.has(signer)) rejectRegistry("consumers-not-independent");
     if(new Set(c.scenarios.map(s=>s.scenario)).size!==4||c.scenarios.some(s=>
       (s.firstFailingStage!==null)!==(s.scenario==="block"||s.scenario==="hold")||
-      s.affectedForms.some(id=>!forms.has(id)))) issues.add("invalid-scenario-scope");
+      s.affectedForms.some(id=>!forms.has(id)))) rejectRegistry("invalid-scenario-scope");
     keys.set(c.id,key);
     workloads.add(c.workloadId);
     signers.add(signer);
@@ -105,5 +110,5 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
   const report={schemaVersion:1,scope:"expansion",releaseId,approved:false,status,credited,required:24,
     submitted:files.length,coverage:Array.from(coverage,([consumer,counts])=>({consumer,counts})),
     issues:[...issues],rejected:rejected.sort((a,b)=>a.file-b.file)};
-  return {report,csv:rows.join("\r\n")+"\r\n"};
+  return {report,invalidRegistry,csv:rows.join("\r\n")+"\r\n"};
 }

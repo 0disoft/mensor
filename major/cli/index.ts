@@ -86,9 +86,7 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       const exit=status==="eligible"?0:status==="blocked"?1:2;
       if(csv&&!explain) return {text:result.csv,exit};
       if(!registry) return finish(result.report,exit,"trust.consumers",env);
-      if(result.report.issues.some(issue=>["registry-release-mismatch","consumers-not-independent",
-        "invalid-consumer-key","invalid-scenario-scope"].includes(issue)))
-        return finish(result.report,exit,"expansion.registry",env);
+      if(result.invalidRegistry) return finish(result.report,exit,"expansion.registry",env);
       return finish(result.report,exit,exit===0?"checks.passed":exit===1?"expansion.incident":"expansion.hold",
         "EVIDENCE");
     }
