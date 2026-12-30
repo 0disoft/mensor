@@ -1092,6 +1092,26 @@ const actionPath=manifest=>manifest.actions.find(e=>e.action.persistentId===edit
 const database=async file=>process.versions.bun?new (await import("bun:sqlite")).Database(file):
   new (await import("node:sqlite")).DatabaseSync(file);
 
+test("cancelled guards stop POST validation and receipt authorization",async()=>{
+  const manifest=await compileManifest(mixed);
+  const store=memoryStore();
+  const docs=(await createReferenceRuntime({...options,manifest,store})).documents(edit.persistentId);
+  const head=await docs.initialize("cancel","epoch",initial);
+  const change=docs.draft(head,"once",intent).edit;
+  assert.equal((await docs.commit(change,"user",async()=>true)).status,200);
+  const calls=[];
+  for(const request of [make(manifest.actions.find(e=>e.action.kind==="post").transport.action,"_bc_csrf=test-token&f17=3"),
+    make(actionPath(manifest),postEdit(change,true)),make(actionPath(manifest),postEdit(change))]){
+    const controller=new AbortController(),reason=new Error("disconnected");
+    const app=await createReferenceRuntime({...options,manifest,store,
+      guards:{"member@1":async()=>{controller.abort(reason);return true;}},
+      validators:{"stock@1":()=>{calls.push("validator");return true;}},
+      receipts:{mode:"replay",authorize:()=>{calls.push("authorize");return true;}}});
+    await assert.rejects(app.fetch(new Request(request,{signal:controller.signal})),error=>error===reason);
+  }
+  assert.deepEqual(calls,[]);
+});
+
 test("replay releases failed checks but fences uncertain handler executions",async()=>{
   const db=await database(":memory:");
   try{
@@ -1476,6 +1496,22 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       if(source===split){
         const isolated=await database(":memory:");
         try{
+          for(const stage of ["identify","guard"]){
+            const controller=new AbortController(),reason=new Error("disconnected");
+            const steps=[];
+            const cancelled=await createSuccessionRuntime(source,baseline,input,trust,{
+              ...config,claim:assert.fail,identify:async()=>{
+                if(stage==="identify") controller.abort(reason);
+                return {intent:"draft",batch:"cancelled"};
+              },
+              current:{...current,guards:{"member@1":async()=>{steps.push("guard");controller.abort(reason);return true;}},
+                validators:{"stock@1":()=>{steps.push("validator");return true;}}}
+            });
+            const e=before.actions[0];
+            const req=make(e.transport.action,"_bc_csrf=test-token&"+e.action.fields[0].wire+"=7");
+            await assert.rejects(cancelled.fetch(new Request(req,{signal:controller.signal})),error=>error===reason);
+            assert.deepEqual(steps,stage==="identify"?[]:["guard"]);
+          }
           const shared={intent:"draft",batch:"original"};
           let original;
           const guarded=await createSuccessionRuntime(source,baseline,input,trust,{

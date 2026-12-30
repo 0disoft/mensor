@@ -144,7 +144,13 @@ async function runtime(options:Options,dispatch?:Dispatch){
           const docs=documents(entry,plan,store);
           const allow=async(input:Context["input"])=>{
             const ctx=Object.freeze({...context(input),documentId,epoch});
-            return !!receipts&&await guard(ctx)===true&&await receipts.authorize(ctx)===true;
+            if(!receipts) return false;
+            ctx.signal.throwIfAborted();
+            if(await guard(ctx)!==true) return false;
+            ctx.signal.throwIfAborted();
+            const allowed=await receipts.authorize(ctx);
+            ctx.signal.throwIfAborted();
+            return allowed===true;
           };
           result=lookupOnly?await docs.lookup(edit,principal,allow):await docs.commit(edit,principal,async input=>{
             const ctx=Object.freeze({...context(input),documentId,epoch});
@@ -179,6 +185,7 @@ async function runtime(options:Options,dispatch?:Dispatch){
       if(parsed.issues.length) return invalid();
       const ctx=context(parsed.value);
       if(await guard(ctx)!==true) return reply(403);
+      ctx.signal.throwIfAborted();
       if(await validate(ctx)!==true) return invalid();
       request.signal.throwIfAborted();
       const location=dispatch?await dispatch(entry,ctx,data,handler,request):await handler(ctx);
@@ -252,6 +259,7 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
     if(!inherited&&!destinations.has(ctx.action)) return handler(ctx);
     const result=identify(ctx,request);
     const decision=result&&typeof result==="object"&&"then" in result?await result:result;
+    ctx.signal.throwIfAborted();
     if(!decision) return hold();
     const {batch,intent}=decision;
     if(typeof batch!=="string"||!batch.trim()||!intent) return hold();
@@ -275,6 +283,7 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
       if(parsed.issues.length) return hold();
       selected=Object.freeze({...ctx,action:edge.id,input:immutable(parsed.value)});
       if(await target.guard(selected)!==true) return reply(403);
+      ctx.signal.throwIfAborted();
       if(await target.validate(selected)!==true) return reply(422);
       execute=target.handler;
     }
