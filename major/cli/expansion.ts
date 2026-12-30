@@ -3,7 +3,12 @@ import {hash} from "@0disoft/typehtml/v4";
 import {validExternalRun,type ConsumerRegistry,type ExternalRun,type Scenario} from "@0disoft/mensor-contract";
 import type {Revision} from "@0disoft/mensor-compiler";
 
-const decisions={normal:"checks-passed",hold:"hold",block:"blocked",recovery:"restored"} as const;
+const decisions:Record<Scenario,ExternalRun["payload"]["expected"]>={
+  normal:"checks-passed",hold:"hold",block:"blocked",recovery:"restored"
+};
+const requiredConsumers=2,runsPerScenario=3;
+const scenarioCount=Object.keys(decisions).length;
+const required=requiredConsumers*scenarioCount*runsPerScenario;
 const header="consumer,scenario,run,release_id,environment,expected,observed,first_failing_stage,affected_forms,lost_edits,duplicate_confirmations,false_approvals,provider_evidence,restore_evidence";
 type Payload=ExternalRun["payload"];
 function csvRow(p:Payload){
@@ -42,7 +47,7 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
     if(!key){rejectRegistry("invalid-consumer-key");continue;}
     const signer=key.export({type:"spki",format:"der"}).toString("base64");
     if(keys.has(c.id)||workloads.has(c.workloadId)||signers.has(signer)) rejectRegistry("consumers-not-independent");
-    if(new Set(c.scenarios.map(s=>s.scenario)).size!==4||c.scenarios.some(s=>
+    if(new Set(c.scenarios.map(s=>s.scenario)).size!==scenarioCount||c.scenarios.some(s=>
       (s.firstFailingStage!==null)!==(s.scenario==="block"||s.scenario==="hold")||
       s.affectedForms.some(id=>!forms.has(id)))) rejectRegistry("invalid-scenario-scope");
     keys.set(c.id,key);
@@ -101,13 +106,13 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
     artifacts.add(run.provider);
     artifacts.add(run.receipt);
     const counts=coverage.get(run.consumer)!;
-    if(counts[run.scenario]++<3) credited++;
+    if(counts[run.scenario]++<runsPerScenario) credited++;
     if(csv) rows.push(run.line);
   }
-  if(credited<24) issues.add("incomplete-coverage");
+  if(credited<required) issues.add("incomplete-coverage");
   if(rejected.length) issues.add("rejected-evidence");
   const status=incidents?"blocked":issues.size?"hold":"eligible";
-  const report={schemaVersion:1,scope:"expansion",releaseId,approved:false,status,credited,required:24,
+  const report={schemaVersion:1,scope:"expansion",releaseId,approved:false,status,credited,required,
     submitted:files.length,coverage:Array.from(coverage,([consumer,counts])=>({consumer,counts})),
     issues:[...issues],rejected:rejected.sort((a,b)=>a.file-b.file)};
   return {report,invalidRegistry,csv:rows.join("\r\n")+"\r\n"};

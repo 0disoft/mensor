@@ -75,7 +75,7 @@ const forms={type:"array",items:token,minItems:1,maxItems:1024,uniqueItems:true}
 const stage={anyOf:[runToken,{type:"null"}]};
 const count={type:"integer",minimum:0,maximum:Number.MAX_SAFE_INTEGER};
 const consumer=record({id:token,workloadId:digest,environment:runToken,publicKey:text,
-  scenarios:{type:"array",minItems:4,maxItems:4,items:record({scenario,firstFailingStage:stage,affectedForms:forms})}});
+  scenarios:{type:"array",minItems:scenario.enum.length,maxItems:scenario.enum.length,items:record({scenario,firstFailingStage:stage,affectedForms:forms})}});
 export const consumerRegistrySchema=record({schemaVersion:{const:1},releaseId:digest,
   consumers:{type:"array",items:consumer,minItems:2,maxItems:2}});
 export const externalRunSchema=record({payload:record({schemaVersion:{const:1},mode:{const:"external"},

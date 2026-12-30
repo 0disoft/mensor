@@ -2468,6 +2468,14 @@ test("expansion counts only independent signed external runs and never grants de
   assert.equal(passed.body.status,"eligible");
   assert.equal(passed.body.approved,false);
   assert.equal(passed.body.credited,24);
+  const schema=JSON.parse(readFileSync("node_modules/@0disoft/mensor-contract/schemas/consumer-registry-v1.schema.json","utf8"));
+  const consumers=schema.properties.consumers;
+  const scenarios=consumers.items.properties.scenarios;
+  assert.equal(consumers.minItems,consumers.maxItems);
+  assert.equal(scenarios.minItems,scenarios.maxItems);
+  assert.equal(scenarios.minItems,scenarios.items.properties.scenario.enum.length);
+  assert.equal(passed.body.required,consumers.minItems*scenarios.minItems*3);
+  assert.equal(passed.body.required,24);
   assert.equal(passed.body.releaseId,releaseId);
   assert.equal("routing" in passed.body,false);
   for(const row of passed.body.coverage) assert.deepEqual(row.counts,{normal:3,hold:3,block:3,recovery:3});
@@ -2536,6 +2544,8 @@ test("expansion counts only independent signed external runs and never grants de
   const uneven=await run();
   assert.equal(uneven.exit,2);
   assert.equal(uneven.body.credited,23);
+  assert.equal(uneven.body.required,24);
+  assert.ok(uneven.body.issues.includes("incomplete-coverage"));
   assert.equal(uneven.body.rejected.length,0);
   for(const [change,reason,exit=2] of [
     [p=>p.runId=other.runId,"duplicate-run-or-evidence"],
