@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
 import {doctor} from "@0disoft/typehtml/v4";
-import {compileAction,compileManifest,immutable,recompileManifest,renderForm,validateProject,validProviders,
+import {releaseInfo,compileAction,compileManifest,immutable,recompileManifest,renderForm,validateProject,validProviders,
   type Project,type Manifest,type ProviderRegistry} from "@0disoft/mensor-contract";
 
 type Diagnostic={action:string;source:string;code:string};
@@ -76,7 +76,7 @@ function dependencies(project:Project,scope:AnalysisScope){
       a.kind==="edit"?project.generation:null])});
   }
   const links=providers?.dependencies??[];
-  return {units,fields,reverse,groups,links,domain:JSON.stringify(["mensor-3.9.0","typehtml-4.9.0",
+  return {units,fields,reverse,groups,links,domain:JSON.stringify([releaseInfo.compiler,releaseInfo.typehtml,releaseInfo.policy,releaseInfo.codec,
     environment,parser,policy,version,links,project.retired])};
 }
 type Index=NonNullable<ReturnType<typeof dependencies>>;

@@ -1,3 +1,5 @@
+import {releaseInfo} from "./version.js";
+export {releaseInfo};
 import {projectSchema,reviewSchema,registrySchema,providerSchema} from "./schema.js";
 export {projectSchema,featureSchema} from "./schema.js";
 import { Ajv } from "ajv";
@@ -82,7 +84,7 @@ export function validateProject(input:unknown):Project {
 
 export interface Transport {
   method:"post";action:string;enctype:string;limits:Plan["limits"];
-  codec:"typehtml-transport/4";unknownFields:"reject";duplicates:"reject";missing:"required-per-field";whitespace:"preserve";
+  codec:typeof releaseInfo.codec;unknownFields:"reject";duplicates:"reject";missing:"required-per-field";whitespace:"preserve";
 }
 export async function compileAction(a:Action,generation:number){
   if(!a.formId) throw new TypeError("External registration requires independent review.");
@@ -97,7 +99,7 @@ export async function compileAction(a:Action,generation:number){
       limits:{maxBytes:a.maxBytes,maxValueBytes:Math.min(8192,a.maxBytes)},
       ...(a.scope?{patch:true,requestKey:true,documentScope:a.scope}:{})}}});
   const plan=graph.plans[a.persistentId]!;
-  const transport:Transport={...formProps(plan),limits:plan.limits,codec:"typehtml-transport/4",
+  const transport:Transport={...formProps(plan),limits:plan.limits,codec:releaseInfo.codec,
     unknownFields:"reject",duplicates:"reject",missing:"required-per-field",whitespace:"preserve"};
   return {graph,plan,entry:{action:a,transport,planId:plan.digest,graphId:graph.digest,
     writerGeneration:generation,acceptedPlans:[plan.digest],dependencies:a.fields.map(f=>f.id)}};
@@ -116,7 +118,7 @@ async function assemble(input:unknown,prior?:{actions:CompiledEntry[]},dirty?:Re
       actions.push({...cached,action:a,writerGeneration:project.generation});
     }else actions.push((await compileAction(a,project.generation)).entry);
   }
-  const body={manifestVersion:4 as const,producer:"3.0.0",project,actions,manual};
+  const body={manifestVersion:4 as const,producer:releaseInfo.producer,project,actions,manual};
   const manifest=immutable({...body,buildId:await hash(body)});
   issued.add(manifest);
   return manifest;

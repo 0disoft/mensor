@@ -1,0 +1,58 @@
+{
+  "releaseId": "4f335f506267aecd9398927cf53d6f162ddcc8ac8d51a44c5867fbf824b7cecf",
+  "marker": {
+    "schemaVersion": 2,
+    "context": {
+      "schemaVersion": 2,
+      "policy": "mensor-3.9.0",
+      "baseline": "a4bd6e24aabab478bc938eab019014bbd3ee6917437bd4bd574f8d6f96d36b53",
+      "current": "89da894f11f21cbacd355e525388368e5250c520628c72aaa355a3099facb2b3"
+    },
+    "order": {
+      "schemaVersion": 3,
+      "forward": [
+        "orders"
+      ],
+      "rollback": [
+        "orders"
+      ]
+    },
+    "recovery": {
+      "schemaVersion": 2,
+      "start": [
+        {
+          "action": "act_00000001",
+          "provider": "shop",
+          "group": "orders",
+          "url": "/orders/_th/v4/act_00000001/afae03ca288607230d3e023aabdc024dd682009aef15bd4ff968b63523b47556",
+          "plan": "afae03ca288607230d3e023aabdc024dd682009aef15bd4ff968b63523b47556",
+          "kind": "post"
+        }
+      ],
+      "target": [
+        {
+          "action": "act_00000001",
+          "provider": "shop",
+          "group": "orders",
+          "url": "/orders/_th/v4/act_00000001/afae03ca288607230d3e023aabdc024dd682009aef15bd4ff968b63523b47556",
+          "plan": "afae03ca288607230d3e023aabdc024dd682009aef15bd4ff968b63523b47556",
+          "kind": "post"
+        }
+      ],
+      "rollback": [
+        {
+          "action": "act_00000001",
+          "provider": "shop",
+          "group": "orders",
+          "url": "/orders/_th/v4/act_00000001/afae03ca288607230d3e023aabdc024dd682009aef15bd4ff968b63523b47556",
+          "plan": "afae03ca288607230d3e023aabdc024dd682009aef15bd4ff968b63523b47556",
+          "kind": "post"
+        }
+      ]
+    },
+    "compiler": "3.9.0",
+    "codec": "typehtml-transport/4",
+    "baselineDigest": "9008b7bf8321de1d4079051b3d3473c4db86a5db139d6651bb088ed2604af633",
+    "currentDigest": "674f4ec3cf21321567e35e3b63434544cb4df9bad45ab3dcb2d437bee8ec03ed"
+  }
+}

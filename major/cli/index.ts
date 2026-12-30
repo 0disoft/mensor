@@ -1,4 +1,4 @@
-import {validRegistry,validProviders} from "@0disoft/mensor-contract";
+import {releaseInfo,validRegistry,validProviders} from "@0disoft/mensor-contract";
 import {readStrictJson} from "@0disoft/typehtml/contract";
 import {analyzeProject,buildRevision,reviewRelease,reviewDeployment,assertReview} from "@0disoft/mensor-compiler";
 import {resolve,relative,isAbsolute} from "node:path";
@@ -16,7 +16,7 @@ async function read(file:string){
 }
 export async function runCli(args:string[],out:(text:string)=>void,err:(text:string)=>void){
   const [command,...paths]=args;
-  if(command==="--version"){out("3.9.0\n");return 0;}
+  if(command==="--version"){out(releaseInfo.compiler+"\n");return 0;}
   if(command==="--help"){out(help);return 0;}
   if(!command||paths.length!==(command==="review"||command==="rollout"||command==="providers"?3:command==="release"?2:1)||
      !["check","compile","release","review","rollout","providers"].includes(command)){err(help);return 3;}

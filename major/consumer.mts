@@ -1,3 +1,4 @@
+export {releaseInfo} from "@0disoft/mensor-contract";
 export {rehearseRecovery,type RecoveryFixture} from "@0disoft/mensor-reference-runtime/rehearsal";
 export {sqliteHistory,type Retention} from "@0disoft/mensor-reference-runtime/history";
 export {createProjectAnalyzer,type AnalysisScope,type AnalysisMode} from "@0disoft/mensor-compiler";

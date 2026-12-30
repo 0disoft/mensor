@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.0 · local candidate
+
+[Version checks](docs/releasing/3.10.0.md) keep package versions, CLI output and review evidence aligned. The 3.9 review policy and TypeHTML 4.9.0 transport remain in use. Recollect signed observations for the new release ID.
+
 ## TypeHTML maintenance transfer
 
 TypeHTML 4.9.0 and Mensor 3.9.0 are on npm. The [TypeHTML package](packages/typehtml)

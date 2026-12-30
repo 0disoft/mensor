@@ -1,17 +1,19 @@
-import {copyFileSync,readFileSync,writeFileSync,mkdirSync,rmSync} from "node:fs";
+import {copyFileSync,writeFileSync,mkdirSync,rmSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {resolve} from "node:path";
+import {packageInputs,version} from "./versions.mjs";
 process.chdir(fileURLToPath(new URL(".",import.meta.url)));
-const version=JSON.parse(readFileSync("package.json")).version;
+const inputs=packageInputs();
 const packs=resolve("dist/archives");
 rmSync(new URL("./dist/",import.meta.url),{recursive:true,force:true});
 execFileSync(process.execPath,["../node_modules/@typescript/typescript6/bin/tsc6","-p","tsconfig.json"],{stdio:"inherit"});
+const {releaseInfo}=await import("./dist/contract/version.js");
 mkdirSync(packs,{recursive:true});
-for(const name of ["contract","compiler","reference-runtime","cli"]){
+for(const {dir:name,pkg} of inputs){
   const dir="dist/"+name;
-  const pkg=JSON.parse(readFileSync(name+"/package.json"));
-  if(pkg.version!==version) throw Error("Candidate version mismatch");
+  pkg.version=version;
+  pkg.mensor=releaseInfo;
   pkg.files=["*.js","*.d.ts","LICENSE","schemas"];
   writeFileSync(dir+"/package.json",JSON.stringify(pkg,null,2)+"\n");
   copyFileSync("../LICENSE",dir+"/LICENSE");

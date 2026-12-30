@@ -14,10 +14,11 @@ import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
 import {reconcileBranches,selectRouting,ownerMessage,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
 import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
-import {compileManifest,compileAction} from "@0disoft/mensor-contract";
+import {releaseInfo,compileManifest,compileAction} from "@0disoft/mensor-contract";
 import {analyzeProject,parseProject,buildRevision,reviewRelease} from "@0disoft/mensor-compiler";
 import {createReferenceRuntime,memoryStore,sqliteStore} from "@0disoft/mensor-reference-runtime";
 import {hash,reviewEditTransition,collectRecoveryEvidence,applyPatch} from "@0disoft/typehtml/v4";
+const legacy=JSON.parse(readFileSync("release-3.9.fixture.json","utf8"));
 const order=JSON.parse(readFileSync("order.json","utf8"));
 const post=order.features[0].actions[0];
 const edit={...post,name:"edit",persistentId:"act_00000002",scope:"saved",kind:"edit",formId:"editForm",
@@ -66,9 +67,15 @@ test("closed v3 declarations, identity and release boundaries",async()=>{
   for(const name of ["cli","compiler","contract","reference-runtime"]){
     const pkg=JSON.parse(readFileSync("node_modules/@0disoft/mensor-"+name+"/package.json","utf8"));
     assert.equal(pkg.version,revision.marker.compiler);
+    assert.deepEqual(pkg.mensor,releaseInfo);
   }
   assert.equal(run("--version").stdout.trim(),revision.marker.compiler);
-  assert.equal(revision.marker.context.policy,"mensor-"+revision.marker.compiler);
+  assert.equal(revision.marker.compiler,releaseInfo.compiler);
+  assert.equal(revision.marker.context.policy,releaseInfo.policy);
+  assert.equal(revision.marker.codec,releaseInfo.codec);
+  assert.equal(analysis.snapshot.manifest.producer,releaseInfo.producer);
+  assert.equal(analysis.snapshot.manifest.actions[0].transport.codec,releaseInfo.codec);
+  assert.equal(JSON.parse(readFileSync("node_modules/@0disoft/typehtml/package.json","utf8")).version,releaseInfo.typehtml);
   const missingTrust=spawnSync(process.execPath,[cli,"review","order.json","order.json","legacy.json"],
     {encoding:"utf8",env:{...process.env,MENSOR_OBSERVER:"",MENSOR_PROVIDERS_FILE:""}});
   assert.equal(missingTrust.status,3);
@@ -263,6 +270,21 @@ async function recoveryProof(revision){
   return {observation,environment,evidence,app,previousApp};
 }
 
+test("3.9 release bytes stay readable while the current compiler binds a new release",async()=>{
+  const {marker,releaseId}=await buildRevision({...order,generation:2},order);
+  const schema=JSON.parse(readFileSync("node_modules/@0disoft/mensor-contract/schemas/release-v2.schema.json","utf8"));
+  const validate=new Ajv({strict:true}).compile(schema);
+  assert.equal(validate(legacy.marker),true);
+  assert.equal(legacy.releaseId,await hash(legacy.marker));
+  assert.deepEqual(marker,{...legacy.marker,compiler:releaseInfo.compiler});
+  assert.notEqual(releaseId,legacy.releaseId);
+  assert.equal(releaseId,await hash(marker));
+  assert.equal(validate({...marker,compiler:"3.999.0"}),false);
+  assert.equal(validate({...marker,context:{...marker.context,policy:"mensor-3.8.0"}}),false);
+  assert.equal(validate({...marker,context:{...marker.context,policy:"mensor-"+marker.compiler}}),false);
+  assert.equal(validate({...marker,codec:"typehtml-transport/999"}),false);
+});
+
 test("trusted forward and rollback observations, edit replay and negative gates",async()=>{
   const keys=generateKeyPairSync("ed25519");
   const trust={environment:"ci",observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
@@ -278,6 +300,11 @@ test("trusted forward and rollback observations, edit replay and negative gates"
     const check=async o=>reviewRelease(source,baseline,await signed(o),trust);
     const pass=await check(observation);
     if(baseline===order){
+      const prior=await signed({...observation,releaseId:legacy.releaseId});
+      const rejected=await reviewRelease(source,baseline,prior,trust);
+      assert.equal(rejected.status,"hold");
+      assert.ok(rejected.reasons.includes("foreign-observation"));
+      await assert.rejects(reviewRelease(source,baseline,{...prior,observation},trust),/signature/);
       const scope=scopeFor(order);
       const cached=createProjectAnalyzer("incremental");
       const approved=await signed(observation);
@@ -1200,7 +1227,7 @@ test("partial providers require signed full coverage and reverse dependent group
 });
 
 function scopeFor(project){
-  return {environment:"ci",parser:"typehtml/4.9.0",version:"implementation-1",policy:"strict",
+  return {environment:"ci",parser:"typehtml/"+releaseInfo.typehtml,version:"implementation-1",policy:"strict",
     reads:Object.fromEntries(project.features.flatMap(f=>f.actions.map(a=>[a.persistentId,a.fields.map(field=>field.id)])))};
 }
 

@@ -1,3 +1,4 @@
+import {releaseInfo,readableCompilers,readablePolicies} from "./version.js";
 const token={type:"string",pattern:"^[A-Za-z][A-Za-z0-9_]{0,63}$"};
 const ref={type:"string",pattern:"^[A-Za-z][A-Za-z0-9_.-]{0,63}@[1-9][0-9]{0,8}$"};
 const actionId={type:"string",pattern:"^act_[a-z0-9]{8,64}$"};
@@ -29,9 +30,9 @@ const list=(items:object)=>({type:"array",items,maxItems:4096});
 const transport=record({method:{const:"post"},action:text,enctype:{const:"application/x-www-form-urlencoded"},
   limits:record(Object.fromEntries(["maxBytes","maxEntries","maxKeyBytes","maxValueBytes","readTimeoutMs"]
     .map(key=>[key,{type:"integer",minimum:1}]))),
-  codec:{const:"typehtml-transport/4"},unknownFields:{const:"reject"},duplicates:{const:"reject"},
+  codec:{const:releaseInfo.codec},unknownFields:{const:"reject"},duplicates:{const:"reject"},
   missing:{const:"required-per-field"},whitespace:{const:"preserve"}});
-const manifest=record({manifestVersion:{const:4},producer:{const:"3.0.0"},project:projectSchema,buildId:digest,
+const manifest=record({manifestVersion:{const:4},producer:{const:releaseInfo.producer},project:projectSchema,buildId:digest,
   actions:list(record({action,transport,planId:digest,graphId:digest,writerGeneration:{type:"integer",minimum:1},
     acceptedPlans:ids(digest),dependencies:ids(token)})),manual:list(text)});
 const report=record({schemaVersion:{const:5},scope:{const:"static"},target:digest,approved:{const:false},
@@ -40,12 +41,16 @@ const snapshot=record({schemaVersion:{const:3},report,manifest,templates:{type:"
 const impact=record({schemaVersion:{const:3},buildId:digest,
   actions:list(record({id:actionId,planId:digest,dependencies:ids(token),handler:ref,guard:ref,validator:ref,provider:token,atomicGroup:token}))});
 const routes=list(record({action:actionId,provider:token,group:token,url:text,plan:digest,kind:{enum:["post","edit"]}}));
-const context=record({schemaVersion:{const:2},policy:{enum:["mensor-3.0.0","mensor-3.1.0","mensor-3.2.0","mensor-3.3.0","mensor-3.4.0","mensor-3.5.0","mensor-3.6.0","mensor-3.7.0","mensor-3.8.0","mensor-3.9.0"]},baseline:digest,current:digest});
+const context=record({schemaVersion:{const:2},policy:{enum:readablePolicies},baseline:digest,current:digest});
 const recovery=record({schemaVersion:{const:2},start:routes,target:routes,rollback:routes});
 const order=record({schemaVersion:{const:3},forward:ids(token),rollback:ids(token)});
-const releaseFields={schemaVersion:{const:2},context,order,recovery,compiler:{enum:["3.0.0","3.1.0","3.2.0","3.3.0","3.4.0","3.5.0","3.6.0","3.7.0","3.8.0","3.9.0"]},codec:{const:"typehtml-transport/4"},
+const releaseFields={schemaVersion:{const:2},context,order,recovery,compiler:{enum:readableCompilers},codec:{const:releaseInfo.codec},
   baselineDigest:digest,currentDigest:digest};
-const release=record({...releaseFields,providerDigest:digest},Object.keys(releaseFields));
+const release={
+  ...record({...releaseFields,providerDigest:digest},Object.keys(releaseFields)),
+  if:{properties:{compiler:{const:releaseInfo.compiler}}},
+  then:{properties:{context:{type:"object",properties:{policy:{const:releaseInfo.policy}}}}}
+};
 const binding={side:{enum:["baseline","current"]},action:actionId,role:{enum:["get","post","writer","validator"]},
   provider:token,authority:digest,recovery:digest,storage:{anyOf:[token,{type:"null"}]}};
 const bindings=(items:object)=>({type:"array",items,maxItems:8192});
