@@ -9,7 +9,8 @@ import {prepareQueueTransfer} from "@0disoft/mensor-reference-runtime/handoff";
 import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {generateKeyPairSync,sign} from "node:crypto";
+import {deflateRawSync} from "node:zlib";
+import {createHash,generateKeyPairSync,sign} from "node:crypto";
 import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
@@ -366,6 +367,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(validate({...marker,compiler:"3.13.0"}),true);
   assert.equal(validate({...marker,compiler:"3.14.0"}),true);
   assert.equal(validate({...marker,compiler:"3.15.0"}),true);
+  assert.equal(validate({...marker,compiler:"3.16.0"}),true);
   assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
@@ -1784,6 +1786,28 @@ test("history respects independent retention fences, CAS, archive recovery and d
       head=await docs.read(id);
     }
     const preview=()=>history.preview(target,id);
+    // Split the first 16 real commits into independently validated SQLite fragments.
+    db.exec("SAVEPOINT split_history");
+    try{
+      const raw=structuredClone(head);
+      raw.segments=[];
+      const insert=db.prepare("INSERT INTO mensor_history_v1(digest,packed) VALUES(?,?)");
+      for(let i=0;i<16;i++){
+        const bytes=Buffer.from(JSON.stringify({receipts:raw.receipts.splice(0,1),patches:raw.journal.patches.splice(0,1)}));
+        const digest=createHash("sha256").update(bytes).digest("hex");
+        insert.run(digest,deflateRawSync(bytes).toString("base64"));
+        raw.segments.push({digest,count:1,size:bytes.length});
+      }
+      db.prepare("UPDATE mensor_documents_v1 SET data=?").run(JSON.stringify(raw));
+      const batched=sqliteHistory(db,()=>rules,{batchSize:32});
+      assert.deepEqual(await batched.replay(target,id,15),await history.replay(target,id,15));
+      assert.deepEqual(await batched.undoDraft(target,id,"test"),await history.undoDraft(target,id,"test"));
+      assert.equal(await batched.restore(target,id,head.revision),head.revision+1);
+      assert.deepEqual(await docs.read(id),{...head,revision:head.revision+1});
+    }finally{
+      db.exec("ROLLBACK TO split_history");
+      db.exec("RELEASE split_history");
+    }
     const held=async()=>assert.equal((await preview()).status,"hold");
     for(const patch of [{complete:false},{validUntil:0},{undo:24},{queues:[{lastCommit:0,reconnectUntil:null}]},
       {queues:[{lastCommit:0,reconnectUntil:until}]},{generations:[]},

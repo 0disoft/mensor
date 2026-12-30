@@ -67,7 +67,8 @@ function replay(plan:Plan,doc:DocumentState,through:number):Snapshot{
   return immutable(state);
 }
 
-export function sqliteHistory(db:Database,protect:(head:Head)=>Retention){
+export function sqliteHistory(db:Database,protect:(head:Head)=>Retention,{batchSize=1}:{batchSize?:1|32}={}){
+  if(batchSize!==1&&batchSize!==32) throw new RangeError("History batch size must be 1 or 32.");
   const table=sqliteTable<Stored>(db);
   db.exec("CREATE TABLE IF NOT EXISTS mensor_history_v1 (digest TEXT PRIMARY KEY, packed TEXT NOT NULL)");
   const insert=db.prepare("INSERT INTO mensor_history_v1(digest,packed) VALUES(?,?) ON CONFLICT(digest) DO NOTHING");
@@ -83,11 +84,46 @@ export function sqliteHistory(db:Database,protect:(head:Head)=>Retention){
     if(part.receipts.length!==segment.count||part.patches.length!==segment.count) throw mismatch();
     return part;
   }
+  const statements=new Map<number,ReturnType<Database["prepare"]>>();
+  function readParts(segments:Segment[]){
+    if(batchSize===1||segments.length<16) return segments.map(segment=>unpack(segment));
+    const remaining=new Map<string,number>();
+    for(const {digest:id} of segments) remaining.set(id,(remaining.get(id)??0)+1);
+    const ids=[...remaining.keys()],packed=new Map<string,string>();
+    let cursor=0;
+    return segments.map(segment=>{
+      const id=segment.digest;
+      if(!packed.has(id)){
+        const keys=ids.slice(cursor,cursor+batchSize);
+        cursor+=keys.length;
+        let stmt=statements.get(keys.length);
+        if(!stmt){
+          const slots=keys.map(()=>"?").join(",");
+          stmt=db.prepare("SELECT digest,packed FROM mensor_history_v1 WHERE digest IN ("+slots+")");
+          statements.set(keys.length,stmt);
+        }
+        if(!("all" in stmt)||typeof stmt.all!=="function")
+          throw new TypeError("Batched history reads require SQLite statement.all().");
+        const rows:unknown=stmt.all(...keys);
+        if(!Array.isArray(rows)||rows.length!==keys.length) throw mismatch();
+        for(const row of rows){
+          if(typeof row?.digest!=="string"||typeof row.packed!=="string") throw mismatch();
+          packed.set(row.digest,row.packed);
+        }
+      }
+      const encoded=packed.get(id);
+      if(encoded===undefined) throw mismatch();
+      const count=remaining.get(id)!-1;
+      if(!count) packed.delete(id);
+      remaining.set(id,count);
+      return unpack(segment,encoded);
+    });
+  }
   function expand(raw:Stored):DocumentState{
     const {segments,...doc}=raw;
     if(!segments) return immutable(doc);
     if(!doc.journal) throw mismatch();
-    const parts=segments.map(segment=>unpack(segment));
+    const parts=readParts(segments);
     const receipts=parts.flatMap(p=>p.receipts).concat(doc.receipts);
     const patches=parts.flatMap(p=>p.patches).concat(doc.journal.patches);
     return immutable({...doc,receipts,journal:{...doc.journal,patches}});

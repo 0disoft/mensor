@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.17.0 · local candidate
+
+[SQLite history reads](docs/releasing/3.17.0.md) support optional batches of up to 32 unique digests. Single reads remain the default because the 128-segment p95 improvement fell short of 20%.
+
 ## 3.16.0 · local candidate
 
 [Offline edit status](docs/releasing/3.16.0.md) adds read-only journal.status() to show pending edits, the last confirmed commit and next actions after a lost reply or expired transfer.
