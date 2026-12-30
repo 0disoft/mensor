@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {reviewDeployment,selectRouting,type Review,type Trust,type ProviderRoute} from "@0disoft/mensor-compiler";
 import {compileAction,compileManifest,immutable,type Manifest,type Entry} from "@0disoft/mensor-contract";
@@ -28,27 +29,71 @@ function request(entry:Entry,fields:Record<string,string>){
     "content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({...fields,_bc_csrf:"local"})});
 }
 
+export type RecoveryScenario="normal"|"lost-reply"|"missing-segment"|"rollback-drift"|"concurrent-edit";
+const expectations:Record<Stage,string>={
+  review:"signed-partition-verified",submit:"post-and-edit-committed",
+  disconnect:"offline-draft-captured",partial:"candidate-queue-active",
+  "late-response":"one-matching-receipt",compact:"history-replayed",
+  rollback:"baseline-restored-and-candidate-fenced",reconnect:"draft-confirmed-once"
+};
+type Step={stage:Stage;expected:string;observed:string;forms:string[]};
 export async function rehearseRecovery(source:unknown,baseline:unknown,full:Review,partial:Review,
   trust:Trust,fixture:RecoveryFixture){
+  const detail=await rehearseRecoveryDetailed(source,baseline,full,partial,trust,fixture);
+  return detail.summary;
+}
+
+export async function rehearseRecoveryDetailed(source:unknown,baseline:unknown,full:Review,partial:Review,
+  trust:Trust,fixture:RecoveryFixture,scenario:RecoveryScenario="normal"){
+  if(!["normal","lost-reply","missing-segment","rollback-drift","concurrent-edit"].includes(scenario))
+    throw new TypeError("Unknown recovery scenario.");
   let stage:Stage="review";
   let forms:string[]=[];
-  let releaseId:string|null=null;
-  const report=(status:"hold"|"blocked"|"replayed",reason:string)=>immutable({
-    status,reason,releaseId,stage,forms,approved:false as const,mode:"shadow" as const});
+  let releaseId:string|null=null,fingerprint:string|null=null;
+  let failure="invalid-rehearsal-input";
+  const steps:Step[]=[];
+  function record(observed:string,affected=forms){
+    steps.push({stage,expected:expectations[stage],observed,forms:[...affected]});
+  }
+  function enter(next:Stage,code:string,affected=forms){
+    record(expectations[stage],affected);
+    stage=next;
+    failure=code;
+  }
+  function report(status:"hold"|"blocked"|"replayed",reason:string,code=reason){
+    const firstFailure=status==="replayed"?null:{stage,code,forms:[...forms]};
+    record(firstFailure?.code??expectations[stage]);
+    const summary=immutable({status,reason,releaseId,stage,forms,approved:false as const,mode:"shadow" as const});
+    return immutable({schemaVersion:1 as const,mode:summary.mode,approved:summary.approved,scenario,
+      fingerprint,firstFailure,steps,summary});
+  }
   let db:DatabaseSync|undefined;
   try{
     [source,baseline,full,partial,trust,fixture]=structuredClone([source,baseline,full,partial,trust,fixture] as const);
+    // Bind the private replay inputs without copying them into the trace.
+    try{
+      fingerprint=createHash("sha256").update(JSON.stringify(["mensor-rehearsal/1",scenario,
+        source,baseline,full,partial,trust,fixture])).digest("hex");
+    }catch{fingerprint=null;}
+    failure="full-review-invalid";
     const {review,baseline:old,manifest:next}=await selectRouting(source,baseline,full,trust);
     releaseId=review.releaseId;
     forms=old.actions.map(e=>e.action.formId!);
+    failure="partial-review-invalid";
     const selection=await reviewDeployment(source,baseline,partial,trust);
-    if(review.status==="blocked"||selection.status==="blocked") return report("blocked","review-blocked");
+    const incomplete=[...review.reasons,...selection.reasons].some(reason=>
+      reason==="missing-provider-observation"||reason==="invalid-observation-order"||
+      /^(missing-role|mismatched-provider|duplicate-owner):/.test(reason));
+    if(review.status==="blocked"||selection.status==="blocked")
+      return report("blocked","review-blocked",incomplete?"provider-observation-invalid":"review-blocked");
     const deployment=selection.deployment;
     if(review.status!=="checks-passed"||selection.status!=="checks-passed"||!deployment||
-       !review.expiresAt||!selection.expiresAt) return report("hold","missing-observation");
+       !review.expiresAt||!selection.expiresAt) return report("hold","missing-observation",incomplete?"provider-observation-incomplete":"missing-observation");
+    failure="release-or-provider-mismatch";
     assertStep(selection.releaseId===review.releaseId&&deployment.providerDigest===review.deployment?.providerDigest);
     const until=Math.min(review.expiresAt,selection.expiresAt);
     const find=(m:Manifest,action:string)=>m.actions.find(e=>e.action.persistentId===action);
+    failure="fixture-action-mismatch";
     const post=find(old,fixture.post),edit=find(old,fixture.edit),candidate=find(next,fixture.edit);
     assertStep(post?.action.kind==="post"&&edit?.action.kind==="edit"&&candidate?.action.kind==="edit");
     const both=[post.action.formId!,edit.action.formId!];
@@ -63,6 +108,7 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
       routes.set(row.group,[...routes.get(row.group)??[],row]);
     const original=await hash([...routes]);
     const priorWriter=routes.get(edit.action.atomicGroup)?.find(r=>r.action===fixture.edit&&r.role==="writer");
+    failure="provider-setup-failed";
     const controller=await createProviderDeployment(source,baseline,partial,trust,{
       async inspect(group){return routes.get(group)??[];},
       async replace(group,expected,target){
@@ -77,6 +123,7 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
       return {generation:e.writerGeneration,planId:e.planId,provider:e.action.provider,
         state:m===retired?"released" as const:"retained" as const,rollbackUntil:m===retired?0:until};
     });
+    failure="history-setup-failed";
     db=new DatabaseSync(":memory:");
     const history=sqliteHistory(db,()=>({complete:true,validUntil:until,undo:1,generations,
       queues:[{lastCommit:fixture.history.length+1,reconnectUntil:until}]}));
@@ -102,11 +149,12 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
         return response;
       }};
     }
-    stage="submit";
+    enter("submit","post-not-confirmed");
     forms=[post.action.formId!];
     const previous=await host(old);
     assertStep((await previous.app.fetch(request(post,fixture.fields))).status===303&&posts===1);
     forms=[edit.action.formId!];
+    failure="history-seed-failed";
     const seed=await host(retired);
     let head=await seed.docs.initialize(id,"epoch",fixture.initial);
     for(const intents of fixture.history){
@@ -118,10 +166,12 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
       const checkpoint=await a.docs.pauseWriter(id);
       return b.docs.adoptWriter(id,a.app.manifest,checkpoint.digest);
     };
+    failure="writer-adoption-failed";
     head=await rotate(seed,previous);
+    failure="delayed-edit-failed";
     const delayed=previous.docs.draft(head,"late",fixture.delayed);
     const response=await previous.send(delayed.edit);
-    stage="disconnect";
+    enter("disconnect","offline-draft-invalid",both);
     head=await previous.docs.read(id);
     const queued=previous.docs.draft(head,"offline",fixture.offline);
     const saved=JSON.stringify(queued);
@@ -134,12 +184,14 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
       assertStep(checkpoint?.transfer.id===item.id);
       return structuredClone(checkpoint);
     });
-    stage="partial";
-    forms=next.actions.filter(e=>deployment.forward.includes(e.action.atomicGroup)).map(e=>e.action.formId!);
+    enter("partial","provider-activation-failed");
+    const groupForms=next.actions.filter(e=>deployment.forward.includes(e.action.atomicGroup)).map(e=>e.action.formId!);
+    forms=groupForms;
     await controller.activate();
     const writer=routes.get(edit.action.atomicGroup)?.find(r=>r.action===fixture.edit&&r.role==="writer");
     assertStep(writer?.side==="current"&&writer.build===next.buildId&&priorWriter?.build===old.buildId);
     if(writer.provider===priorWriter.provider) return report("hold","unchanged-writer-provider");
+    failure="candidate-writer-not-fenced";
     const current=await host(next);
     head=await rotate(previous,current);
     const stale=async(a:typeof seed,change:Edit)=>{
@@ -148,38 +200,66 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
     };
     await stale(previous,queued.edit);
     forms=[edit.action.formId!];
+    failure="queue-transfer-failed";
     const transfer=await prepareQueueTransfer(source,baseline,full,trust,queued,head,actor);
     if(transfer.status!=="ready") return report(transfer.reason==="invalid-destination-values"?"blocked":"hold",transfer.reason);
     await journal.stage(transfer);
     await journal.activate(transfer);
-    stage="late-response";
+    enter("late-response","delayed-receipt-mismatch",groupForms);
+    if(scenario==="lost-reply"){
+      const lost=new Error("Reply discarded in shadow rehearsal.");
+      try{
+        await journal.sendNext(transfer,async(_url,change)=>{
+          await current.send(change);
+          throw lost;
+        });
+      }catch(error){
+        if(error!==lost) throw error;
+        const status=await journal.status(transfer);
+        if(status.state==="uncertain"&&status.next[0]==="lookup-receipt")
+          return report("hold","receipt-required","queue-response-uncertain");
+        throw new Error("Queue attempt failed.");
+      }
+    }
     const receipt:Receipt=await response.json();
     const retry=await current.send(delayed.edit);
     assertStep(await hash(await retry.json())===await hash(receipt)&&writes===head.data.commit);
-    stage="compact";
+    enter("compact","history-preview-failed");
     const preview=await history.preview(candidate,id);
     if(preview.status==="hold") return report("hold",preview.reason);
     assertStep(preview.through===fixture.history.length);
+    failure="history-publish-failed";
     await history.publish(candidate,id,preview.ticket);
+    failure="history-mismatch";
+    if(scenario==="missing-segment") db.exec("DELETE FROM mensor_history_v1");
     assertStep(await hash(await history.replay(candidate,id,head.data.commit))===await hash(head.data));
-    stage="rollback";
+    enter("rollback","queue-restore-failed");
     const restoredQueue=await journal.restore(transfer);
     assertStep(restoredQueue.state==="restored"&&restoredQueue.offset===0);
-    forms=next.actions.filter(e=>deployment.forward.includes(e.action.atomicGroup)).map(e=>e.action.formId!);
+    forms=groupForms;
+    failure="provider-rollback-mismatch";
+    if(scenario==="rollback-drift") routes.delete(edit.action.atomicGroup);
     await controller.rollback();
     assertStep(await hash([...routes])===original);
     forms=[edit.action.formId!];
+    failure="rollback-writer-not-fenced";
     const restored=await host(rollback);
     head=await rotate(current,restored);
     await stale(current,transfer.pending[0]!.edit);
     assertStep(await hash(await (await restored.send(delayed.edit)).json())===await hash(receipt));
-    stage="reconnect";
+    enter("reconnect","draft-checkpoint-mismatch",groupForms);
+    if(scenario==="concurrent-edit"){
+      await restored.send(restored.docs.draft(head,"concurrent",fixture.offline).edit);
+      head=await restored.docs.read(id);
+    }
     const originalDraft=(await journal.read(transfer)).transfer.original;
     assertStep(saved===JSON.stringify(originalDraft)&&originalDraft.base.commit===head.data.commit);
+    failure="reconnected-edit-mismatch";
     const expected={...applyPatch(plan,originalDraft.base,originalDraft.edit.patch),commit:head.data.commit+1};
     const recovered=envelope(restored.entry,originalDraft.edit.patch);
     const confirmed=await (await restored.send(recovered)).json();
     const duplicate=await (await restored.send(recovered)).json();
+    failure="duplicate-or-replay-mismatch";
     const final=await restored.docs.read(id);
     assertStep(await hash(confirmed)===await hash(duplicate)&&confirmed.digest===await hash(recovered)&&
       await hash(final.data)===await hash(expected)&&
@@ -187,7 +267,8 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
       await hash(final.data)===await hash(await history.replay(restored.entry,id,final.data.commit)));
     forms=both;
     return Date.now()>=until?report("hold","expired"):report("replayed","local-only");
-  }catch{
-    return report("blocked","failed-"+stage);
+  }catch(error){
+    if(error instanceof Error&&"mensorCode" in error&&error.mensorCode==="observation.signature") failure="observation-signature-invalid";
+    return report("blocked","failed-"+stage,failure);
   }finally{db?.close();}
 }

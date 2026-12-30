@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.18.0 · local candidate
+
+[Recovery rehearsal traces](docs/releasing/3.18.0.md) record expected and observed states, affected forms, an input fingerprint and the first stop. The original rehearsal summary and approval rules remain unchanged.
+
 ## 3.17.0 · local candidate
 
 [SQLite history reads](docs/releasing/3.17.0.md) support optional batches of up to 32 unique digests. Single reads remain the default because the 128-segment p95 improvement fell short of 20%.

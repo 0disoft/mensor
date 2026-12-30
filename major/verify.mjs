@@ -1,4 +1,4 @@
-import {rehearseRecovery} from "@0disoft/mensor-reference-runtime/rehearsal";
+import {rehearseRecovery,rehearseRecoveryDetailed} from "@0disoft/mensor-reference-runtime/rehearsal";
 import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
 import {runCli} from "@0disoft/mensor-cli";
 import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
@@ -368,6 +368,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(validate({...marker,compiler:"3.14.0"}),true);
   assert.equal(validate({...marker,compiler:"3.15.0"}),true);
   assert.equal(validate({...marker,compiler:"3.16.0"}),true);
+  assert.equal(validate({...marker,compiler:"3.17.0"}),true);
   assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
@@ -1894,7 +1895,7 @@ test("history cannot reconstruct pre-journal commits from receipts",async()=>{
   }finally{db.close();}
 });
 
-test("shadow rehearsal fences the rollback writer and never approves external deployment",async()=>{
+async function rehearsalInputs(){
   const baseline={...mixed,generation:2,features:[...mixed.features,{version:3,id:"other",actions:[
     {...post,persistentId:"act_00000007",formId:"otherForm",path:"/other",atomicGroup:"other",
       fields:[{...post.fields[0],id:"otherValue"}]}]}]};
@@ -1912,6 +1913,13 @@ test("shadow rehearsal fences the rollback writer and never approves external de
   const change=n=>[{...intent[0],change:{...intent[0].change,values:[String(n)]}}];
   const fixture={edit:edit.persistentId,post:post.persistentId,initial,fields:{f17:"4"},
     history:Array.from({length:10},(_,i)=>change(i+1)),delayed:change(12),offline:change(13)};
+  const missing={environment,evidence,observation,
+    signature:sign(null,Buffer.from(await hash(observation)),keys.privateKey).toString("base64")};
+  return {source,baseline,full,partial,trust,fixture,change,missing,environment,evidence};
+}
+
+test("shadow rehearsal fences the rollback writer and never approves external deployment",async()=>{
+  const {source,baseline,full,partial,trust,fixture,change,environment,evidence}=await rehearsalInputs();
   const run=(f=fixture,p=partial)=>rehearseRecovery(source,baseline,full,p,trust,f);
   for(let trial=0;trial<3;trial++){
     const result=await run();
@@ -1938,3 +1946,64 @@ test("shadow rehearsal fences the rollback writer and never approves external de
   assert.equal(rejected.reason,"invalid-destination-values");
   assert.deepEqual(rejected.forms,[edit.formId]);
 },30000);
+
+const stages=["review","submit","disconnect","partial","late-response","compact","rollback","reconnect"];
+test("detailed shadow success preserves the summary and distinguishes invalid signatures",async()=>{
+  const {source,baseline,full,partial,trust,fixture}=await rehearsalInputs();
+  const trace=(f=fixture,p=partial,scenario="normal")=>
+    rehearseRecoveryDetailed(source,baseline,full,p,trust,f,scenario);
+  const success=await trace();
+  assert.deepEqual(success.summary,await rehearseRecovery(source,baseline,full,partial,trust,fixture));
+  assert.equal(success.approved,false);
+  assert.equal(success.mode,"shadow");
+  assert.equal(success.firstFailure,null);
+  assert.deepEqual(success.steps.map(row=>row.stage),stages);
+  assert.ok(success.steps.every(row=>row.expected===row.observed));
+  assert.match(success.fingerprint,/^[a-f0-9]{64}$/);
+  const forged=await trace(fixture,{...partial,signature:"invalid"});
+  assert.equal(forged.firstFailure.code,"observation-signature-invalid");
+  assert.equal(forged.summary.reason,"failed-review");
+  await assert.rejects(trace(fixture,partial,"private-invalid-value"),/Unknown recovery scenario/);
+  assert.notEqual(forged.fingerprint,success.fingerprint);
+});
+
+for(const [i,stage] of stages.entries()) test("reproduce first shadow failure without disclosing inputs: "+stage,async()=>{
+  const {source,baseline,full,partial,trust,fixture,change,missing}=await rehearsalInputs();
+  const now=Date.now,fixed=now();
+  Date.now=()=>fixed;
+  try{
+    const trace=(f=fixture,p=partial,scenario="normal")=>
+      rehearseRecoveryDetailed(source,baseline,full,p,trust,f,scenario);
+    const cases=[
+      ["provider-observation-incomplete",fixture,missing],
+      ["post-not-confirmed",{...fixture,fields:{f17:"private-invalid-value"}}],
+      ["offline-draft-invalid",{...fixture,offline:[{...intent[0],change:{op:"set",name:"absent",values:["1"]}}]}],
+      ["invalid-destination-values",{...fixture,offline:change(51)}],
+      ["queue-response-uncertain",fixture,partial,"lost-reply"],
+      ["history-mismatch",fixture,partial,"missing-segment"],
+      ["provider-rollback-mismatch",fixture,partial,"rollback-drift"],
+      ["draft-checkpoint-mismatch",fixture,partial,"concurrent-edit"]
+    ];
+    const [code,f,p=partial,scenario="normal"]=cases[i];
+    const result=await trace(f,p,scenario);
+    assert.deepEqual(result,await trace(structuredClone(f),p,scenario));
+    assert.equal(result.summary.status,i===0||i===4?"hold":"blocked",JSON.stringify(result));
+    assert.equal(result.mode,"shadow");
+    assert.equal(result.approved,false);
+    assert.equal(result.summary.approved,false);
+    assert.equal(result.summary.stage,stages[i]);
+    assert.deepEqual(result.firstFailure,{stage:stages[i],code,forms:result.summary.forms});
+    assert.deepEqual(result.steps.map(row=>row.stage),stages.slice(0,i+1));
+    assert.ok(result.steps.slice(0,-1).every(row=>row.observed===row.expected));
+    assert.equal(result.steps.at(-1).observed,code);
+    assert.deepEqual(result.steps.at(-1).forms,result.summary.forms);
+    assert.ok(result.summary.forms.length);
+    assert.match(result.fingerprint,/^[a-f0-9]{64}$/);
+    assert.equal(result.fingerprint,createHash("sha256").update(JSON.stringify(["mensor-rehearsal/1",scenario,
+      source,baseline,full,p,trust,f])).digest("hex"));
+    if(scenario==="normal") assert.deepEqual(result.summary,await rehearseRecovery(source,baseline,full,p,trust,f));
+    const text=JSON.stringify(result);
+    for(const value of ["private-invalid-value","PUBLIC KEY",full.signature,partial.signature,JSON.stringify("f17"),"_bc_csrf"])
+      assert.equal(text.includes(value),false);
+  }finally{Date.now=now;}
+});
