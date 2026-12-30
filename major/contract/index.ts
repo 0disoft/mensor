@@ -1,8 +1,8 @@
 import {releaseInfo} from "./version.js";
 export {releaseInfo};
-import {projectSchema,reviewSchema,registrySchema,providerSchema} from "./schema.js";
+import {consumerRegistrySchema,externalRunSchema,projectSchema,reviewSchema,registrySchema,providerSchema} from "./schema.js";
 export {projectSchema,featureSchema} from "./schema.js";
-import { Ajv } from "ajv";
+import { Ajv,type ValidateFunction } from "ajv";
 import { defineForm, hash, formProps, type Fields, type Graph, type Plan } from "@0disoft/typehtml/v4";
 
 export interface Field {
@@ -20,6 +20,34 @@ export interface Project {
   version:3; generation:number; retired:string[];
   features:{version:3;id:string;actions:Action[]}[];
 }
+
+export type Scenario="normal"|"hold"|"block"|"recovery";
+interface ScenarioScope {
+  scenario:Scenario;firstFailingStage:string|null;affectedForms:string[];
+}
+export interface ConsumerRegistry {
+  schemaVersion:1;releaseId:string;
+  consumers:{id:string;workloadId:string;environment:string;publicKey:string;scenarios:ScenarioScope[]}[];
+}
+type Decision="checks-passed"|"hold"|"blocked"|"restored";
+export interface ExternalRun {
+  payload:ScenarioScope & {
+    schemaVersion:1;mode:"external";consumer:string;workloadId:string;environment:string;releaseId:string;
+    runId:string;expected:Decision;observed:Decision;issuedAt:number;expiresAt:number;
+    lostEdits:number;duplicateConfirmations:number;falseApprovals:number;
+    providerEvidence:string;restoreEvidence:{receipt:string;before:string;after:string};
+  };
+  signature:string;
+}
+function expansionValidator<T>(schema:object){
+  let validate:ValidateFunction<T>|undefined;
+  return (value:unknown):value is T=>{
+    validate??=new Ajv({strict:true,ownProperties:true}).compile<T>(schema);
+    return validate(value);
+  };
+}
+export const validConsumerRegistry=expansionValidator<ConsumerRegistry>(consumerRegistrySchema);
+export const validExternalRun=expansionValidator<ExternalRun>(externalRunSchema);
 
 export interface ProviderBinding {
   side:"baseline"|"current";action:string;role:"get"|"post"|"validator"|"writer";

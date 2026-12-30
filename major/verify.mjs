@@ -369,6 +369,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(validate({...marker,compiler:"3.15.0"}),true);
   assert.equal(validate({...marker,compiler:"3.16.0"}),true);
   assert.equal(validate({...marker,compiler:"3.17.0"}),true);
+  assert.equal(validate({...marker,compiler:"3.18.0"}),true);
   assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
@@ -2006,4 +2007,140 @@ for(const [i,stage] of stages.entries()) test("reproduce first shadow failure wi
     for(const value of ["private-invalid-value","PUBLIC KEY",full.signature,partial.signature,JSON.stringify("f17"),"_bc_csrf"])
       assert.equal(text.includes(value),false);
   }finally{Date.now=now;}
+});
+
+test("expansion counts only independent signed external runs and never grants deployment",async()=>{
+  const source={...order,generation:2};
+  const {releaseId}=await buildRevision(source,order);
+  const project="expansion/next.json",baseline="expansion/live.json";
+  mkdirSync("expansion",{recursive:true});
+  const write=(path,value)=>writeFileSync(path,JSON.stringify(value));
+  write(project,source);
+  write(baseline,order);
+  const registry={schemaVersion:1,releaseId,consumers:[]};
+  const decisions={normal:"checks-passed",hold:"hold",block:"blocked",recovery:"restored"};
+  const files=[],records=[],keys=new Map();
+  const now=Date.now();
+  async function signed(payload){
+    const message=await hash(["mensor-external-run/1",payload]);
+    return {payload,signature:sign(null,Buffer.from(message),keys.get(payload.consumer)).toString("base64")};
+  }
+  for(const id of ["A","B"]){
+    const pair=generateKeyPairSync("ed25519");
+    keys.set(id,pair.privateKey);
+    const consumer={id,environment:"ci-"+id,workloadId:await hash(["deployment",id]),
+      publicKey:pair.publicKey.export({type:"spki",format:"pem"}),scenarios:[]};
+    registry.consumers.push(consumer);
+    for(const [scenario,expected] of Object.entries(decisions)){
+      const scope={scenario,affectedForms:[post.formId],firstFailingStage:
+        scenario==="hold"?"review":scenario==="block"?"submit":null};
+      consumer.scenarios.push(scope);
+      for(let n=1;n<=3;n++){
+        const runId=id+"-"+scenario+"-"+n;
+        const state=await hash(["restored",runId]);
+        const record=await signed({...scope,schemaVersion:1,mode:"external",consumer:id,runId,releaseId,
+          workloadId:consumer.workloadId,environment:consumer.environment,expected,observed:expected,
+          issuedAt:now-1000,expiresAt:now+300000,lostEdits:0,duplicateConfirmations:0,falseApprovals:0,
+          providerEvidence:await hash(["observation",runId]),
+          restoreEvidence:{before:state,after:state,receipt:await hash(["restore",runId])}});
+        const file="expansion/"+runId+".json";
+        files.push(file);
+        records.push(record);
+        write(file,record);
+      }
+    }
+  }
+  const path=process.cwd()+"/consumers.json";
+  const args=["expansion",project,baseline];
+  async function run(inputs=files,config=registry,csv=false){
+    write(path,config);
+    const env={MENSOR_CONSUMERS_FILE:path,MENSOR_PROVIDERS_FILE:""};
+    const old=Object.keys(env).map(name=>[name,process.env[name]]);
+    let stdout="";
+    try{
+      Object.assign(process.env,env);
+      const exit=await runCli([...args,...(csv?["--csv"]:[]),...inputs],s=>stdout+=s,assert.fail);
+      return {exit,body:csv?stdout:JSON.parse(stdout)};
+    }finally{
+      for(const [key,value] of old) if(value===undefined) delete process.env[key];else process.env[key]=value;
+    }
+  }
+  const passed=await run();
+  assert.equal(passed.exit,0,JSON.stringify(passed.body));
+  assert.equal(passed.body.status,"eligible");
+  assert.equal(passed.body.approved,false);
+  assert.equal(passed.body.credited,24);
+  assert.equal(passed.body.releaseId,releaseId);
+  assert.equal("routing" in passed.body,false);
+  for(const row of passed.body.coverage) assert.deepEqual(row.counts,{normal:3,hold:3,block:3,recovery:3});
+  const csv=await run(files,registry,true);
+  assert.equal(csv.exit,0);
+  const lines=csv.body.trim().split("\r\n");
+  assert.equal(lines.length,25);
+  assert.equal(lines[0],"consumer,scenario,run,release_id,environment,expected,observed,first_failing_stage,affected_forms,lost_edits,duplicate_confirmations,false_approvals,provider_evidence,restore_evidence");
+  assert.ok(lines.some(line=>line.includes(",blocked,blocked,submit,")));
+  assert.ok(!csv.body.includes("PUBLIC KEY")&&!csv.body.includes(records[0].signature));
+  writeFileSync("expansion/report.csv",csv.body);
+  const empty=await run(["expansion/report.csv"]);
+  assert.equal(empty.exit,2);
+  assert.equal(empty.body.credited,0);
+  assert.equal((await run([])).body.credited,0);
+  const foreign=await run(files,{...registry,releaseId:records[0].payload.providerEvidence});
+  assert.equal(foreign.exit,2);
+  assert.ok(foreign.body.issues.includes("registry-release-mismatch"));
+  const short=await run(files.slice(1));
+  assert.equal(short.exit,2);
+  assert.equal(short.body.credited,23);
+  const duplicated=await run([...files,files[0]]);
+  assert.equal(duplicated.exit,2);
+  assert.equal(duplicated.body.credited,24);
+  for(const field of ["id","publicKey","workloadId"]){
+    const copy=structuredClone(registry);
+    copy.consumers[1][field]=copy.consumers[0][field];
+    const rejected=await run(files,copy);
+    assert.equal(rejected.exit,2);
+    assert.equal(rejected.body.credited,0);
+    assert.ok(rejected.body.issues.includes("consumers-not-independent"));
+  }
+  const first=records[0],other=records[1].payload;
+  const unbalanced={...first.payload,scenario:"hold",firstFailingStage:"review",expected:"hold",observed:"hold"};
+  write(files[0],await signed(unbalanced));
+  const uneven=await run();
+  assert.equal(uneven.exit,2);
+  assert.equal(uneven.body.credited,23);
+  assert.equal(uneven.body.rejected.length,0);
+  for(const [change,reason,exit=2] of [
+    [p=>p.runId=other.runId,"duplicate-run-or-evidence"],
+    [p=>p.providerEvidence=other.providerEvidence,"duplicate-run-or-evidence"],
+    [p=>p.restoreEvidence.receipt=other.restoreEvidence.receipt,"duplicate-run-or-evidence"],
+    [p=>p.mode="shadow","invalid-external-run"],
+    [p=>p.releaseId=other.providerEvidence,"foreign-release"],
+    [p=>p.environment="wrong","consumer-binding-mismatch"],
+    [p=>p.expiresAt=now,"expired"],
+    [p=>delete p.restoreEvidence,"invalid-external-run"],
+    [p=>p.restoreEvidence.after=other.restoreEvidence.after,"restore-mismatch"],
+    [p=>p.expected=p.observed="blocked","unexpected-decision"],
+    [p=>p.observed="hold","unexpected-decision"],
+    [p=>p.affectedForms=["unrelated"],"scope-mismatch"],
+    [p=>p.firstFailingStage="unrelated","scope-mismatch"],
+    ...["lostEdits","duplicateConfirmations","falseApprovals"].map(k=>[p=>p[k]=1,"safety-incident",1])
+  ]){
+    const payload=structuredClone(first.payload);
+    change(payload);
+    write(files[0],await signed(payload));
+    const result=await run();
+    assert.equal(result.exit,exit,reason);
+    assert.ok(result.body.rejected.some(r=>r.reason===reason),JSON.stringify(result.body));
+    assert.equal(result.body.approved,false);
+    assert.ok(result.body.credited<24);
+  }
+  write(files[0],{...first,signature:records[1].signature});
+  const forged=await run();
+  assert.equal(forged.exit,2);
+  assert.deepEqual(forged.body.rejected,[{file:1,reason:"invalid-signature"}]);
+  write(files[0],first);
+  const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js",...args,...files],
+    {encoding:"utf8",env:{...process.env,MENSOR_CONSUMERS_FILE:path,MENSOR_PROVIDERS_FILE:""}});
+  assert.equal(cli.status,0,cli.stderr+cli.stdout);
+  assert.deepEqual(JSON.parse(cli.stdout),passed.body);
 });

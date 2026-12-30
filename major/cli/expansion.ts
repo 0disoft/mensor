@@ -1,0 +1,106 @@
+import {createPublicKey,verify,type KeyObject} from "node:crypto";
+import {hash} from "@0disoft/typehtml/v4";
+import {validExternalRun,type ConsumerRegistry,type ExternalRun,type Scenario} from "@0disoft/mensor-contract";
+import type {Revision} from "@0disoft/mensor-compiler";
+
+const decisions={normal:"checks-passed",hold:"hold",block:"blocked",recovery:"restored"} as const;
+const header="consumer,scenario,run,release_id,environment,expected,observed,first_failing_stage,affected_forms,lost_edits,duplicate_confirmations,false_approvals,provider_evidence,restore_evidence";
+type Payload=ExternalRun["payload"];
+function csvRow(p:Payload){
+  return [p.consumer,p.scenario,p.runId,p.releaseId,p.environment,p.expected,p.observed,p.firstFailingStage,
+    p.affectedForms.join("|"),p.lostEdits,p.duplicateConfirmations,p.falseApprovals,p.providerEvidence,
+    p.restoreEvidence.receipt].join(",");
+}
+function publicKey(pem:string){
+  if(!/^-----BEGIN PUBLIC KEY-----[\s\S]+-----END PUBLIC KEY-----$/.test(pem.trim())) return;
+  try{
+    const key=createPublicKey(pem);
+    return key.asymmetricKeyType==="ed25519"?key:undefined;
+  }catch{return;}
+}
+
+export async function expansion(revision:Revision,registry:ConsumerRegistry|undefined,
+  files:string[],read:(file:string)=>Promise<unknown>,csv:boolean){
+  const {releaseId,before,after}=revision;
+  const forms=new Set([before,after].flatMap(a=>a.snapshot.manifest.actions.map(e=>e.action.formId)));
+  const keys=new Map<string,KeyObject>(),workloads=new Set<string>(),signers=new Set<string>();
+  const issues=new Set<string>();
+  const rejected:{file:number;reason:string}[]=[];
+  const coverage=new Map<string,Record<Scenario,number>>();
+  const rows=[header];
+  if(!registry) issues.add("missing-consumer-registry");
+  if(registry&&registry.releaseId!==releaseId) issues.add("registry-release-mismatch");
+  if([before,after].some(a=>a.report.status!=="passed")||revision.succession.issues.length||
+    revision.providers.policy?.issues.length) issues.add("release-unverified");
+  for(const c of registry?.consumers??[]){
+    const key=publicKey(c.publicKey);
+    if(!key){issues.add("invalid-consumer-key");continue;}
+    const signer=key.export({type:"spki",format:"der"}).toString("base64");
+    if(keys.has(c.id)||workloads.has(c.workloadId)||signers.has(signer)) issues.add("consumers-not-independent");
+    if(new Set(c.scenarios.map(s=>s.scenario)).size!==4||c.scenarios.some(s=>
+      (s.firstFailingStage!==null)!==(s.scenario==="block"||s.scenario==="hold")||
+      s.affectedForms.some(id=>!forms.has(id)))) issues.add("invalid-scenario-scope");
+    keys.set(c.id,key);
+    workloads.add(c.workloadId);
+    signers.add(signer);
+    coverage.set(c.id,{normal:0,hold:0,block:0,recovery:0});
+  }
+  const runs=new Set<string>(),artifacts=new Set<string>();
+  const candidates:{file:number;consumer:string;scenario:Scenario;expiresAt:number;line:string}[]=[];
+  let incidents=false;
+  async function inspect(file:number,value:unknown){
+    if(!validExternalRun(value)) return "invalid-external-run";
+    const {payload:p,signature}=value;
+    const consumer=registry?.consumers.find(c=>c.id===p.consumer);
+    const key=keys.get(p.consumer);
+    if(!key||!consumer||p.environment!==consumer.environment||p.workloadId!==consumer.workloadId)
+      return "consumer-binding-mismatch";
+    if(p.releaseId!==releaseId) return "foreign-release";
+    const message=await hash(["mensor-external-run/1",p]);
+    const bytes=Buffer.from(signature,"base64");
+    if(bytes.toString("base64")!==signature||!verify(null,Buffer.from(message),key,bytes)) return "invalid-signature";
+    if(p.issuedAt>Date.now()||p.expiresAt<=p.issuedAt) return "invalid-lifetime";
+    if(p.lostEdits||p.duplicateConfirmations||p.falseApprovals){
+      incidents=true;
+      return "safety-incident";
+    }
+    const scope=consumer.scenarios.find(s=>s.scenario===p.scenario);
+    if(!scope||scope.firstFailingStage!==p.firstFailingStage||
+      scope.affectedForms.length!==p.affectedForms.length||
+      scope.affectedForms.some(id=>!p.affectedForms.includes(id))) return "scope-mismatch";
+    if(p.expected!==decisions[p.scenario]||p.observed!==p.expected) return "unexpected-decision";
+    const restore=p.restoreEvidence;
+    if(restore.before!==restore.after) return "restore-mismatch";
+    if(runs.has(p.runId)||artifacts.has(p.providerEvidence)||artifacts.has(restore.receipt)||
+      p.providerEvidence===restore.receipt) return "duplicate-run-or-evidence";
+    runs.add(p.runId);
+    artifacts.add(p.providerEvidence);
+    artifacts.add(restore.receipt);
+    candidates.push({file,consumer:p.consumer,scenario:p.scenario,expiresAt:p.expiresAt,line:csv?csvRow(p):""});
+    return;
+  }
+  if(!issues.size){
+    for(const [i,path] of files.entries()){
+      let value:unknown;
+      try{value=await read(path);}
+      catch{rejected.push({file:i+1,reason:"unreadable-or-invalid-json"});continue;}
+      const reason=await inspect(i+1,value);
+      if(reason) rejected.push({file:i+1,reason});
+    }
+  }
+  const now=Date.now();
+  let credited=0;
+  for(const run of candidates){
+    if(run.expiresAt<=now){rejected.push({file:run.file,reason:"expired"});continue;}
+    const counts=coverage.get(run.consumer)!;
+    if(counts[run.scenario]++<3) credited++;
+    if(csv) rows.push(run.line);
+  }
+  if(credited<24) issues.add("incomplete-coverage");
+  if(rejected.length) issues.add("rejected-evidence");
+  const status=incidents?"blocked":issues.size?"hold":"eligible";
+  const report={schemaVersion:1,scope:"expansion",releaseId,approved:false,status,credited,required:24,
+    submitted:files.length,coverage:Array.from(coverage,([consumer,counts])=>({consumer,counts})),
+    issues:[...issues],rejected};
+  return {report,csv:rows.join("\r\n")+"\r\n"};
+}

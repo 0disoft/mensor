@@ -1,4 +1,5 @@
-import {releaseInfo,validateProject,validRegistry,validProviders} from "@0disoft/mensor-contract";
+import {expansion} from "./expansion.js";
+import {releaseInfo,validConsumerRegistry,validateProject,validRegistry,validProviders} from "@0disoft/mensor-contract";
 import {readStrictJson} from "@0disoft/typehtml/contract";
 import {analyzeProject,buildImpact,buildRevision,reviewRelease,reviewDeployment,assertReview} from "@0disoft/mensor-compiler";
 import {resolve,relative,isAbsolute,sep} from "node:path";
@@ -8,6 +9,7 @@ import {at,explanation,Problem,reviewProblem,type Code,type Location} from "./ex
 class InputError extends Error {}
 const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout|providers PROJECT BASELINE EVIDENCE\n"+
   "mensor impact PROJECT BASELINE [EVIDENCE] (read-only, unsigned previews cannot authorize deployment)\n"+
+  "mensor expansion PROJECT BASELINE [--csv] [RUN.json ...] (read-only, requires MENSOR_CONSUMERS_FILE for credit)\n"+
   "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 const explainHelp="mensor explain <command> <same arguments>\n"+help;
@@ -25,12 +27,15 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
   const [command,...paths]=explain?args.slice(1):args;
   if(!explain&&command==="--version"){out(releaseInfo.compiler+"\n");return 0;}
   if(command==="--help"){out(explain?explainHelp:help);return 0;}
-  const count=command==="review"||command==="rollout"||command==="providers"||
+  const aggregate=command==="expansion";
+  const csv=aggregate&&paths[2]==="--csv";
+  const count=aggregate?2:command==="review"||command==="rollout"||command==="providers"||
     (command==="impact"&&paths.length===3)?3:command==="release"||command==="impact"?2:1;
-  if(!command||paths.length!==count||!["check","compile","release","impact","review","rollout","providers"].includes(command)){
+  if(!command||(aggregate?paths.length<2||paths.some((p,i)=>p.startsWith("--")&&!(csv&&i===2)):paths.length!==count)||
+    !["expansion","check","compile","release","impact","review","rollout","providers"].includes(command)){
     err(explain?explainHelp:help);return 3;
   }
-  const usage=["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
+  const usage=aggregate?"PROJECT BASELINE [RUN.json ...]":["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
   const finish=(value:unknown,exit:number,code:Code="checks.passed",location:Location="PROJECT",pointer?:string)=>{
     const body=explain?{...explanation(command,usage,exit,code,location),pointer}:value;
     out(JSON.stringify(body,null,2)+"\n");
@@ -39,7 +44,7 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
   async function projectFile(path:string,location:"PROJECT"|"BASELINE"){
     const value=await read(path,location);
     // The opt-in preflight distinguishes a malformed baseline from an invalid transition.
-    if(explain||command==="impact") await at(location,"contract.invalid",async()=>validateProject(value));
+    if(explain||aggregate||command==="impact") await at(location,"contract.invalid",async()=>validateProject(value));
     return value;
   }
   async function trustedFile(path:string,location:Location){
@@ -64,6 +69,19 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     const providers=providerFile?await read(await trustedFile(providerFile,"MENSOR_PROVIDERS_FILE"),"MENSOR_PROVIDERS_FILE"):undefined;
     if(providers!==undefined&&!validProviders(providers))
       throw new Problem("trust.providers","MENSOR_PROVIDERS_FILE",new InputError("Check MENSOR_PROVIDERS_FILE against provider-registry-v1.schema.json."));
+    if(aggregate){
+      const env="MENSOR_CONSUMERS_FILE",path=process.env[env];
+      const registry=path?await read(await trustedFile(path,env),env):undefined;
+      if(registry!==undefined&&!validConsumerRegistry(registry))
+        throw new Problem("trust.consumers",env,new InputError("Check MENSOR_CONSUMERS_FILE against consumer-registry-v1.schema.json."));
+      const revision=await at("PROJECT","contract.transition",()=>buildRevision(project,baseline,providers));
+      const result=await expansion(revision,registry,paths.slice(csv?3:2),file=>read(file,"EVIDENCE"),csv);
+      const {status}=result.report;
+      const exit=status==="eligible"?0:status==="blocked"?1:2;
+      if(csv&&!explain){out(result.csv);return exit;}
+      return finish(result.report,exit,exit===0?"checks.passed":exit===1?"expansion.incident":"expansion.hold",
+        registry?"EVIDENCE":env);
+    }
     if(command==="impact"&&count===2){
       const report=await at("PROJECT","contract.transition",()=>buildImpact(project,baseline,providers?{providers}:{}));
       if(report.status==="blocked") return finish(report,1,"contract.failed",report.staticStatus.current==="failed"?"PROJECT":"BASELINE");

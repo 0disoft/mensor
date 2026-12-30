@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.19.0 · local candidate
+
+[External expansion review](docs/releasing/3.19.0.md) adds `mensor expansion` for provider-signed run records. It checks independent consumer coverage and restoration evidence without granting deployment or write access.
+
 ## 3.18.0 · local candidate
 
 [Recovery rehearsal traces](docs/releasing/3.18.0.md) record expected and observed states, affected forms, an input fingerprint and the first stop. The original rehearsal summary and approval rules remain unchanged.

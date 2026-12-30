@@ -27,3 +27,4 @@ import type {Transfer} from "@0disoft/mensor-reference-runtime/handoff";
 export function inspectQueue(journal:Awaited<ReturnType<typeof openQueueJournal>>,item:Transfer):Promise<QueueStatus>{
   return journal.status(item);
 }
+export {validConsumerRegistry,validExternalRun,type ExternalRun,type ConsumerRegistry} from "@0disoft/mensor-contract";

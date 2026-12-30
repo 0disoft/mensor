@@ -1,4 +1,7 @@
 const advice={
+  "expansion.hold":"Check the trusted consumer pair, scenario coverage and rejected evidence in the JSON report.",
+  "expansion.incident":"Resolve lost edits, duplicate confirmations or false approvals before expansion.",
+  "trust.consumers":"Supply a trusted consumer-registry-v1 file outside the project.",
   "impact.unverified":"Inspect the impact report and supply signed EVIDENCE to verify delivery and recovery.",
   "input.unreadable":"Check that the file exists and is readable.",
   "input.file":"Use a regular file, not a directory or symbolic link.",
@@ -30,7 +33,7 @@ const advice={
   "checks.passed":"Checks passed for this command only. No deployment was authorized."
 };
 export type Code=keyof typeof advice;
-export type Location="PROJECT"|"BASELINE"|"EVIDENCE"|"MENSOR_OBSERVER"|"MENSOR_ENVIRONMENT"|
+export type Location="MENSOR_CONSUMERS_FILE"|"PROJECT"|"BASELINE"|"EVIDENCE"|"MENSOR_OBSERVER"|"MENSOR_ENVIRONMENT"|
   "MENSOR_PUBLIC_KEY_FILE"|"MENSOR_PROVIDERS_FILE"|"MENSOR_OWNERS_FILE";
 
 export class Problem extends Error {

@@ -68,7 +68,24 @@ const observation=record({releaseId:digest,environment:text,observer:text,issued
 export const reviewSchema=record({environment:text,evidence:{type:"object",maxProperties:1024,propertyNames:actionId,
   additionalProperties:{type:"object"}},observation,signature:text,approvals:list(record({moveId:digest,owner:text,signature:text}))},["environment","evidence"]);
 export const registrySchema=record({owners:list(record({feature:token,provider:token,owner:text,publicKey:text})),revoked:ids(digest)});
+const runToken={type:"string",pattern:"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"};
+const scenario={enum:["normal","hold","block","recovery"]};
+const decision={enum:["checks-passed","hold","blocked","restored"]};
+const forms={type:"array",items:token,minItems:1,maxItems:1024,uniqueItems:true};
+const stage={anyOf:[runToken,{type:"null"}]};
+const count={type:"integer",minimum:0,maximum:Number.MAX_SAFE_INTEGER};
+const consumer=record({id:token,workloadId:digest,environment:runToken,publicKey:text,
+  scenarios:{type:"array",minItems:4,maxItems:4,items:record({scenario,firstFailingStage:stage,affectedForms:forms})}});
+export const consumerRegistrySchema=record({schemaVersion:{const:1},releaseId:digest,
+  consumers:{type:"array",items:consumer,minItems:2,maxItems:2}});
+export const externalRunSchema=record({payload:record({schemaVersion:{const:1},mode:{const:"external"},
+  consumer:token,workloadId:digest,environment:runToken,releaseId:digest,runId:runToken,scenario,
+  expected:decision,observed:decision,firstFailingStage:stage,affectedForms:forms,
+  issuedAt:count,expiresAt:count,lostEdits:count,duplicateConfirmations:count,falseApprovals:count,
+  providerEvidence:digest,restoreEvidence:record({receipt:digest,before:digest,after:digest})}),
+  signature:{type:"string",pattern:"^[A-Za-z0-9+/]{86}==$"}});
 export const schemas={
+  "external-run-v1":externalRunSchema,"consumer-registry-v1":consumerRegistrySchema,
   "provider-registry-v1":providerSchema,
   "owner-registry-v1":registrySchema,
   "feature-contract-v3":featureSchema,"project-contract-v3":projectSchema,"runtime-manifest-v4":manifest,
