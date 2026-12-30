@@ -1165,6 +1165,41 @@ test("late edit completion and cleanup cannot overwrite a replacement writer",as
   }finally{db.close();}
 });
 
+test("SQLite reservation cleanup failure preserves both causes and blocks replay",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await provider(1,"shop"),store=sqliteStore(db);
+    const failure=new Error("guard unavailable");
+    let checks=0,writes=0;
+    const app=await createReferenceRuntime({...options,manifest,store,receipts:{mode:"replay",authorize:()=>true},
+      guards:{"member@1":async()=>{if(++checks===1) throw failure;return true;}},
+      handlers:{...options.handlers,"edit@1":()=>{writes++;return true;}}});
+    const docs=app.documents(edit.persistentId);
+    await docs.initialize("ticket","epoch",initial);
+    const head=await docs.read("ticket");
+    const change=docs.draft(head,"once",intent).edit;
+    const send=()=>app.fetch(make(actionPath(manifest),postEdit(change)));
+    db.exec("CREATE TRIGGER fail_cleanup BEFORE UPDATE ON mensor_documents_v1 WHEN OLD.revision=1 BEGIN SELECT RAISE(ABORT,'cleanup unavailable'); END");
+    await assert.rejects(send(),error=>{
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.cause,failure);
+      assert.equal(error.errors.length,2);
+      assert.equal(error.errors[0],failure);
+      assert.match(error.errors[1].message,/cleanup unavailable/);
+      return true;
+    });
+    db.exec("DROP TRIGGER fail_cleanup");
+    const reserved=await docs.read("ticket");
+    assert.deepEqual(reserved.pending,{actor:"user",batch:"once",digest:await hash(change)});
+    assert.deepEqual(reserved.data,head.data);
+    assert.deepEqual(reserved.receipts,[]);
+    assert.equal((await send()).status,409);
+    assert.equal(checks,1);
+    assert.equal(writes,0);
+    assert.deepEqual(await docs.read("ticket"),reserved);
+  }finally{db.close();}
+});
+
 test("replay releases failed checks but fences uncertain handler executions",async()=>{
   const db=await database(":memory:");
   try{
