@@ -1,4 +1,5 @@
 const advice={
+  "impact.unverified":"Inspect the impact report and supply signed EVIDENCE to verify delivery and recovery.",
   "input.unreadable":"Check that the file exists and is readable.",
   "input.file":"Use a regular file, not a directory or symbolic link.",
   "input.size":"The CLI accepts up to 1 MiB per file. Use the compiler API for larger inputs.",

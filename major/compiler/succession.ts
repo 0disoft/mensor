@@ -1,13 +1,13 @@
 import {hash} from "@0disoft/typehtml/v4";
-import type {Field,Project} from "@0disoft/mensor-contract";
-import {endpoint,index} from "./moves.js";
+import type {Field} from "@0disoft/mensor-contract";
+import {endpoint,type ProjectIndex} from "./moves.js";
 
 function compatible(from:Field|undefined,to:Field|undefined){
   return from&&to&&from.type===to.type&&from.required===to.required&&from.min===to.min&&from.max===to.max;
 }
 
-export async function successionPlan(previous:Project,current:Project){
-  const before=index(previous),after=index(current);
+export async function successionPlan(previous:ProjectIndex,current:ProjectIndex){
+  const before=previous.actions,after=current.actions;
   const edges=[];
   const issues=new Set<string>();
   const branching=new Map<string,number>();

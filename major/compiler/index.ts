@@ -1,3 +1,4 @@
+import {projectImpact,byAction,byEntry} from "./impact.js";
 import {analysisSession,analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
 export {analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
 import {providerPlan,providerIssues,type ProviderProof} from "./providers.js";
@@ -5,7 +6,7 @@ import type {ProviderRegistry} from "@0disoft/mensor-contract";
 export {observeProviders,type ProviderRoute,type ProviderProof} from "./providers.js";
 import {successionPlan,reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 export {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
-import {compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";
+import {index,compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";
 export {ownerMessage,type Owner,type Approval} from "./moves.js";
 export {migrateReviewed,preflightMigration,type MigrationInput,type MigrationPreflight} from "./migration.js";
 import {verify as verifySignature,createPublicKey} from "node:crypto";
@@ -35,6 +36,9 @@ function inventory(project:Project){
   return ids;
 }
 export async function buildRevision(source:unknown,baseline:unknown,registry?:ProviderRegistry){
+  return (await prepareRevision(source,baseline,registry)).revision;
+}
+async function prepareRevision(source:unknown,baseline:unknown,registry?:ProviderRegistry){
   const before=await analyzeProject(baseline);
   const after=await analyzeProject(source);
   return composeRevision(before,after,registry);
@@ -59,12 +63,14 @@ async function composeRevision(before:Analysis,after:Analysis,registry?:Provider
   const context={schemaVersion:2,policy,baseline:left.buildId,current:right.buildId};
   const marker={...(providers.policy?{providerDigest:providers.policy.digest}:{}),schemaVersion:2,context,order,recovery,compiler,codec,
     baselineDigest:await hash(before),currentDigest:await hash(after)};
-  const succession=await successionPlan(left.project,right.project);
-  const moves=await compareMoves(left.project,right.project);
+  const from=index(left.project),to=index(right.project);
+  const succession=await successionPlan(from,to);
+  const moves=await compareMoves(from,to);
+  const previousEntries=byEntry(left.actions),movesById=new Map(moves.rows.map(row=>[row.id,row]));
   const matrix=right.actions.map(current=>{
     const id=current.action.persistentId;
-    const prior=left.actions.find(e=>e.action.persistentId===id);
-    const move=moves.rows.find(row=>row.id===id);
+    const prior=previousEntries.get(id);
+    const move=movesById.get(id);
     const compatible=prior&&current.action.kind==="post"&&prior.action.provider===current.action.provider&&
       (prior.planId===current.planId||move?.status==="review");
     const cross=compatible?(prior.planId===current.planId?"direct":"map-by-id"):"reenter";
@@ -77,7 +83,8 @@ async function composeRevision(before:Analysis,after:Analysis,registry?:Provider
   const rollout={matrix,manual,
     forward:possible?["baseline","canary","active","settled"]:[],
     rollback:possible?["stop-issuing","drain","restored"]:[]};
-  return immutable({releaseId:await hash(marker),marker,before,after,moves,rollout,succession,providers});
+  const revision=immutable({releaseId:await hash(marker),marker,before,after,moves,rollout,succession,providers});
+  return {revision,from,to,movesById};
 }
 export type Revision=Awaited<ReturnType<typeof buildRevision>>;
 export interface Observation {
@@ -115,13 +122,14 @@ export async function collectObservation(revision:Revision,environment:string,ob
     results.push({action,evidenceId:await hash(evidence[action]),forward:"manual",rollback:"manual",registration:"manual"});
   }
   const {succession}=revision;
+  const resultsById=byAction(results),priorEntries=byEntry(before.snapshot.manifest.actions);
   const rollback=new Map<string,Outcome>();
   for(const stage of ["registration","forward","rollback"] as const){
     const manifest=(stage==="rollback"?before:after).snapshot.manifest;
     for(const group of stage==="rollback"?marker.order.rollback:marker.order.forward){
       for(const entry of manifest.actions){
         if(entry.action.atomicGroup!==group) continue;
-        const row=results.find(r=>r.action===entry.action.persistentId);
+        const row=resultsById.get(entry.action.persistentId);
         if(!row&&stage==="rollback"&&succession.sources.includes(entry.action.persistentId)){
           rollback.set(entry.action.persistentId,await probe(stage,entry,manifest.buildId));
           continue;
@@ -134,9 +142,10 @@ export async function collectObservation(revision:Revision,environment:string,ob
   const transitions:SuccessionProof={branches:structuredClone(branches??[]),edges:[]};
   const history=reconcileBranches(succession.sources,transitions.branches);
   if(succession.complete){
+    const targets=byEntry(after.snapshot.manifest.actions);
     for(const edge of succession.edges){
-      const issuer=before.snapshot.manifest.actions.find(e=>e.action.persistentId===edge.source);
-      const receiver=after.snapshot.manifest.actions.find(e=>e.action.persistentId===edge.id);
+      const issuer=priorEntries.get(edge.source);
+      const receiver=targets.get(edge.id);
       const delivery=history==="passed"&&crossProbe&&issuer&&receiver?
         await crossProbe(issuer,receiver,edge.intent):"manual";
       transitions.edges.push({moveId:edge.moveId,delivery,rollback:rollback.get(edge.source)??"manual"});
@@ -148,10 +157,11 @@ export async function collectObservation(revision:Revision,environment:string,ob
   }
   const cross=[];
   if(crossProbe){
+    const matrix=byAction(revision.rollout.matrix);
     for(const current of after.snapshot.manifest.actions){
       const action=current.action.persistentId;
-      const old=before.snapshot.manifest.actions.find(e=>e.action.persistentId===action);
-      if(!old||revision.rollout.matrix.find(r=>r.action===action)?.oldToNew==="reenter") continue;
+      const old=priorEntries.get(action);
+      if(!old||matrix.get(action)?.oldToNew==="reenter") continue;
       cross.push({action,oldToNew:await crossProbe(old,current),newToOld:await crossProbe(current,old)});
     }
   }
@@ -184,10 +194,21 @@ interface Reuse {
   revision:Revision;unchanged:Set<string>;previous:Map<string,TemplateProof>;
   next:Map<string,TemplateProof>;hits:string[];
 }
+export async function buildImpact(source:unknown,baseline:unknown,options:{providers?:ProviderRegistry}|{input:Review;trust:Trust}={}){
+  const settings=structuredClone(options);
+  if("input" in settings) assertReview(settings.input);
+  const prepared=await prepareRevision(source,baseline,"input" in settings?settings.trust.providers:settings.providers);
+  const review="input" in settings?(await assessRevision(prepared.revision,settings.input,settings.trust,false)).review:undefined;
+  return projectImpact(prepared,review);
+}
+
 async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,partial:boolean,cache?:Reuse){
   const supplied=structuredClone(input);
   assertReview(supplied);
   const revision=cache?.revision??await buildRevision(source,baseline,trust.providers);
+  return assessRevision(revision,supplied,trust,partial,cache);
+}
+async function assessRevision(revision:Revision,supplied:Review,trust:Trust,partial:boolean,cache?:Reuse){
   const {releaseId,marker,before,after}=revision;
   const {environment,evidence,observation,signature}=supplied;
   const reasons=new Set<string>();
@@ -258,17 +279,18 @@ async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,p
     if(decision.status!=="approved") reasons.add(row.id+":move-"+decision.status);
     if(["conflict","invalid","revoked"].includes(decision.status)) blocked=true;
   }
+  const priorById=byEntry(old),observations=byAction(observation?.results??[]);
   const proofs=[];
   for(const entry of active){
     const {action:a}=entry,id=a.persistentId;
-    const prior=old.find(e=>e.action.persistentId===id);
+    const prior=priorById.get(id);
     const inherited=succession.complete&&succession.targets.includes(id);
     if(!inherited&&(!prior||(prior.planId!==entry.planId&&!transfers.some(t=>t.action===id&&t.status==="approved"))||
       prior.action.scope!==a.scope)) reasons.add(id+":unsupported-transition");
     const config=evidence[id];
     if(!config||!Object.hasOwn(evidence,id)||!config.evidence?.length){reasons.add(id+":missing-evidence");continue;}
     if(config.environment!==environment||config.build!==marker.context.current){reasons.add(id+":foreign-build");continue;}
-    const row=observation?.results.find(r=>r.action===id);
+    const row=observations.get(id);
     const digest=await hash(config);
     if(!row||row.evidenceId!==digest) reasons.add(id+":unobserved");
     const reusable=cache&&a.kind==="post"&&config.recovery===undefined&&Array.isArray(config.drafts)&&
@@ -302,10 +324,11 @@ async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,p
   const cross=observation?.cross??[];
   if(new Set(cross.map(r=>r.action)).size!==cross.length||cross.some(r=>!ids.has(r.action)))
     throw new TypeError("Invalid cross-generation observation coverage.");
+  const crossById=byAction(cross);
   const gaps:string[]=[];
   for(const row of revision.rollout.matrix){
     if(row.oldToNew==="reenter"){gaps.push(row.action+":reenter");continue;}
-    const observed=cross.find(r=>r.action===row.action);
+    const observed=crossById.get(row.action);
     for(const direction of ["oldToNew","newToOld"] as const){
       if(observed?.[direction]!=="passed") gaps.push(row.action+":"+direction);
       if(observed?.[direction]==="failed"){blocked=true;reasons.add(row.action+":"+direction);}
@@ -356,7 +379,7 @@ export function createProjectAnalyzer(mode:AnalysisMode="shadow"){
       const candidate=structuredClone(source),base=structuredClone(baseline),proof=structuredClone(input);
       const before=await previous.run(base,scope);
       const after=await current.run(candidate,scope);
-      const revision=await composeRevision(before.result,after.result,settings.providers);
+      const {revision}=await composeRevision(before.result,after.result,settings.providers);
       const cache:Reuse={revision,previous:templates,next:new Map(),hits:[],
         unchanged:new Set(!before.stats.fallback?after.stats.reused:[])};
       const [candidateResult,reference]=await Promise.all([

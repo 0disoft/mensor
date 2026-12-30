@@ -1,12 +1,13 @@
 import {releaseInfo,validateProject,validRegistry,validProviders} from "@0disoft/mensor-contract";
 import {readStrictJson} from "@0disoft/typehtml/contract";
-import {analyzeProject,buildRevision,reviewRelease,reviewDeployment,assertReview} from "@0disoft/mensor-compiler";
+import {analyzeProject,buildImpact,buildRevision,reviewRelease,reviewDeployment,assertReview} from "@0disoft/mensor-compiler";
 import {resolve,relative,isAbsolute,sep} from "node:path";
 import {lstat,readFile,realpath} from "node:fs/promises";
 import {at,explanation,Problem,reviewProblem,type Code,type Location} from "./explain.js";
 
 class InputError extends Error {}
 const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout|providers PROJECT BASELINE EVIDENCE\n"+
+  "mensor impact PROJECT BASELINE [EVIDENCE] (read-only, unsigned previews cannot authorize deployment)\n"+
   "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 const explainHelp="mensor explain <command> <same arguments>\n"+help;
@@ -24,8 +25,9 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
   const [command,...paths]=explain?args.slice(1):args;
   if(!explain&&command==="--version"){out(releaseInfo.compiler+"\n");return 0;}
   if(command==="--help"){out(explain?explainHelp:help);return 0;}
-  const count=command==="review"||command==="rollout"||command==="providers"?3:command==="release"?2:1;
-  if(!command||paths.length!==count||!["check","compile","release","review","rollout","providers"].includes(command)){
+  const count=command==="review"||command==="rollout"||command==="providers"||
+    (command==="impact"&&paths.length===3)?3:command==="release"||command==="impact"?2:1;
+  if(!command||paths.length!==count||!["check","compile","release","impact","review","rollout","providers"].includes(command)){
     err(explain?explainHelp:help);return 3;
   }
   const usage=["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
@@ -37,7 +39,7 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
   async function projectFile(path:string,location:"PROJECT"|"BASELINE"){
     const value=await read(path,location);
     // The opt-in preflight distinguishes a malformed baseline from an invalid transition.
-    if(explain) await at(location,"contract.invalid",async()=>validateProject(value));
+    if(explain||command==="impact") await at(location,"contract.invalid",async()=>validateProject(value));
     return value;
   }
   async function trustedFile(path:string,location:Location){
@@ -62,6 +64,13 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     const providers=providerFile?await read(await trustedFile(providerFile,"MENSOR_PROVIDERS_FILE"),"MENSOR_PROVIDERS_FILE"):undefined;
     if(providers!==undefined&&!validProviders(providers))
       throw new Problem("trust.providers","MENSOR_PROVIDERS_FILE",new InputError("Check MENSOR_PROVIDERS_FILE against provider-registry-v1.schema.json."));
+    if(command==="impact"&&count===2){
+      const report=await at("PROJECT","contract.transition",()=>buildImpact(project,baseline,providers?{providers}:{}));
+      if(report.status==="blocked") return finish(report,1,"contract.failed",report.staticStatus.current==="failed"?"PROJECT":"BASELINE");
+      if(report.providerIssues.length) return finish(report,2,"trust.providers","MENSOR_PROVIDERS_FILE");
+      if(report.successionIssues.length) return finish(report,2,"contract.succession");
+      return finish(report,2,"impact.unverified");
+    }
     if(command==="release"){
       const revision=await at("PROJECT","contract.transition",()=>buildRevision(project,baseline,providers));
       for(const state of ["failed","manual"]){
@@ -85,7 +94,15 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
     assertReview(input);
     const assess=command==="providers"?reviewDeployment:reviewRelease;
     const publicKey=await at("MENSOR_PUBLIC_KEY_FILE","trust.unreadable",()=>readFile(keyFile,"utf8"));
-    const result=await assess(project,baseline,input,{observer,environment,...(providers?{providers}:{}),owners:registry.owners,revoked:registry.revoked,publicKey});
+    const trust={observer,environment,...(providers?{providers}:{}),owners:registry.owners,revoked:registry.revoked,publicKey};
+    if(command==="impact"){
+      const report=await buildImpact(project,baseline,{input,trust});
+      if(report.status==="checks-passed") return finish(report,0);
+      const blocked=report.status==="blocked";
+      if(!blocked&&!report.reasons.length) return finish(report,2,"rollout.gap","EVIDENCE");
+      return finish(report,blocked?1:2,...reviewProblem(report.reasons,blocked));
+    }
+    const result=await assess(project,baseline,input,trust);
     const blocked=result.status==="blocked";
     const decision=reviewProblem(result.reasons,blocked);
     if(command==="rollout"){

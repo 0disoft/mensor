@@ -20,3 +20,4 @@ export async function start(project:Project,baseline:Project,options:Omit<Option
   const runtime=await createReferenceRuntime({...options,manifest});
   return {runtime,analysis:await analyzeProject(project),revision:await buildRevision(project,baseline),runCli};
 }
+export {buildImpact} from "@0disoft/mensor-compiler";

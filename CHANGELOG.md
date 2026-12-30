@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.14.0 · local candidate
+
+[Form impact](docs/releasing/3.14.0.md) adds the read-only `mensor impact` command and compiler `buildImpact` API. Compare existing tabs, draft recovery and rollback by feature, group and action.
+
 ## 3.13.0 · local candidate
 
 [Automatic static analysis](docs/releasing/3.13.0.md) selects a full pass when most actions are affected. The default remains shadow. Signed review checks still run on every request.

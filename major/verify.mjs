@@ -16,7 +16,7 @@ import {Ajv} from "ajv";
 import {reconcileBranches,selectRouting,ownerMessage,preflightMigration,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
 import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
 import {releaseInfo,compileManifest,compileAction} from "@0disoft/mensor-contract";
-import {analyzeProject,parseProject,buildRevision,reviewRelease} from "@0disoft/mensor-compiler";
+import {analyzeProject,parseProject,buildRevision,buildImpact,reviewRelease} from "@0disoft/mensor-compiler";
 import {createReferenceRuntime,memoryStore,sqliteStore} from "@0disoft/mensor-reference-runtime";
 import {hash,reviewEditTransition,collectRecoveryEvidence,applyPatch} from "@0disoft/typehtml/v4";
 const legacy=JSON.parse(readFileSync("release-3.9.fixture.json","utf8"));
@@ -363,6 +363,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.notEqual(releaseId,legacy.releaseId);
   assert.equal(releaseId,await hash(marker));
   assert.equal(validate({...marker,compiler:"3.12.0"}),true);
+  assert.equal(validate({...marker,compiler:"3.13.0"}),true);
   assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
@@ -470,6 +471,14 @@ test("trusted forward and rollback observations, edit replay and negative gates"
 
     }
     assert.equal(pass.status,"checks-passed",JSON.stringify(pass.reasons));
+    const preview=await buildImpact(source,baseline,{input:await signed(observation),trust});
+    assert.equal(preview.reviewId,pass.reviewId);
+    assert.equal(preview.status,"hold");
+    if(baseline!==order){
+      const draft=preview.features[0].groups[0].actions[1];
+      assert.equal(draft.editDraft,"recovery-checked");
+      assert.equal(draft.rollbackDraft,"unverified");
+    }
     assert.equal((await check({...observation,expiresAt:Date.now()-1})).status,"hold");
     assert.equal((await reviewRelease(source,baseline,{environment,evidence},trust)).status,"hold");
     await assert.rejects(reviewRelease(source,baseline,{...await signed(observation),signature:"invalid"},trust));
@@ -850,6 +859,10 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
     const patch={observation:obs,signature:sign(null,Buffer.from(await hash(obs)),keys.privateKey).toString("base64")};
     const decision=await review(patch);
     assert.equal(decision.rollout.ready,false);
+    const impact=await buildImpact(source,order,{input:{...input,...patch},trust});
+    assert.deepEqual(impact.gaps,decision.rollout.gaps);
+    assert.equal(impact.features[0].groups[0].actions[0].rollbackPost,"unverified");
+    assert.equal(impact.status,decision.status==="blocked"?"blocked":"hold");
     if(cross[0]?.oldToNew==="failed") assert.equal(decision.status,"blocked");
     await assert.rejects(start({...input,...patch}),/verified POST matrix/);
   }
@@ -917,13 +930,22 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
   writeFileSync("move.pem",trust.publicKey);
   for(const revoked of [[],[move.moveId]]){
     writeFileSync("owners.json",JSON.stringify({owners,revoked}));
-    for(const command of ["review","rollout"]){
+    for(const command of ["review","rollout","impact"]){
       const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js",command,
         "move/source.json","move/order.json","move/input.json"],{encoding:"utf8",env:{...process.env,
         MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:"runner",MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/move.pem",
         MENSOR_OWNERS_FILE:process.cwd()+"/owners.json"}});
       assert.equal(cli.status,revoked.length?1:0,cli.stdout+cli.stderr);
       if(command==="review") assert.equal(JSON.parse(cli.stdout).routing.generation,revoked.length?1:2);
+      else if(command==="impact"){
+        const report=JSON.parse(cli.stdout),row=report.features[0].groups[0].actions[0];
+        assert.equal(report.approved,false);
+        assert.equal("routing" in report,false);
+        assert.equal(row.move.moveId,move.moveId);
+        assert.equal(row.existingTabPost,revoked.length?"unverified":"map-by-id");
+        assert.equal(row.rollbackPost,row.existingTabPost);
+        if(!revoked.length) assert.equal(report.reviewId,pass.reviewId);
+      }
       else assert.equal(JSON.parse(cli.stdout).rollout.ready,!revoked.length);
     }
   }
@@ -1129,6 +1151,58 @@ const split=replaceActions(order,[save,final]);
 const joined=successor("act_00000023","f23","purchase",[[save,"continue"],[final,"continue"]]);
 const merge=replaceActions(split,[joined]);
 
+test("impact traces split, merge, deletion and incompatible POST without treating static plans as proof",async()=>{
+  for(const [source,base] of [[split,order],[merge,split]]){
+    const original=JSON.stringify([source,base]);
+    const revision=await buildRevision(source,base);
+    const report=await buildImpact(source,base);
+    assert.equal(report.releaseId,revision.releaseId);
+    assert.equal(report.approved,false);
+    assert.equal(report.status,"hold");
+    assert.equal(report.dualRollback,"unavailable");
+    const rows=report.features[0].groups[0].actions;
+    assert.equal(rows.length,3);
+    assert.ok(rows.some(r=>r.change===(source===split?"split":"merge")));
+    for(const edge of revision.succession.edges){
+      const from=rows.find(r=>r.action===edge.source),to=rows.find(r=>r.action===edge.id);
+      assert.equal(from.existingTabPost,"unverified");
+      assert.equal(to.rollbackPost,"unverified");
+      assert.ok(from.targets.some(t=>t.moveId===edge.moveId&&t.intent===edge.intent));
+      assert.ok(to.sources.some(t=>t.moveId===edge.moveId&&t.source===edge.source));
+      assert.deepEqual(to.matrix,revision.rollout.matrix.find(r=>r.action===edge.id));
+    }
+    assert.equal(JSON.stringify([source,base]),original);
+  }
+  const removed=structuredClone(split);
+  removed.generation++;
+  removed.features[0].actions.pop();
+  removed.retired.push(final.persistentId,final.formId,final.fields[0].id);
+  const deletion=await buildImpact(removed,split);
+  const retired=deletion.features[0].groups[0].actions.find(a=>a.action===final.persistentId);
+  assert.equal(retired.change,"deleted");
+  assert.equal(retired.existingTabPost,"unavailable");
+  assert.equal(retired.before.form,final.formId);
+  assert.equal(retired.after,null);
+  const changed=structuredClone(mixed);
+  changed.generation++;
+  changed.features[0].actions[0].fields[0].max++;
+  writeFileSync("impact-current.json",JSON.stringify(changed));
+  writeFileSync("impact-base.json",JSON.stringify(mixed));
+  for(const prefix of [[],["explain"]]){
+    let output="";
+    assert.equal(await runCli([...prefix,"impact","impact-current.json","impact-base.json"],s=>output+=s,assert.fail),2);
+    const body=JSON.parse(output);
+    assert.equal(body.approved,false);
+    if(prefix.length){assert.equal(body.code,"impact.unverified");continue;}
+    const [tab,draft]=body.features[0].groups[0].actions;
+    assert.equal(tab.existingTabPost,"reenter");
+    assert.equal(tab.rollbackPost,"reenter");
+    assert.equal(draft.existingTabPost,"not-applicable");
+    assert.equal(draft.editDraft,"unverified");
+    assert.equal(body.reviewId,null);
+  }
+});
+
 test("succession rejects cycles, reused identities and ambiguous field ownership before execution",async()=>{
   const duplicate=structuredClone(split);
   duplicate.features[0].actions[1].inheritance[0].intent="draft";
@@ -1225,6 +1299,11 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       const review=await reviewRelease(source,baseline,input,trust);
       assert.equal(review.status,"checks-passed",review.reasons.join(","));
       assert.equal(review.rollout.ready,false);
+      const impact=await buildImpact(source,baseline,{input,trust});
+      assert.equal(impact.dualRollback,"unavailable");
+      assert.equal(impact.status,"hold");
+      assert.equal(impact.reviewId,review.reviewId);
+      assert.equal(impact.features[0].groups[0].actions[0].sources[0].decision,"approved");
       const missing=structuredClone(observation);
       missing.succession.branches.pop();
       assert.equal((await reviewRelease(source,baseline,await signed(missing),trust)).status,"hold");
@@ -1424,6 +1503,14 @@ test("partial providers require signed full coverage and reverse dependent group
   const cycle=structuredClone(providers);
   cycle.dependencies.push({group:"stock",requires:"billing"});
   assert.ok((await buildRevision(source,baseline,cycle)).providers.policy.issues.includes("cyclic-dependency"));
+  const cyclic=await buildImpact(source,baseline,{providers:cycle});
+  assert.ok(cyclic.providerIssues.includes("cyclic-dependency"));
+  assert.equal(cyclic.status,"hold");
+  assert.deepEqual(cyclic.providerDependencies,cycle.dependencies);
+  for(const feature of cyclic.features) for(const group of feature.groups) for(const row of group.actions){
+    assert.equal(row.existingTabPost,"unverified");
+    for(const route of row.providerRoutes) assert.equal(cycle.bindings[route.row].action,row.action);
+  }
   const live=new Map(revision.marker.order.forward.map(group=>[group,routes.filter(r=>r.group===group&&r.side==="baseline")]));
   let fail=false,failRestore=false;
   const events=[];

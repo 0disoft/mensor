@@ -3,9 +3,11 @@ import {hash} from "@0disoft/typehtml/v4";
 import type {Action, Project, Owner} from "@0disoft/mensor-contract";
 
 export function index(project:Project){
-  return new Map(project.features.flatMap(feature=>feature.actions.map(action=>
-    [action.persistentId,{feature:feature.id,action}] as const)));
+  return {generation:project.generation,actions:new Map(project.features.flatMap(feature=>feature.actions.map(action=>
+    [action.persistentId,{feature:feature.id,action}] as const)))};
 }
+
+export type ProjectIndex=ReturnType<typeof index>;
 
 export function endpoint({feature,action:a}:{feature:string;action:Action}){
   return {feature,provider:a.provider,form:a.formId,name:a.name,path:a.path};
@@ -16,8 +18,8 @@ function invariant(a:Action){
   return {...rest,fields:fields.map(({name,wire,...field})=>field)};
 }
 
-export async function compareMoves(previous:Project,current:Project){
-  const before=index(previous),after=index(current);
+export async function compareMoves(previous:ProjectIndex,current:ProjectIndex){
+  const before=previous.actions,after=current.actions;
   const rows=[];
   for(const [id,next] of after){
     const prior=before.get(id);
