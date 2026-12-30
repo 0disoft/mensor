@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.12.0 · local candidate
+
+[TypeHTML migration preflight](docs/releasing/3.12.0.md) reports ownership gaps and unsupported actions and fields before creating a draft. Shared forms still require explicit review.
+
 ## 3.11.0 · local candidate
 
 [CLI explanations](docs/releasing/3.11.0.md) identify input, contract, trust and observation issues without printing submitted values or local paths. Existing command output and exit codes remain unchanged.

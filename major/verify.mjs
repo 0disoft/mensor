@@ -13,7 +13,7 @@ import {generateKeyPairSync,sign} from "node:crypto";
 import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
-import {reconcileBranches,selectRouting,ownerMessage,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
+import {reconcileBranches,selectRouting,ownerMessage,preflightMigration,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
 import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
 import {releaseInfo,compileManifest,compileAction} from "@0disoft/mensor-contract";
 import {analyzeProject,parseProject,buildRevision,reviewRelease} from "@0disoft/mensor-compiler";
@@ -362,6 +362,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.deepEqual(marker,{...legacy.marker,compiler:releaseInfo.compiler});
   assert.notEqual(releaseId,legacy.releaseId);
   assert.equal(releaseId,await hash(marker));
+  assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
   assert.equal(validate({...marker,compiler:"3.999.0"}),false);
@@ -578,6 +579,126 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       assert.deepEqual(replay.stats.templateHits,[post.persistentId]);
     }
   }
+});
+
+async function legacyInput(definition){
+  const graph=await defineForm(definition);
+  const build="before",analysisId="analyzed";
+  const plans=Object.values(graph.plans);
+  const actions=plans.map((plan,i)=>({actionId:plan.id,persistentId:"act_0000000"+(i+1),
+    actionDigest:plan.digest,path:plan.url,method:"POST",reasons:plan.documentScope?["edit-patch"]:[]}));
+  const {guard,handler,validator,atomicGroup,provider}=post;
+  return {definition,
+    link:{format:"mensor-typehtml/1",formId:definition.id,build,contractDigest:graph.digest,actions},
+    report:{schemaVersion:4,status:"passed",analysisId,actions:actions.map(({persistentId,path})=>({persistentId,path,state:"verified"}))},
+    reviewed:{build,analysisId,generation:1,feature:"orders",retired:[],
+      bindings:actions.map(({persistentId,actionId})=>({persistentId,guard,handler,validator,atomicGroup,provider,actionId,
+        fieldIds:{f17:"quantity"}}))}};
+}
+const singlePost={format:"typehtml-form/5",id:"orderForm",retired:[],
+  fields:{f17:{name:"qty",type:"integer",minimum:1,maximum:50,required:true}},
+  actions:{save:{executionVersion:"1",path:"/orders",output:"opaque"}}};
+const singleEdit={...singlePost,actions:{save:{...singlePost.actions.save,patch:true,requestKey:true,documentScope:"saved"}}};
+
+test("preflight preserves 3.11 POST and edit outputs without returning a draft",async()=>{
+  for(const [def,kind,digest] of [
+    [singlePost,"post","25ce26a2ca0acd67514256a14a1307f2d30820da046c92bce734f743d0722749"],
+    [singleEdit,"edit","577322c29b9d4ccfb517c04af053a15dedf0d6fe348bf48a199a3a5e53a79476"]
+  ]){
+    const input=await legacyInput(def);
+    const original=structuredClone(input);
+    const report=await preflightMigration(input);
+    assert.equal(report.status,"eligible");
+    assert.equal(report.approved,false);
+    assert.equal(report.actions[0].kind,kind);
+    assert.equal(report.actions[0].status,"eligible");
+    assert.equal(report.actions[0].fields[0].status,"eligible");
+    assert.equal(report.actions[0].fields[0].fieldId,"quantity");
+    assert.deepEqual(report.ownership,[]);
+    assert.ok(Object.isFrozen(report.actions[0].fields));
+    assert.equal(Object.isFrozen(input.reviewed.bindings),false);
+    assert.deepEqual(input,original);
+    assert.ok(!("project" in report)&&!("routes" in report));
+    const draft=await migrateReviewed(input);
+    assert.equal(draft.status,"manual");
+    assert.equal(draft.approved,false);
+    assert.equal(await hash(draft),digest);
+  }
+});
+
+async function refused(input,status){
+  const report=await preflightMigration(input);
+  assert.equal(report.status,status);
+  assert.equal(report.approved,false);
+  assert.ok(!("project" in report)&&!("routes" in report));
+  await assert.rejects(migrateReviewed(input),TypeError);
+  return report;
+}
+
+test("preflight lists every shared action and awaits ownership without splitting",async()=>{
+  const input=await legacyInput({...singlePost,actions:{save:singlePost.actions.save,
+    preview:{...singlePost.actions.save,path:"/preview"}}});
+  const report=await refused(input,"review-required");
+  assert.deepEqual(report.review,["shared-ownership"]);
+  assert.deepEqual(report.ownership.map(row=>row.actionId).sort(),["preview","save"]);
+  for(const row of report.ownership){
+    const binding=input.reviewed.bindings.find(b=>b.actionId===row.actionId);
+    assert.deepEqual(row,{actionId:binding.actionId,persistentId:binding.persistentId,
+      feature:"orders",provider:binding.provider,atomicGroup:binding.atomicGroup});
+  }
+  assert.ok(report.actions.every(row=>row.review.includes("shared-ownership")));
+  const removed=input.reviewed.bindings.pop();
+  const partial=await refused(input,"review-required");
+  const missing=partial.actions.find(row=>row.actionId===removed.actionId);
+  assert.ok(missing.review.includes("missing-binding"));
+  assert.equal(missing.persistentId,null);
+  assert.equal(partial.ownership.length,2);
+  input.reviewed.bindings.push({...input.reviewed.bindings[0]});
+  const ambiguous=await refused(input,"review-required");
+  assert.ok(ambiguous.actions.some(a=>a.review.includes("duplicate-binding")));
+  assert.ok(ambiguous.ownership.every(row=>row.provider===null));
+});
+
+test("preflight retains independent blockers across the form, actions and fields",async()=>{
+  const input=await legacyInput({...singlePost,fields:{...singlePost.fields,
+    file:{name:"upload",type:"file",required:true}},
+    actions:{save:{...singlePost.actions.save,multipart:{}}}});
+  input.reviewed.build="different";
+  input.report.actions[0].state="manual";
+  const report=await refused(input,"unsupported");
+  assert.deepEqual(report.review,["build-mismatch"]);
+  const row=report.actions[0];
+  assert.ok(row.unsupported.includes("multipart"));
+  assert.ok(row.review.includes("unverified-action"));
+  assert.equal(row.fields.find(f=>f.wire==="f17").status,"eligible");
+  const file=row.fields.find(f=>f.wire==="file");
+  assert.equal(file.status,"unsupported");
+  assert.ok(file.unsupported.includes("field-type"));
+  assert.deepEqual(file.review,["missing-field-id"]);
+});
+
+test("preflight rejects stale links, missing IDs, ambiguous proofs and invalid target identities",async()=>{
+  const input=await legacyInput(singleEdit);
+  const binding=input.reviewed.bindings[0];
+  binding.fieldIds={other:"quantity"};
+  const row=(await refused(input,"review-required")).actions[0];
+  assert.deepEqual(row.fields[0].review,["missing-field-id"]);
+  assert.deepEqual(row.extraMappings,["other"]);
+  assert.equal(row.fields[0].fieldId,null);
+  binding.fieldIds={f17:"quantity"};
+  input.reviewed.build="another";
+  assert.ok((await refused(input,"review-required")).review.includes("build-mismatch"));
+  input.reviewed.build=input.link.build;
+  input.report.actions.push({...input.report.actions[0]});
+  assert.ok((await refused(input,"review-required")).actions[0].review.includes("unverified-action"));
+  input.report.actions.pop();
+  binding.fieldIds.f17=input.reviewed.feature;
+  const invalidTarget=await refused(input,"review-required");
+  assert.ok(invalidTarget.review.includes("target-validation"));
+  assert.equal(invalidTarget.actions[0].status,"review-required");
+  binding.fieldIds.f17="quantity";
+  input.link.actions[0].method="GET";
+  assert.ok((await refused(input,"review-required")).actions[0].review.includes("link-mismatch"));
 });
 
 test("legacy import requires reviewed identities, paused writes and a rollback fence",async()=>{

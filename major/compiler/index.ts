@@ -7,7 +7,7 @@ import {successionPlan,reconcileBranches,type Branch,type SuccessionProof} from 
 export {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 import {compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";
 export {ownerMessage,type Owner,type Approval} from "./moves.js";
-export {migrateReviewed,type MigrationInput} from "./migration.js";
+export {migrateReviewed,preflightMigration,type MigrationInput,type MigrationPreflight} from "./migration.js";
 import {verify as verifySignature,createPublicKey} from "node:crypto";
 import {decodeStrictJson} from "@0disoft/typehtml/contract";
 import {hash,verify,defineForm,type Verification} from "@0disoft/typehtml/v4";
