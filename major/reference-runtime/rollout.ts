@@ -50,18 +50,22 @@ function reenter(){
 }
 
 export async function createRolloutRuntime(source:unknown,baseline:unknown,input:Review,trust:Trust,options:RolloutOptions){
+  const {origin,canary,authenticate}=options;
+  const copy=({guards,validators,handlers}:Registrations)=>({
+    guards:{...guards},validators:{...validators},handlers:{...handlers}
+  });
+  const previous=copy(options.previous),current=copy(options.current);
   const {manifest:next,baseline:old,review}=await selectRouting(source,baseline,input,trust);
   if(!review.rollout.ready||!review.expiresAt) throw new TypeError("Dual routing requires a verified POST matrix.");
   const expires=review.expiresAt;
-  const {origin,canary}=options;
   let phase:Phase="baseline";
   let pending=0;
   const live=()=>Date.now()<expires;
   const build=(issuer:Manifest,receiver:Manifest,registrations:Registrations)=>
-    createReferenceRuntime({manifest:issuer,origin,authenticate:options.authenticate,
+    createReferenceRuntime({manifest:issuer,origin,authenticate,
       ...bind(issuer,receiver,registrations,live)});
-  const [oo,on,no,nn]=await Promise.all([build(old,old,options.previous),build(old,next,options.current),
-    build(next,old,options.previous),build(next,next,options.current)]);
+  const [oo,on,no,nn]=await Promise.all([build(old,old,previous),build(old,next,current),
+    build(next,old,previous),build(next,next,current)]);
   const prior=new Set(old.actions.map(e=>e.transport.action));
   const candidate=new Set(next.actions.map(e=>e.transport.action));
   return {

@@ -265,6 +265,24 @@ test("aborting a stalled POST cancels the reader before dispatch",async()=>{
   assert.equal(guards,0);
 });
 
+test("concurrent runtime initialization isolates reused registrations",async()=>{
+  const manifest=await compileManifest(order);
+  const path=manifest.actions[0].transport.action;
+  const config={...options,manifest,guards:{...options.guards},validators:{...options.validators},
+    handlers:{"buy@1":()=>"/first"}};
+  const first=createReferenceRuntime(config);
+  config.handlers["buy@1"]=()=>"/second";
+  const second=createReferenceRuntime(config);
+  config.validators["stock@1"]=()=>false;
+  const invalid=createReferenceRuntime(config);
+  config.guards["member@1"]=()=>false;
+  const denied=createReferenceRuntime(config);
+  config.authenticate=()=>null;
+  const responses=await Promise.all([first,second,invalid,denied].map(async app=>submit(await app,path,"3")));
+  assert.deepEqual(responses.map(r=>[r.status,r.headers.get("location")]),
+    [[303,"/first"],[303,"/second"],[422,null],[403,null]]);
+});
+
 test("native POST, rejection, no second execution and receipt",async()=>{
   const manifest=await compileManifest(order);
   const path=manifest.actions[0].transport.action;
@@ -918,7 +936,11 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
     await assert.rejects(start({...input,...patch}),/verified POST matrix/);
   }
   await assert.rejects(start({...input,approvals:[]}),/verified POST matrix/);
-  const live=await start();
+  const startup=start();
+  const previousHandlers=settings.previous.handlers;
+  settings.previous.handlers={};
+  const live=await startup;
+  settings.previous.handlers=previousHandlers;
   const get=path=>live.fetch(new Request(origin+path));
   const send=(path,wire,value)=>live.fetch(make(path,"_bc_csrf=test-token&"+wire+"="+value));
   assert.equal((await get(oldPath)).status,200);
@@ -1381,7 +1403,11 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
         assert.equal((await reviewRelease(source,baseline,await signed(conflict),trust)).status,"blocked");
       }
       calls.length=0;
-      const app=await createSuccessionRuntime(source,baseline,input,trust,config);
+      const startup=createSuccessionRuntime(source,baseline,input,trust,config);
+      const currentHandlers=config.current.handlers;
+      config.current.handlers={};
+      const app=await startup;
+      config.current.handlers=currentHandlers;
       decision=null;
       assert.equal((await send(app,before.actions[0])).status,409);
       if(source===split){

@@ -15,6 +15,15 @@ export interface Options {
   authenticate(request:Request):Async<{principal:string;csrf:string}|null>;
   guards:Record<string,Rule>;validators:Record<string,Rule>;handlers:Record<string,Handler>;
 }
+function registrations(input:Pick<Options,"guards"|"validators"|"handlers">){
+  function copy<T>(map:Record<string,T>){
+    const result:Record<string,T>={};
+    for(const name of Object.getOwnPropertyNames(map))
+      Object.defineProperty(result,name,{value:map[name],enumerable:true});
+    return result;
+  }
+  return {guards:copy(input.guards),validators:copy(input.validators),handlers:copy(input.handlers)};
+}
 function lookup<T>(map:Record<string,T>,name:string):T{
   const value=map[name];
   if(!Object.hasOwn(map,name)||typeof value!=="function") throw new TypeError("Missing registration: "+name);
@@ -69,10 +78,11 @@ export function createReferenceRuntime(options:Options){
 }
 type Dispatch=(entry:Entry,ctx:Context,data:Map<string,string>,handler:Handler,request:Request)=>Promise<string|boolean|Response>;
 async function runtime(options:Options,dispatch?:Dispatch){
-  const manifest=await verifyManifest(options.manifest);
-  if(manifest.manual.length) throw new TypeError("Unsupported actions require review.");
   const {origin,authenticate,store}=options;
   const receipts=options.receipts&&{...options.receipts};
+  const {guards,validators,handlers}=registrations(options);
+  const manifest=await verifyManifest(options.manifest);
+  if(manifest.manual.length) throw new TypeError("Unsupported actions require review.");
   if(receipts&&(!["lookup","replay"].includes(receipts.mode)||typeof receipts.authorize!=="function"))
     throw new TypeError("Receipt access requires a mode and authorization policy.");
   if(!manifest.actions.length||!/^https?:$/.test(new URL(origin).protocol)||new URL(origin).origin!==origin||
@@ -83,8 +93,8 @@ async function runtime(options:Options,dispatch?:Dispatch){
     const {plan}=await compileAction(a,manifest.project.generation);
     if(a.scope&&!store) throw new TypeError("Atomic edit store required.");
     if(paths.has(plan.url)) throw new TypeError("Ambiguous action.");
-    paths.set(plan.url,{entry,plan,guard:lookup(options.guards,a.guard),
-      validate:lookup(options.validators,a.validator),handler:lookup(options.handlers,a.handler)});
+    paths.set(plan.url,{entry,plan,guard:lookup(guards,a.guard),
+      validate:lookup(validators,a.validator),handler:lookup(handlers,a.handler)});
   }
   return {
     manifest,
@@ -202,6 +212,9 @@ export function sqliteClaims(db:{exec(sql:string):unknown;prepare(sql:string):{
 export async function createSuccessionRuntime(source:unknown,baseline:unknown,
   input:import("@0disoft/mensor-compiler").Review,trust:import("@0disoft/mensor-compiler").Trust,
   settings:SuccessionOptions){
+  const {identify,claim,origin,authenticate,store}=settings;
+  const previous=registrations(settings.previous),current=registrations(settings.current);
+  const shared={origin,authenticate,...(store?{store}:{}),...(settings.receipts?{receipts:{...settings.receipts}}:{})};
   const {selectRouting}=await import("@0disoft/mensor-compiler");
   const proof=structuredClone(input);
   const {review,manifest,baseline:old}=await selectRouting(source,baseline,proof,trust);
@@ -209,7 +222,6 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
   const evidence=proof.observation?.succession;
   if(review.status!=="checks-passed"||!succession.complete||!evidence||!expiresAt)
     throw new TypeError("A verified succession with reconciled receipts is required.");
-  const {identify,claim,previous,current}=settings;
   const historical=new Set(evidence.branches.flatMap(b=>b.receipts.map(r=>r.operation)));
   const retained=new Set(old.actions.filter(e=>succession.sources.includes(e.action.persistentId)).map(e=>e.transport.action));
   const destinations=new Map<string,{entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler}>();
@@ -261,8 +273,8 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
     if(Date.now()>=expiresAt) return hold();
     return execute(selected);
   };
-  const retainedApp=await runtime({...settings,...previous,manifest:old},dispatch);
-  const active=await runtime({...settings,...current,manifest},dispatch);
+  const retainedApp=await runtime({...shared,...previous,manifest:old},dispatch);
+  const active=await runtime({...shared,...current,manifest},dispatch);
   return {
     review,
     rollback(){
