@@ -31,7 +31,7 @@ export async function createProviderDeployment(source:unknown,baseline:unknown,i
     busy=true;
     try{await task();return snapshot();}finally{busy=false;}
   }
-  async function restore(selected:Set<string>){
+  async function restore(selected:Set<string>,activation?:{error:unknown}){
     try{
       for(const group of rollback){
         if(!selected.has(group)) continue;
@@ -46,7 +46,9 @@ export async function createProviderDeployment(source:unknown,baseline:unknown,i
       }
     }catch(error){
       stopped=true;
-      throw new Error("Recovery unverified. Stop traffic and reconcile provider state.",{cause:error});
+      const message="Recovery unverified. Stop traffic and reconcile provider state.";
+      if(activation) throw new AggregateError([activation.error,error],message,{cause:error});
+      throw new Error(message,{cause:error});
     }
   }
   return {
@@ -67,7 +69,7 @@ export async function createProviderDeployment(source:unknown,baseline:unknown,i
           for(const group of groups) await verify(group,active.has(group));
           if(Date.now()>=expiresAt) throw new Error("Provider observation expired.");
         }catch(error){
-          await restore(attempted);
+          await restore(attempted,{error});
           throw new Error("Provider activation failed. Attempted groups restored.",{cause:error});
         }
       });

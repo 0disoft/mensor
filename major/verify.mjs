@@ -1760,7 +1760,13 @@ test("partial providers require signed full coverage and reverse dependent group
   assert.deepEqual(controller.snapshot(),{active:[],stopped:false});
   assert.ok([...live.values()].flat().every(row=>row.side==="baseline"));
   failRestore=true;
-  await assert.rejects(controller.activate(),/Recovery unverified/);
+  await assert.rejects(controller.activate(),error=>{
+    assert.match(error.message,/Recovery unverified/);
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(error.errors.map(e=>e.message),["lost acknowledgement","rollback interrupted"]);
+    assert.equal(error.cause,error.errors[1]);
+    return true;
+  });
   assert.equal(controller.snapshot().stopped,true);
   await assert.rejects(controller.activate(),/stopped/);
   mkdirSync("providers",{recursive:true});
