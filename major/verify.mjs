@@ -1130,6 +1130,41 @@ test("cancelled guards stop POST validation and receipt authorization",async()=>
   assert.deepEqual(calls,[]);
 });
 
+test("late edit completion and cleanup cannot overwrite a replacement writer",async()=>{
+  const db=await database(":memory:");
+  try{
+    const prior=await provider(1,"shop"),next=await provider(2,"warehouse");
+    for(const store of [memoryStore(),sqliteStore(db)]){
+      const start=manifest=>createReferenceRuntime({...options,manifest,store});
+      const old=(await start(prior)).documents(edit.persistentId);
+      const current=(await start(next)).documents(edit.persistentId);
+      for(const accepted of [true,false]){
+        const id=accepted?"lateSave":"lateCleanup";
+        const head=await old.initialize(id,"epoch",initial);
+        const stale=old.draft(head,"stale",intent).edit;
+        let saved;
+        const result=await old.commit(stale,"user",async()=>{
+          const paused=await old.pauseWriter(id);
+          assert.deepEqual(paused.interrupted,{actor:"user",batch:"stale",digest:await hash(stale)});
+          const adopted=await current.adoptWriter(id,prior,paused.digest,paused.interrupted.digest);
+          const fresh=current.draft(adopted,"fresh",[{...intent[0],change:{...intent[0].change,values:["7"]}}]).edit;
+          assert.equal((await current.commit(fresh,"user",async()=>true)).status,200);
+          saved=await current.read(id);
+          return accepted;
+        },async()=>true);
+        assert.equal(result.status,409);
+        const final=await current.read(id);
+        assert.deepEqual(final,saved);
+        assert.equal(final.generation,2);
+        assert.equal(final.data.commit,1);
+        assert.equal(final.data.entries[0].value,"7");
+        assert.deepEqual(final.receipts.map(r=>r.batch),["fresh"]);
+        assert.equal(final.pending,undefined);
+      }
+    }
+  }finally{db.close();}
+});
+
 test("replay releases failed checks but fences uncertain handler executions",async()=>{
   const db=await database(":memory:");
   try{
