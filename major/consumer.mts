@@ -7,7 +7,7 @@ export {createProviderDeployment,type ProviderAdapter} from "@0disoft/mensor-ref
 export {observeProviders,observeProvidersWithin,type ObservationBudget,type ProviderObservation,reviewDeployment,type ProviderRoute} from "@0disoft/mensor-compiler";
 export type {ProviderRegistry} from "@0disoft/mensor-contract";
 export {createSuccessionRuntime,operationId,sqliteClaims,type SuccessionOptions} from "@0disoft/mensor-reference-runtime";
-export {openQueueJournal,type Checkpoint} from "@0disoft/mensor-reference-runtime/queue";
+export {openQueueJournal,type Checkpoint,type QueueStatus} from "@0disoft/mensor-reference-runtime/queue";
 export {prepareQueueTransfer,type OfflineDraft,type Transfer} from "@0disoft/mensor-reference-runtime/handoff";
 export {createRolloutRuntime,type RolloutOptions,type Phase} from "@0disoft/mensor-reference-runtime/rollout";
 import {type Project,compileManifest} from "@0disoft/mensor-contract";
@@ -21,3 +21,9 @@ export async function start(project:Project,baseline:Project,options:Omit<Option
   return {runtime,analysis:await analyzeProject(project),revision:await buildRevision(project,baseline),runCli};
 }
 export {buildImpact} from "@0disoft/mensor-compiler";
+
+import {openQueueJournal,type QueueStatus} from "@0disoft/mensor-reference-runtime/queue";
+import type {Transfer} from "@0disoft/mensor-reference-runtime/handoff";
+export function inspectQueue(journal:Awaited<ReturnType<typeof openQueueJournal>>,item:Transfer):Promise<QueueStatus>{
+  return journal.status(item);
+}

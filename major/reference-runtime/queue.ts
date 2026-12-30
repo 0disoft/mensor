@@ -7,6 +7,39 @@ export interface Checkpoint {
   offset:number;
   lastCommit:number;
 }
+export interface QueueStatus {
+  state:Checkpoint["state"];
+  pending:number;
+  offset:number;
+  lastCommit:number;
+  evidenceExpired:boolean;
+  next:readonly ("activate"|"restore"|"sendNext"|"refresh"|"renew-evidence"|"lookup-receipt")[];
+}
+
+function expired(item:Transfer){
+  return !Number.isSafeInteger(item.expiresAt)||item.expiresAt<=Date.now();
+}
+
+function describe({state,transfer,offset,lastCommit}:Checkpoint):QueueStatus{
+  const evidenceExpired=expired(transfer);
+  const pending=state==="restored"?0:transfer.pending.length-offset;
+  const status={state,pending,offset,lastCommit,evidenceExpired};
+  switch(state){
+    case "staged":
+      return {...status,next:[evidenceExpired?"renew-evidence":"activate","restore"]};
+    case "active":
+      if(evidenceExpired) return {...status,next:["refresh"]};
+      return {...status,next:offset===0?["sendNext","restore","refresh"]:["sendNext","refresh"]};
+    case "uncertain":
+      return {...status,next:["lookup-receipt"]};
+    case "complete":
+    case "restored":
+      return {...status,next:[]};
+    default:
+      throw new Error("Unknown queue state.");
+  }
+}
+
 const table="transfers";
 function matches(actual:Receipt,expected:Receipt){
   return actual.format===expected.format&&actual.batch===expected.batch&&actual.actor===expected.actor&&
@@ -75,7 +108,7 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
     });
   }
   function fresh(item:Transfer){
-    if(!Number.isSafeInteger(item.expiresAt)||item.expiresAt<=Date.now()) throw new Error("Refresh transfer evidence.");
+    if(expired(item)) throw new Error("Refresh transfer evidence.");
   }
   function reconcile(item:Transfer,receipt:Receipt){
     const confirmation=structuredClone(receipt);
@@ -89,6 +122,7 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
   }
   return {
     read:(item:Transfer)=>transaction(item),
+    async status(item:Transfer){return describe(await transaction(item));},
     stage(item:Transfer){
       const copy=structuredClone(item);
       return transaction(copy,prior=>{

@@ -11,6 +11,9 @@ const manifest=await compileManifest(JSON.parse(readFileSync("order.json","utf8"
 let app,origin;
 const server=createServer(async (req,res)=>{
   if(req.url==="/journal.js"){
+    res.writeHead(200,{"Content-Type":"text/javascript"}).end(readFileSync("node_modules/@0disoft/mensor-reference-runtime/queue-api.js"));return;
+  }
+  if(req.url==="/queue.js"){
     res.writeHead(200,{"Content-Type":"text/javascript"}).end(readFileSync("node_modules/@0disoft/mensor-reference-runtime/queue.js"));return;
   }
   if(req.url==="/offline"){
@@ -113,12 +116,54 @@ try{
     });
     return tab;
   }
+  async function inspect(tab,state,next,{expired=false,pending=1,offset=0,lastCommit=0}={}){
+    const priorWrites=writes;
+    const {modes,before,after,status}=await tab.evaluate(async({item,expired})=>{
+      const q=window.queue;
+      const before=await q.read(item);
+      const modes=[];
+      const transaction=IDBDatabase.prototype.transaction;
+      const now=Date.now;
+      let status;
+      try{
+        if(expired) Date.now=()=>before.transfer.expiresAt;
+        IDBDatabase.prototype.transaction=function(...args){
+          const tx=transaction.apply(this,args);
+          modes.push(tx.mode);
+          return tx;
+        };
+        // Only the stored transfer may determine expiry, even for a stale caller.
+        status=await q.status({...item,expiresAt:expired?Number.MAX_SAFE_INTEGER:0});
+      }finally{
+        IDBDatabase.prototype.transaction=transaction;
+        Date.now=now;
+      }
+      return {modes,before,after:await q.read(item),status};
+    },{item:transfer,expired});
+    assert.deepEqual(modes,["readonly"]);
+    assert.deepEqual(after,before);
+    assert.deepEqual(status,{state,pending,offset,lastCommit,evidenceExpired:expired,next});
+    assert.equal(writes,priorWrites);
+  }
   const a=await open(),b=await open();
   await context.setOffline(true);
   await a.evaluate(item=>window.queue.stage(item),transfer);
   const recovered=await b.evaluate(()=>window.queue.recover("saved","offline","epoch"));
   assert.deepEqual(recovered.transfer.original,transfer.original);
+  await inspect(b,"staged",["activate","restore"]);
+  await inspect(a,"staged",["renew-evidence","restore"],{expired:true});
+  await assert.rejects(b.evaluate(item=>window.queue.status({...item,actor:"other"}),transfer),/owner/);
   await b.evaluate(item=>window.queue.activate(item),transfer);
+  await inspect(a,"active",["sendNext","restore","refresh"]);
+  await inspect(b,"active",["refresh"],{expired:true});
+  await assert.rejects(a.evaluate(async item=>{
+    const now=Date.now;
+    try{
+      Date.now=()=>item.expiresAt;
+      await window.queue.sendNext(item,async()=>{throw new Error("Unexpected send");});
+    }finally{Date.now=now;}
+  },transfer),/Refresh transfer evidence/);
+  await inspect(b,"active",["sendNext","restore","refresh"]);
   await context.setOffline(false);
   const send=tab=>tab.evaluate(async item=>{
     let invoked=false;
@@ -135,11 +180,17 @@ try{
   assert.equal(outcomes.filter(([invoked])=>invoked).length,1);
   assert.equal(outcomes.find(([invoked])=>invoked)[1],"Lost reply");
   assert.equal(writes,1);
+  await Promise.all([a,b].map(tab=>inspect(tab,"uncertain",["lookup-receipt"])));
   await a.close();await b.close();
   const reopened=await open();
   assert.equal((await reopened.evaluate(()=>window.queue.recover("saved","offline","epoch"))).state,"uncertain");
   assert.equal((await send(reopened))[0],false);
   await assert.rejects(reopened.evaluate(item=>window.queue.restore(item),transfer),/Reconcile/);
+  await inspect(reopened,"uncertain",["lookup-receipt"],{expired:true});
+  await reopened.evaluate(expiry=>{
+    window.originalNow=Date.now;
+    Date.now=()=>expiry;
+  },transfer.expiresAt+1);
   const saved=await docs.read("offline");
   assert.equal(saved.data.commit,1);
   const confirm=receipt=>reopened.evaluate(([item,receipt])=>window.queue.reconcile(item,receipt),[transfer,receipt]);
@@ -159,6 +210,9 @@ try{
   },transfer);
   assert.deepEqual(verified,saved.receipts[0]);
   assert.equal((await confirm(verified)).state,"complete");
+  await assert.rejects(confirm(verified),/matching/);
+  await inspect(reopened,"complete",[],{expired:true,pending:0,offset:1,lastCommit:1});
+  await reopened.evaluate(()=>{Date.now=window.originalNow;});
   assert.equal((await send(reopened))[0],false);
   assert.equal(writes,1);
   const multi=JSON.parse(readFileSync("multi.json","utf8"));
@@ -167,24 +221,28 @@ try{
     await q.stage(transfer);
     await q.activate(transfer);
     await q.sendNext(transfer,async()=>first);
+    const mid=await q.status(transfer);
     let stale=false,expired=false;
     try{await q.refresh(transfer);}catch{stale=true;}
     try{await q.refresh({...refreshed,expiresAt:0});}catch{expired=true;}
     await q.refresh(refreshed);
     const saved=await q.sendNext(refreshed,async()=>last);
-    return [stale,expired,saved.state,saved.offset,saved.lastCommit];
+    return [stale,expired,saved.state,saved.offset,saved.lastCommit,mid];
   },multi);
-  assert.deepEqual(progress,[true,true,"complete",2,2]);
+  assert.deepEqual(progress,[true,true,"complete",2,2,
+    {state:"active",pending:1,offset:1,lastCommit:1,evidenceExpired:false,next:["sendNext","refresh"]}]);
   await context.close();
   const rollback=await browser.newPage();
   await rollback.goto(origin+"/offline");
   const restored=await rollback.evaluate(async item=>{
     const {openQueueJournal}=await import("/journal.js");
-    const journal=await openQueueJournal("user");
+    const journal=window.queue=await openQueueJournal("user");
     await journal.stage(item);
     return journal.restore(item);
   },transfer);
   assert.equal(restored.state,"restored");
+  await inspect(rollback,"restored",[],{pending:0});
+  await rollback.evaluate(()=>window.queue.close());
   assert.deepEqual(restored.transfer.original,transfer.original);
   const {replacement}=JSON.parse(readFileSync("offline.json","utf8"));
   assert.equal(replacement.status,"ready");
@@ -195,6 +253,7 @@ try{
     await window.queue.activate(item);
   },replacement);
   await assert.rejects(rollback.evaluate(item=>window.queue.sendNext(item,async()=>item.pending[0].receipt),transfer),/Stale/);
+  await assert.rejects(rollback.evaluate(item=>window.queue.status(item),transfer),/Stale/);
   const race=await rollback.evaluate(async([old,next])=>{
     let calls=0;
     const pending=window.queue.sendNext(old,async()=>{calls++;throw new Error("Unexpected send");});
@@ -203,5 +262,5 @@ try{
   },[transfer,replacement]);
   assert.deepEqual(race,["Stale queue.",0]);
   assert.equal((await rollback.evaluate(item=>window.queue.read(item),replacement)).state,"active");
-  console.log("Chrome IndexedDB: offline staging, rollback, concurrent tabs, lost reply and restart passed.");
+  console.log("Chrome IndexedDB: read-only status, expiry, receipt ownership, offline staging, rollback, concurrent tabs, lost reply and restart passed.");
 }finally{await browser?.close();server.closeAllConnections();server.close();}

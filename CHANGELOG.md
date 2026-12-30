@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.16.0 · local candidate
+
+[Offline edit status](docs/releasing/3.16.0.md) adds read-only journal.status() to show pending edits, the last confirmed commit and next actions after a lost reply or expired transfer.
+
 ## 3.15.0 · local candidate
 
 [Bounded provider observations](docs/releasing/3.15.0.md) add a shared timeout and cancellation signal for ordered, read-only probes. Incomplete observations return diagnostics without a deployment proof.

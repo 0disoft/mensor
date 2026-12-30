@@ -1,1 +1,1 @@
-export {openQueueJournal,type Checkpoint} from "./queue.js";
+export {openQueueJournal,type Checkpoint,type QueueStatus} from "./queue.js";

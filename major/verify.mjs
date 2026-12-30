@@ -365,6 +365,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(validate({...marker,compiler:"3.12.0"}),true);
   assert.equal(validate({...marker,compiler:"3.13.0"}),true);
   assert.equal(validate({...marker,compiler:"3.14.0"}),true);
+  assert.equal(validate({...marker,compiler:"3.15.0"}),true);
   assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
