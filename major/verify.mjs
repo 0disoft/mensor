@@ -1092,6 +1092,43 @@ const actionPath=manifest=>manifest.actions.find(e=>e.action.persistentId===edit
 const database=async file=>process.versions.bun?new (await import("bun:sqlite")).Database(file):
   new (await import("node:sqlite")).DatabaseSync(file);
 
+test("replay releases failed checks but fences uncertain handler executions",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await provider(1,"shop");
+    for(const store of [memoryStore(),sqliteStore(db)]){
+      for(const stage of ["guard","validator","abort","handler"]){
+        const failure=new Error(stage);
+        const controller=new AbortController();
+        let offline=true,writes=0;
+        const app=await createReferenceRuntime({...options,manifest,store,receipts:{mode:"replay",authorize:()=>true},
+          guards:{"member@1":async()=>{
+            if(offline&&stage==="guard") throw failure;
+            if(offline&&stage==="abort") controller.abort(failure);
+            return true;
+          }},
+          validators:{"stock@1":async()=>{if(offline&&stage==="validator") throw failure;return true;}},
+          handlers:{...options.handlers,"edit@1":()=>{writes++;if(offline) throw failure;return true;}}});
+        const docs=app.documents(edit.persistentId);
+        const head=await docs.initialize(stage,"epoch",initial);
+        const change=docs.draft(head,"once",intent).edit;
+        const send=()=>app.fetch(new Request(make(actionPath(manifest),postEdit(change)),
+          offline?{signal:controller.signal}:{}));
+        await assert.rejects(send(),error=>error===failure);
+        const saved=await docs.read(stage);
+        assert.equal(saved.data.commit,0);
+        assert.deepEqual(saved.receipts,[]);
+        assert.equal(!!saved.pending,stage==="handler");
+        assert.equal(writes,stage==="handler"?1:0);
+        offline=false;
+        assert.equal((await send()).status,stage==="handler"?409:200);
+        assert.equal(writes,1);
+        assert.equal((await docs.read(stage)).data.commit,stage==="handler"?0:1);
+      }
+    }
+  }finally{db.close();}
+});
+
 test("read-only receipt access, replay, revocation and writer A to B to A",async()=>{
   const db=await database(":memory:");
   try{

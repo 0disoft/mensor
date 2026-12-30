@@ -139,6 +139,7 @@ async function runtime(options:Options,dispatch?:Dispatch){
         if(typeof edit.patch.documentId!=="string"||typeof edit.patch.epoch!=="string") return reply(400);
         const {documentId,epoch}=edit.patch;
         let result;
+        const preflight:{failure?:unknown}={};
         try {
           const docs=documents(entry,plan,store);
           const allow=async(input:Context["input"])=>{
@@ -147,16 +148,28 @@ async function runtime(options:Options,dispatch?:Dispatch){
           };
           result=lookupOnly?await docs.lookup(edit,principal,allow):await docs.commit(edit,principal,async input=>{
             const ctx=Object.freeze({...context(input),documentId,epoch});
-            if(await guard(ctx)!==true||await validate(ctx)!==true) return false;
-            request.signal.throwIfAborted();
+            try{
+              request.signal.throwIfAborted();
+              if(await guard(ctx)!==true) return false;
+              request.signal.throwIfAborted();
+              if(await validate(ctx)!==true) return false;
+              request.signal.throwIfAborted();
+            }catch(error){
+              // A negative decision releases only this reservation. Never release after handler entry.
+              preflight.failure=error;
+              return false;
+            }
             const accepted=await handler(ctx);
             request.signal.throwIfAborted();
             return accepted===true;
           },receipts?.mode==="replay"?allow:undefined);
         }catch(error){
+          if("failure" in preflight)
+            throw new AggregateError([preflight.failure,error],"Edit preflight and reservation cleanup failed.",{cause:preflight.failure});
           if(error instanceof EditInputError) return reply(error.status);
           throw error;
         }
+        if("failure" in preflight) throw preflight.failure;
         if(result.status!==200) return reply(result.status);
         return Response.json(result.receipt,{headers:{"cache-control":"no-store"}});
       }
