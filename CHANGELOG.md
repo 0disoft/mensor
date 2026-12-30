@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.13.0 · local candidate
+
+[Automatic static analysis](docs/releasing/3.13.0.md) selects a full pass when most actions are affected. The default remains shadow. Signed review checks still run on every request.
+
 ## 3.12.0 · local candidate
 
 [TypeHTML migration preflight](docs/releasing/3.12.0.md) reports ownership gaps and unsupported actions and fields before creating a draft. Shared forms still require explicit review.

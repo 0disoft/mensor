@@ -338,7 +338,7 @@ async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,p
 }
 
 export function createProjectAnalyzer(mode:AnalysisMode="shadow"){
-  if(mode!=="shadow"&&mode!=="incremental") throw new TypeError("Invalid analysis mode.");
+  if(mode!=="shadow"&&mode!=="incremental"&&mode!=="auto") throw new TypeError("Invalid analysis mode.");
   const standalone=analysisSession(mode),current=analysisSession(mode),previous=analysisSession(mode);
   let templates=new Map<string,TemplateProof>(),busy=false,disabled=false;
   function clear(){

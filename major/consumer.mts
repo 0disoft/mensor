@@ -12,8 +12,9 @@ export {prepareQueueTransfer,type OfflineDraft,type Transfer} from "@0disoft/men
 export {createRolloutRuntime,type RolloutOptions,type Phase} from "@0disoft/mensor-reference-runtime/rollout";
 import {type Project,compileManifest} from "@0disoft/mensor-contract";
 import {createReferenceRuntime,type Options} from "@0disoft/mensor-reference-runtime";
-import {analyzeProject,buildRevision} from "@0disoft/mensor-compiler";
+import {analyzeProject,buildRevision,createProjectAnalyzer} from "@0disoft/mensor-compiler";
 import {runCli} from "@0disoft/mensor-cli";
+export const automatic=createProjectAnalyzer("auto");
 export async function start(project:Project,baseline:Project,options:Omit<Options,"manifest">){
   const manifest=await compileManifest(project);
   const runtime=await createReferenceRuntime({...options,manifest});

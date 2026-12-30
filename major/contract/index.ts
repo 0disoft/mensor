@@ -114,7 +114,8 @@ export async function compileAction(a:Action,generation:number){
 
 type CompiledEntry=Awaited<ReturnType<typeof compileAction>>["entry"];
 const issued=new WeakSet<object>();
-async function assemble(input:unknown,prior?:{actions:CompiledEntry[]},dirty?:ReadonlySet<string>){
+type PostInspector=(entry:CompiledEntry,graph:Graph)=>Promise<void>;
+async function assemble(input:unknown,prior?:{actions:CompiledEntry[]},dirty?:ReadonlySet<string>,inspectPost?:PostInspector){
   const previous=new Map(prior&&issued.has(prior)?prior.actions.map(e=>[e.action.persistentId,e]):[]);
   const project=validateProject(input);
   const actions=[],manual:string[]=[];
@@ -123,7 +124,11 @@ async function assemble(input:unknown,prior?:{actions:CompiledEntry[]},dirty?:Re
     const cached=previous.get(a.persistentId);
     if(cached&&!dirty?.has(a.persistentId)&&JSON.stringify(cached.action)===JSON.stringify(a)){
       actions.push({...cached,action:a,writerGeneration:project.generation});
-    }else actions.push((await compileAction(a,project.generation)).entry);
+    }else{
+      const {entry,graph}=await compileAction(a,project.generation);
+      if(inspectPost&&a.kind==="post") await inspectPost(immutable(entry),graph);
+      actions.push(entry);
+    }
   }
   const body={manifestVersion:4 as const,producer:releaseInfo.producer,project,actions,manual};
   const manifest=immutable({...body,buildId:await hash(body)});
@@ -131,6 +136,10 @@ async function assemble(input:unknown,prior?:{actions:CompiledEntry[]},dirty?:Re
   return manifest;
 }
 export function compileManifest(input:unknown){return assemble(input);}
+// Inspect graphs as they are built without retaining them in the serialized manifest.
+export function compileForInspection(input:unknown,inspectPost:PostInspector){
+  return assemble(input,undefined,undefined,inspectPost);
+}
 export function recompileManifest(input:unknown,prior:Manifest,dirty:ReadonlySet<string>){
   return assemble(input,prior,dirty);
 }

@@ -362,6 +362,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.deepEqual(marker,{...legacy.marker,compiler:releaseInfo.compiler});
   assert.notEqual(releaseId,legacy.releaseId);
   assert.equal(releaseId,await hash(marker));
+  assert.equal(validate({...marker,compiler:"3.12.0"}),true);
   assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
@@ -417,6 +418,13 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       const forged=structuredClone(approved);
       forged.observation.results[0].registration="manual";
       await assert.rejects(cached.review(source,baseline,forged,trust,scope),/signature/);
+      const auto=createProjectAnalyzer("auto");
+      await auto.review(source,baseline,approved,trust,scope);
+      const hit=await auto.review(source,baseline,approved,trust,scope);
+      assert.deepEqual(hit.review,pass);
+      assert.deepEqual(hit.stats.templateHits,[post.persistentId]);
+      await assert.rejects(auto.review(source,baseline,forged,trust,scope),/signature/);
+      assert.equal((await auto.review(source,baseline,approved,trust,scope)).stats.after.fallback,"cold");
       assert.equal((await cached.review(source,baseline,approved,trust,scope)).stats.after.fallback,"cold");
       const different=structuredClone(approved);
       different.evidence[post.persistentId].evidence[0].html="<form></form>";
@@ -1369,11 +1377,15 @@ test("partial providers require signed full coverage and reverse dependent group
   const decision=await assess(partial);
   const session=createProjectAnalyzer("incremental");
   const incremental=(input,config=trust)=>session.reviewDeployment(source,baseline,input,config,scopeFor(source));
+  const automatic=createProjectAnalyzer("auto");
+  const automaticReview=input=>automatic.reviewDeployment(source,baseline,input,trust,scopeFor(source));
+  assert.deepEqual((await automaticReview(partial)).review,decision);
   assert.deepEqual((await incremental(partial)).review,decision);
   assert.equal((await incremental(partial)).stats.templateHits.length,4);
   const lost=structuredClone(subset);
   lost.routes.pop();
   const degraded=await signed({...observation,providers:lost});
+  assert.deepEqual((await automaticReview(degraded)).review,await assess(degraded));
   assert.deepEqual((await incremental(degraded)).review,await assess(degraded));
   assert.equal((await incremental(degraded)).review.status,"hold");
   assert.equal(decision.status,"checks-passed",decision.reasons.join(","));
@@ -1462,6 +1474,80 @@ function scopeFor(project){
     reads:Object.fromEntries(project.features.flatMap(f=>f.actions.map(a=>[a.persistentId,a.fields.map(field=>field.id)])))};
 }
 
+test("auto selects by the affected set and refreshes its cache after a full pass",async()=>{
+  assert.throws(()=>createProjectAnalyzer("adaptive"),/Invalid analysis mode/);
+  const project=structuredClone(order);
+  const actions=project.features[0].actions=Array.from({length:8},(_,i)=>({
+    ...post,persistentId:"act_0000000"+i,formId:"form"+i,path:"/orders/"+i,atomicGroup:"group"+i,
+    fields:[{...post.fields[0],id:"quantity"+i}]
+  }));
+  const ids=actions.map(a=>a.persistentId);
+  const scope=scopeFor(project);
+  const session=createProjectAnalyzer("auto");
+  const sample=async()=>{
+    const {result,stats}=await session.analyze(project,scope);
+    assert.deepEqual(result,await analyzeProject(project));
+    return stats;
+  };
+  const cold=await session.analyze(project,scope);
+  assert.equal(cold.stats.fallback,"cold");
+  assert.deepEqual(cold.result,await analyzeProject(project));
+  const unchanged=await session.analyze(structuredClone(project),scope);
+  assert.equal(unchanged.result,cold.result);
+  assert.deepEqual(unchanged.stats.reused,ids);
+  project.generation++;
+  assert.deepEqual((await sample()).reused,ids);
+  actions.reverse();
+  assert.deepEqual((await sample()).reused,[...ids].reverse());
+  actions.reverse();
+  for(const count of [6,7,8,1]){
+    for(const action of actions.slice(0,count)) action.fields[0].max++;
+    const stats=await sample();
+    assert.equal(stats.fallback,count>6?"high-invalidation":null);
+    assert.deepEqual(stats.checked,count>6?ids:ids.slice(0,count));
+    assert.deepEqual(stats.reused,count>6?[]:ids.slice(count));
+  }
+  for(const id of ids.slice(1)) scope.reads[id].push("quantity0");
+  await sample();
+  actions[0].fields[0].max++;
+  assert.equal((await sample()).fallback,"high-invalidation");
+  assert.deepEqual((await sample()).reused,ids);
+  const providers={schemaVersion:1,bindings:[],dependencies:ids.slice(1).map((_,i)=>({
+    requires:"group"+i,group:"group"+(i+1)
+  }))};
+  const chained={...scopeFor(project),providers};
+  await session.analyze(project,chained);
+  actions[0].validator="replace@2";
+  const dependent=await session.analyze(project,chained);
+  assert.equal(dependent.stats.fallback,"high-invalidation");
+  assert.deepEqual(dependent.result,await analyzeProject(project));
+  const direct=createProjectAnalyzer("incremental");
+  await direct.analyze(project,chained);
+  actions[0].fields[0].max++;
+  const fixed=await direct.analyze(project,chained);
+  assert.equal(fixed.stats.fallback,null);
+  assert.deepEqual(fixed.stats.checked,ids);
+  assert.deepEqual(fixed.result,await analyzeProject(project));
+});
+
+test("auto keeps manual and edit actions separate from static POST checks",async()=>{
+  const project=structuredClone(mixed);
+  const external={...post,persistentId:"act_00000099",name:"external",kind:"external",formId:null,fields:[],path:"/external"};
+  project.features[0].actions.push(external);
+  const analyzer=createProjectAnalyzer("auto"),scope=scopeFor(project);
+  const cold=await analyzer.analyze(project,scope);
+  assert.deepEqual(cold.result,await analyzeProject(project));
+  assert.equal(cold.result.report.status,"manual");
+  assert.deepEqual(Object.keys(cold.result.snapshot.templates),[post.persistentId]);
+  const changed=structuredClone(project);
+  for(const action of changed.features[0].actions) action.handler="updated@2";
+  const full=await analyzer.analyze(changed,scope);
+  assert.equal(full.stats.fallback,"high-invalidation");
+  assert.deepEqual(full.result,await analyzeProject(changed));
+  assert.deepEqual(full.stats.reused,[]);
+  assert.deepEqual(full.stats.checked,[post.persistentId,edit.persistentId]);
+});
+
 test("static verification tracks custom reads, invalidation and independent cache lifetimes",async()=>{
   const other={...post,persistentId:"act_00000041",formId:"noteForm",path:"/note",
     fields:[{...post.fields[0],id:"notes"}],validator:"notes@1"};
@@ -1471,7 +1557,7 @@ test("static verification tracks custom reads, invalidation and independent cach
   project.features[0].actions.push(other,unrelated);
   const scope=scopeFor(project);
   scope.reads[other.persistentId].push("quantity");
-  for(const mode of ["shadow","incremental"]){
+  for(const mode of ["shadow","incremental","auto"]){
     const session=mode==="shadow"?createProjectAnalyzer():createProjectAnalyzer(mode);
     const sample=async(p=project,context=scope)=>{
       const {result,stats}=await session.analyze(p,context);
