@@ -75,6 +75,12 @@ async function fields(request:Request,entry:Entry){
 
 type Route={entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler};
 
+function bindRoute(entry:Entry,plan:Plan,registered:ReturnType<typeof registrations>):Route{
+  const {guard,validator,handler}=entry.action;
+  return {entry,plan,guard:lookup(registered.guards,guard),
+    validate:lookup(registered.validators,validator),handler:lookup(registered.handlers,handler)};
+}
+
 function parseEdit(data:Map<string,string>,receipts:Options["receipts"]){
   const raw=data.get("_bc_patch");
   const lookupOnly=data.get("_bc_receipt")==="lookup";
@@ -147,7 +153,7 @@ type Dispatch=(entry:Entry,ctx:Context,data:Map<string,string>,handler:Handler,r
 async function runtime(options:Options,dispatch?:Dispatch){
   const {origin,authenticate,store}=options;
   const receipts=options.receipts&&{...options.receipts};
-  const {guards,validators,handlers}=registrations(options);
+  const registered=registrations(options);
   const manifest=await verifyManifest(options.manifest);
   if(manifest.manual.length) throw new TypeError("Unsupported actions require review.");
   if(receipts&&(!["lookup","replay"].includes(receipts.mode)||typeof receipts.authorize!=="function"))
@@ -160,8 +166,7 @@ async function runtime(options:Options,dispatch?:Dispatch){
     const {plan}=await compileAction(a,manifest.project.generation);
     if(a.scope&&!store) throw new TypeError("Atomic edit store required.");
     if(paths.has(plan.url)) throw new TypeError("Ambiguous action.");
-    paths.set(plan.url,{entry,plan,guard:lookup(guards,a.guard),
-      validate:lookup(validators,a.validator),handler:lookup(handlers,a.handler)});
+    paths.set(plan.url,bindRoute(entry,plan,registered));
   }
   return {
     manifest,
@@ -259,13 +264,12 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
     throw new TypeError("A verified succession with reconciled receipts is required.");
   const historical=new Set(evidence.branches.flatMap(b=>b.receipts.map(r=>r.operation)));
   const retained=new Set(old.actions.filter(e=>succession.sources.includes(e.action.persistentId)).map(e=>e.transport.action));
-  const destinations=new Map<string,{entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler}>();
+  const destinations=new Map<string,Route>();
   for(const entry of manifest.actions){
     const a=entry.action;
     if(!succession.targets.includes(a.persistentId)) continue;
     const {plan}=await compileAction(a,entry.writerGeneration);
-    destinations.set(a.persistentId,{entry,plan,guard:lookup(current.guards,a.guard),
-      validate:lookup(current.validators,a.validator),handler:lookup(current.handlers,a.handler)});
+    destinations.set(a.persistentId,bindRoute(entry,plan,current));
   }
   let restored=false,busy=0;
   const hold=()=>reply(409,"Submission paused. Check the original operation before retrying.");
