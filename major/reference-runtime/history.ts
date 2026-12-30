@@ -70,6 +70,21 @@ function replay(plan:Plan,doc:DocumentState,through:number):Snapshot{
 export function sqliteHistory(db:Database,protect:(head:Head)=>Retention,{batchSize=1}:{batchSize?:1|32}={}){
   if(batchSize!==1&&batchSize!==32) throw new RangeError("History batch size must be 1 or 32.");
   const table=sqliteTable<Stored>(db);
+  // Keep the original read path for SQLite builds without JSON functions.
+  let metadata:ReturnType<Database["prepare"]>|undefined;
+  try{
+    metadata=db.prepare("SELECT json_extract(data,'$.revision','$.generation','$.segments') AS meta FROM mensor_documents_v1 WHERE id=?");
+  }catch(error){
+    if(!(error instanceof Error&&/no such function: json_extract/i.test(error.message))) throw error;
+  }
+  function readMetadata(address:string){
+    if(!metadata) return table.load(address);
+    const row=metadata.get(address);
+    if(!row) return undefined;
+    if(typeof row!=="object"||!("meta" in row)||typeof row.meta!=="string") throw mismatch();
+    const [revision,generation,segments]:[number,number,Segment[]|null]=JSON.parse(row.meta);
+    return {revision,generation,segments};
+  }
   db.exec("CREATE TABLE IF NOT EXISTS mensor_history_v1 (digest TEXT PRIMARY KEY, packed TEXT NOT NULL)");
   const insert=db.prepare("INSERT INTO mensor_history_v1(digest,packed) VALUES(?,?) ON CONFLICT(digest) DO NOTHING");
   const select=db.prepare("SELECT packed FROM mensor_history_v1 WHERE digest=?");
@@ -163,7 +178,7 @@ export function sqliteHistory(db:Database,protect:(head:Head)=>Retention,{batchS
     captureHistory:true,
     async load(address){const raw=table.load(address);return raw&&expand(raw);},
     async exchange(address,expected,next){
-      const raw=table.load(address);
+      const raw=readMetadata(address);
       if(raw&&(raw.revision!==expected?.revision||raw.generation!==expected.generation)) return false;
       return table.exchange(address,expected,raw?.segments?shrink(next,raw.segments):next);
     }

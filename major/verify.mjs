@@ -2209,6 +2209,33 @@ test("history respects independent retention fences, CAS, archive recovery and d
     assert.equal((await history.replay(target,id,5)).entries[0].value,"5");
     await assert.rejects(history.undoDraft(target,id,"over",4));
     const undo=await history.undoDraft(target,id,"back",3);
+    for(const json of [true,false]){
+      db.exec("SAVEPOINT replay_cost");
+      try{
+        let fullReads=0;
+        const measured=sqliteHistory({exec:sql=>db.exec(sql),prepare(sql){
+          if(!json&&sql.includes("json_extract")) throw new Error("no such function: json_extract");
+          const stmt=db.prepare(sql);
+          if(!sql.startsWith("SELECT")||!sql.includes("mensor_documents_v1")) return stmt;
+          return {get(...args){
+            const row=stmt.get(...args);
+            if(row?.data) fullReads++;
+            return row;
+          }};
+        }},()=>rules);
+        const writer=(await createReferenceRuntime({...options,manifest,store:measured.store})).documents(edit.persistentId);
+        assert.equal((await writer.commit(undo,"user",allow,allow)).status,200);
+        assert.equal(fullReads,json?1:3);
+        const saved=await writer.read(id);
+        assert.equal(saved.data.commit,25);
+        assert.equal(saved.data.entries[0].value,"21");
+        assert.deepEqual(saved.receipts.slice(0,24),head.receipts);
+        assert.equal(saved.receipts[24].batch,"back");
+      }finally{
+        db.exec("ROLLBACK TO replay_cost");
+        db.exec("RELEASE replay_cost");
+      }
+    }
     assert.equal((await docs.commit(undo,"user",async()=>false)).status,403);
     assert.equal((await docs.commit(undo,"user",allow)).status,200);
     await assert.rejects(history.restore(target,id,published.revision));
