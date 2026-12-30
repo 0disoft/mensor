@@ -215,11 +215,11 @@ export async function createSuccessionRuntime(source:unknown,baseline:unknown,
   const {identify,claim,origin,authenticate,store}=settings;
   const previous=registrations(settings.previous),current=registrations(settings.current);
   const shared={origin,authenticate,...(store?{store}:{}),...(settings.receipts?{receipts:{...settings.receipts}}:{})};
+  const snapshot=structuredClone({source,baseline,input,trust});
   const {selectRouting}=await import("@0disoft/mensor-compiler");
-  const proof=structuredClone(input);
-  const {review,manifest,baseline:old}=await selectRouting(source,baseline,proof,trust);
+  const {review,manifest,baseline:old}=await selectRouting(snapshot.source,snapshot.baseline,snapshot.input,snapshot.trust);
   const {succession,expiresAt}=review;
-  const evidence=proof.observation?.succession;
+  const evidence=snapshot.input.observation?.succession;
   if(review.status!=="checks-passed"||!succession.complete||!evidence||!expiresAt)
     throw new TypeError("A verified succession with reconciled receipts is required.");
   const historical=new Set(evidence.branches.flatMap(b=>b.receipts.map(r=>r.operation)));

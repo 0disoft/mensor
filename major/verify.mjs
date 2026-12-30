@@ -1414,13 +1414,22 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       failed.succession.edges[0].rollback="failed";
       assert.equal((await reviewRelease(source,baseline,await signed(failed),trust)).status,"blocked");
       await assert.rejects(createSuccessionRuntime(source,baseline,{...input,approvals:approvals.slice(1)},trust,config));
+      const incomplete={...input,approvals:approvals.slice(1)};
+      const pending=createSuccessionRuntime(source,baseline,incomplete,trust,config);
+      incomplete.approvals.unshift(approvals[0]);
+      await assert.rejects(pending,/verified succession/);
       if(source===merge){
         const conflict=structuredClone(observation);
         conflict.succession.branches[1].receipts[0].digest=await hash("different");
         assert.equal((await reviewRelease(source,baseline,await signed(conflict),trust)).status,"blocked");
       }
       calls.length=0;
-      const startup=createSuccessionRuntime(source,baseline,input,trust,config);
+      const submitted=structuredClone({source,baseline,input,trust});
+      const startup=createSuccessionRuntime(submitted.source,submitted.baseline,submitted.input,submitted.trust,config);
+      submitted.source.generation++;
+      submitted.baseline.generation++;
+      submitted.input.approvals.length=0;
+      submitted.trust.environment="changed";
       const currentHandlers=config.current.handlers;
       config.current.handlers={};
       const app=await startup;
