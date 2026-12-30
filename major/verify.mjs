@@ -1237,6 +1237,33 @@ test("replay releases failed checks but fences uncertain handler executions",asy
   }finally{db.close();}
 });
 
+test("SQLite reuses frozen receipt snapshots but rechecks changed bytes after authorization",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await provider(1,"shop"),store=sqliteStore(db);
+    const app=await createReferenceRuntime({...options,manifest,store});
+    const docs=app.documents(edit.persistentId);
+    const head=await docs.initialize("ticket","epoch",initial);
+    const change=docs.draft(head,"once",intent).edit;
+    assert.equal((await docs.commit(change,"user",async()=>true)).status,200);
+    const saved=await docs.read("ticket");
+    assert.equal(await docs.read("ticket"),saved);
+    assert.ok(Object.isFrozen(saved.receipts[0].fields));
+    assert.equal((await docs.lookup(change,"user",async()=>false)).status,403);
+    const corrupted=structuredClone(saved);
+    corrupted.receipts[0].actor="other";
+    const update=db.prepare("UPDATE mensor_documents_v1 SET data=? WHERE id=?");
+    const address=JSON.stringify(["saved","ticket"]);
+    await assert.rejects(docs.lookup(change,"user",async()=>{
+      update.run(JSON.stringify(corrupted),address);
+      return true;
+    }),error=>error.status===409);
+    await assert.rejects(docs.read("ticket"),error=>error.status===409);
+    update.run(JSON.stringify(saved),address);
+    assert.deepEqual((await docs.lookup(change,"user",async()=>true)).receipt,saved.receipts[0]);
+  }finally{db.close();}
+});
+
 test("read-only receipt access, replay, revocation and writer A to B to A",async()=>{
   const db=await database(":memory:");
   try{

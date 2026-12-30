@@ -31,7 +31,10 @@ export interface Database {
   exec(sql:string):unknown;
   prepare(sql:string):{get(...values:string[]):unknown;run(...values:(string|number)[]):{changes:number|bigint}};
 }
-export function sqliteTable<T extends DocumentState>(db:Database){
+// Only snapshots parsed and deeply frozen by the plain SQLite store qualify.
+const sqliteLedgers=new WeakMap<DocumentState,boolean>();
+export function sqliteTable<T extends DocumentState>(db:Database,reuse=false){
+  let last:{text:string;doc:T}|undefined;
   db.exec("CREATE TABLE IF NOT EXISTS mensor_documents_v1 (id TEXT PRIMARY KEY, generation INTEGER NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL)");
   const read=db.prepare("SELECT data FROM mensor_documents_v1 WHERE id=?");
   const insert=db.prepare("INSERT INTO mensor_documents_v1(id,generation,revision,data) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING");
@@ -41,7 +44,13 @@ export function sqliteTable<T extends DocumentState>(db:Database){
       const row=read.get(key);
       if(!row) return undefined;
       if(typeof row!=="object"||!("data" in row)||typeof row.data!=="string") throw new Error("Unreadable document.");
-      return immutable(JSON.parse(row.data));
+      if(last?.text===row.data) return last.doc;
+      const doc:T=immutable(JSON.parse(row.data));
+      if(reuse&&doc&&typeof doc==="object"&&row.data.length<=512*1024){
+        last={text:row.data,doc};
+        sqliteLedgers.set(doc,false);
+      }
+      return doc;
     },
     exchange(key:string,expected:{revision:number;generation:number}|null,next:T){
       const data=JSON.stringify(next);
@@ -53,7 +62,7 @@ export function sqliteTable<T extends DocumentState>(db:Database){
 }
 
 export function sqliteStore(db:Database):Store {
-  const table=sqliteTable<DocumentState>(db);
+  const table=sqliteTable<DocumentState>(db,true);
   return {
     async load(address){
       const doc=table.load(address);
@@ -72,7 +81,10 @@ export function documents(entry:Entry,plan:Plan,store:Store){
     if(!doc||doc.paused||doc.format!=="mensor-snapshot/1"||!same(target,doc)||doc.data.documentId!==id||
       !Number.isSafeInteger(doc.revision)||doc.revision<0||!Array.isArray(doc.receipts)) throw new EditInputError(409);
     checkSnapshot(plan,doc.data);
-    await checkLedger(doc);
+    if(!sqliteLedgers.get(doc)){
+      await checkLedger(doc);
+      if(sqliteLedgers.has(doc)) sqliteLedgers.set(doc,true);
+    }
     return doc;
   }
   return {
