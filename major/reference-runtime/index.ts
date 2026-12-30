@@ -73,6 +73,73 @@ async function fields(request:Request,entry:Entry){
   return result;
 }
 
+type Route={entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler};
+
+function parseEdit(data:Map<string,string>,receipts:Options["receipts"]){
+  const raw=data.get("_bc_patch");
+  const lookupOnly=data.get("_bc_receipt")==="lookup";
+  if(lookupOnly&&receipts) data.delete("_bc_receipt");
+  if(!raw||data.size!==2||!data.has("_bc_request")) return;
+  let edit:Edit;
+  try {edit=JSON.parse(raw);if(JSON.stringify(edit)!==raw||edit.patch.batchId!==data.get("_bc_request")) return;}
+  catch{return;}
+  if(typeof edit.patch.documentId!=="string"||typeof edit.patch.epoch!=="string") return;
+  return {edit,lookupOnly};
+}
+
+async function handleEdit(route:Route,store:Store,receipts:Options["receipts"],data:Map<string,string>,
+  principal:string,signal:AbortSignal){
+  const parsed=parseEdit(data,receipts);
+  if(!parsed) return reply(400);
+  const {edit,lookupOnly}=parsed;
+  const {documentId,epoch}=edit.patch;
+  const {entry,plan,guard,validate,handler}=route;
+  const context=(input:Context["input"])=>Object.freeze({principal,action:entry.action.persistentId,
+    signal,input:immutable(input),documentId,epoch});
+  const preflight:{failure?:unknown}={};
+  const allow=async(input:Context["input"])=>{
+    const ctx=context(input);
+    if(!receipts) return false;
+    ctx.signal.throwIfAborted();
+    if(await guard(ctx)!==true) return false;
+    ctx.signal.throwIfAborted();
+    const allowed=await receipts.authorize(ctx);
+    ctx.signal.throwIfAborted();
+    return allowed===true;
+  };
+  const approve=async(input:Context["input"])=>{
+    const ctx=context(input);
+    try{
+      ctx.signal.throwIfAborted();
+      if(await guard(ctx)!==true) return false;
+      ctx.signal.throwIfAborted();
+      if(await validate(ctx)!==true) return false;
+      ctx.signal.throwIfAborted();
+    }catch(error){
+      // A negative decision releases only this reservation. Never release after handler entry.
+      preflight.failure=error;
+      return false;
+    }
+    const accepted=await handler(ctx);
+    ctx.signal.throwIfAborted();
+    return accepted===true;
+  };
+  let result;
+  try{
+    const docs=documents(entry,plan,store);
+    result=lookupOnly?await docs.lookup(edit,principal,allow):
+      await docs.commit(edit,principal,approve,receipts?.mode==="replay"?allow:undefined);
+  }catch(error){
+    if("failure" in preflight)
+      throw new AggregateError([preflight.failure,error],"Edit preflight and reservation cleanup failed.",{cause:preflight.failure});
+    if(error instanceof EditInputError) return reply(error.status);
+    throw error;
+  }
+  if("failure" in preflight) throw preflight.failure;
+  if(result.status!==200) return reply(result.status);
+  return Response.json(result.receipt,{headers:{"cache-control":"no-store"}});
+}
+
 export function createReferenceRuntime(options:Options){
   return runtime(options);
 }
@@ -87,7 +154,7 @@ async function runtime(options:Options,dispatch?:Dispatch){
     throw new TypeError("Receipt access requires a mode and authorization policy.");
   if(!manifest.actions.length||!/^https?:$/.test(new URL(origin).protocol)||new URL(origin).origin!==origin||
     typeof authenticate!=="function") throw new TypeError("Origin and authentication required.");
-  const paths=new Map<string,{entry:Entry;plan:Plan;guard:Rule;validate:Rule;handler:Handler}>();
+  const paths=new Map<string,Route>();
   for(const entry of manifest.actions){
     const a=entry.action;
     const {plan}=await compileAction(a,manifest.project.generation);
@@ -126,64 +193,12 @@ async function runtime(options:Options,dispatch?:Dispatch){
       request.signal.throwIfAborted();
       if(data.get("_bc_csrf")!==csrf) return reply(403);
       data.delete("_bc_csrf");
-      const context=(input:Context["input"])=>Object.freeze({principal,action:a.persistentId,
-        signal:request.signal,input:immutable(input)});
-      if(a.scope&&store){
-        const raw=data.get("_bc_patch");
-        const lookupOnly=data.get("_bc_receipt")==="lookup";
-        if(lookupOnly&&receipts) data.delete("_bc_receipt");
-        if(!raw||data.size!==2||!data.has("_bc_request")) return reply(400);
-        let edit:Edit;
-        try {edit=JSON.parse(raw);if(JSON.stringify(edit)!==raw||edit.patch.batchId!==data.get("_bc_request")) return reply(400);}
-        catch{return reply(400);}
-        if(typeof edit.patch.documentId!=="string"||typeof edit.patch.epoch!=="string") return reply(400);
-        const {documentId,epoch}=edit.patch;
-        let result;
-        const preflight:{failure?:unknown}={};
-        try {
-          const docs=documents(entry,plan,store);
-          const allow=async(input:Context["input"])=>{
-            const ctx=Object.freeze({...context(input),documentId,epoch});
-            if(!receipts) return false;
-            ctx.signal.throwIfAborted();
-            if(await guard(ctx)!==true) return false;
-            ctx.signal.throwIfAborted();
-            const allowed=await receipts.authorize(ctx);
-            ctx.signal.throwIfAborted();
-            return allowed===true;
-          };
-          result=lookupOnly?await docs.lookup(edit,principal,allow):await docs.commit(edit,principal,async input=>{
-            const ctx=Object.freeze({...context(input),documentId,epoch});
-            try{
-              request.signal.throwIfAborted();
-              if(await guard(ctx)!==true) return false;
-              request.signal.throwIfAborted();
-              if(await validate(ctx)!==true) return false;
-              request.signal.throwIfAborted();
-            }catch(error){
-              // A negative decision releases only this reservation. Never release after handler entry.
-              preflight.failure=error;
-              return false;
-            }
-            const accepted=await handler(ctx);
-            request.signal.throwIfAborted();
-            return accepted===true;
-          },receipts?.mode==="replay"?allow:undefined);
-        }catch(error){
-          if("failure" in preflight)
-            throw new AggregateError([preflight.failure,error],"Edit preflight and reservation cleanup failed.",{cause:preflight.failure});
-          if(error instanceof EditInputError) return reply(error.status);
-          throw error;
-        }
-        if("failure" in preflight) throw preflight.failure;
-        if(result.status!==200) return reply(result.status);
-        return Response.json(result.receipt,{headers:{"cache-control":"no-store"}});
-      }
+      if(a.scope&&store) return handleEdit(route,store,receipts,data,principal,request.signal);
       if([...data.keys()].some(k=>!a.fields.some(f=>f.wire===k))) return reply(400);
       const parsed=decode(plan,Array.from(data,([key,value])=>({key,value})));
       const invalid=()=>reply(422,renderForm(entry,csrf,Object.fromEntries(data),true));
       if(parsed.issues.length) return invalid();
-      const ctx=context(parsed.value);
+      const ctx=Object.freeze({principal,action:a.persistentId,signal:request.signal,input:immutable(parsed.value)});
       if(await guard(ctx)!==true) return reply(403);
       ctx.signal.throwIfAborted();
       if(await validate(ctx)!==true) return invalid();
