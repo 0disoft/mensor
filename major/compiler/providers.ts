@@ -96,11 +96,12 @@ function observationProof(forward:string[],routes:ProviderRoute[]){
 
 export async function observeProviders(plan:Plan,forward:string[],
   probe:(expected:ProviderRoute)=>Promise<ProviderRoute[]>):Promise<ProviderProof>{
+  const selected=[...forward];
   const routes=[];
   for(const route of observationOrder(plan)){
     routes.push(...structuredClone(await probe(immutable({...route}))));
   }
-  return observationProof(forward,routes);
+  return observationProof(selected,routes);
 }
 
 export interface ObservationBudget {timeoutMs:number;signal?:AbortSignal}

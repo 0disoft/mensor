@@ -1566,6 +1566,15 @@ test("partial providers require signed full coverage and reverse dependent group
   const fullProof=await signed({...observation,providers:full});
   assert.equal((await reviewRelease(source,baseline,fullProof,trust)).status,"checks-passed");
   const subset=await observeProviders(revision.providers,["search","stock","billing"],probe);
+  const selected=[...subset.forward];
+  const running=observeProviders(revision.providers,selected,probe);
+  selected.push("tracking");
+  const captured=await running;
+  assert.deepEqual(captured,subset);
+  const selection=await reviewDeployment(source,baseline,await signed({...observation,providers:captured}),trust);
+  assert.equal(selection.status,"checks-passed");
+  assert.deepEqual(selection.deployment.forward,subset.forward);
+  assert.ok(selection.routing.some(r=>r.group==="tracking"&&r.side==="baseline"));
   const orderOfReads=[];
   const bounded=await observeProvidersWithin(revision.providers,subset.forward,async(row,signal)=>{
     assert.equal(signal.aborted,false);
