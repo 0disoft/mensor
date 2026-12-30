@@ -39,14 +39,17 @@ export async function buildRevision(source:unknown,baseline:unknown,registry?:Pr
   const after=await analyzeProject(source);
   return composeRevision(before,after,registry);
 }
+function transitionError(message:string){
+  return Object.assign(new TypeError(message),{mensorCode:"contract.transition"});
+}
 async function composeRevision(before:Analysis,after:Analysis,registry?:ProviderRegistry){
   const left=before.snapshot.manifest,right=after.snapshot.manifest;
-  if(right.project.generation<=left.project.generation) throw new TypeError("Expected a newer writer generation.");
+  if(right.project.generation<=left.project.generation) throw transitionError("Expected a newer writer generation.");
   const previous=inventory(left.project),current=inventory(right.project);
-  for(const id of left.project.retired) if(!right.project.retired.includes(id)) throw new TypeError("Retired identity omitted: "+id);
+  for(const id of left.project.retired) if(!right.project.retired.includes(id)) throw transitionError("Retired identity omitted: "+id);
   for(const [id,owner] of previous){
     if(current.has(id)?current.get(id)!==owner:!right.project.retired.includes(id))
-      throw new TypeError("Unreviewed identity loss or reuse: "+id);
+      throw transitionError("Unreviewed identity loss or reuse: "+id);
   }
   const start=left.actions.map(route),target=right.actions.map(route);
   const providers=await providerPlan(left,right,registry);
@@ -207,9 +210,14 @@ async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,p
   if(!observation||!signature) reasons.add("missing-trusted-observation");
   else {
     observationId=await hash(observation);
-    const key=createPublicKey(trust.publicKey);
+    let key;
+    try{key=createPublicKey(trust.publicKey);}
+    catch(error){
+      if(error instanceof Error) Object.assign(error,{mensorCode:"trust.key"});
+      throw error;
+    }
     if(key.asymmetricKeyType!=="ed25519"||!verifySignature(null,Buffer.from(observationId),key,Buffer.from(signature,"base64")))
-      throw new TypeError("Invalid observation signature.");
+      throw Object.assign(new TypeError("Invalid observation signature."),{mensorCode:key.asymmetricKeyType==="ed25519"?"observation.signature":"trust.key"});
     if(observation.environment!==trust.environment||observation.observer!==trust.observer||observation.releaseId!==releaseId||
        await hash(observation.order)!==await hash(marker.order)||await hash(observation.recovery)!==await hash(marker.recovery))
       reasons.add("foreign-observation");

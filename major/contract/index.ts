@@ -47,7 +47,14 @@ export function immutable<T>(x:T):T {
 
 export function validateProject(input:unknown):Project {
   const value=structuredClone(input);
-  if(!valid(value)) throw new TypeError("Invalid Mensor project v3 at "+(valid.errors?.[0]?.instancePath||"/"));
+  if(!valid(value)){
+    const issue=valid.errors?.[0];
+    const path=issue?.instancePath??"";
+    // Only schema-defined names and array indices, never the rejected property or value.
+    const missing=issue?.keyword==="required"?issue.params["missingProperty"]:undefined;
+    const pointer=typeof missing==="string"?path+"/"+missing:path;
+    throw Object.defineProperty(new TypeError("Invalid Mensor project v3 at "+(path||"/")),"projectPointer",{value:pointer});
+  }
   const used=new Set(value.retired);
   const unique=(id:string)=>{
     if(used.has(id)||["constructor","prototype","__proto__"].includes(id)) throw new TypeError("Duplicate, reserved or retired identity: "+id);

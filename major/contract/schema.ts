@@ -1,4 +1,4 @@
-import {releaseInfo,readableCompilers,readablePolicies} from "./version.js";
+import {releaseInfo,currentPolicyCompilers,readableCompilers,readablePolicies} from "./version.js";
 const token={type:"string",pattern:"^[A-Za-z][A-Za-z0-9_]{0,63}$"};
 const ref={type:"string",pattern:"^[A-Za-z][A-Za-z0-9_.-]{0,63}@[1-9][0-9]{0,8}$"};
 const actionId={type:"string",pattern:"^act_[a-z0-9]{8,64}$"};
@@ -48,7 +48,7 @@ const releaseFields={schemaVersion:{const:2},context,order,recovery,compiler:{en
   baselineDigest:digest,currentDigest:digest};
 const release={
   ...record({...releaseFields,providerDigest:digest},Object.keys(releaseFields)),
-  if:{properties:{compiler:{const:releaseInfo.compiler}}},
+  if:{properties:{compiler:{enum:currentPolicyCompilers}}},
   then:{properties:{context:{type:"object",properties:{policy:{const:releaseInfo.policy}}}}}
 };
 const binding={side:{enum:["baseline","current"]},action:actionId,role:{enum:["get","post","writer","validator"]},

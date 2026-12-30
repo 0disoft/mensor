@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.11.0 · local candidate
+
+[CLI explanations](docs/releasing/3.11.0.md) identify input, contract, trust and observation issues without printing submitted values or local paths. Existing command output and exit codes remain unchanged.
+
 ## 3.10.0 · local candidate
 
 [Version checks](docs/releasing/3.10.0.md) keep package versions, CLI output and review evidence aligned. The 3.9 review policy and TypeHTML 4.9.0 transport remain in use. Recollect signed observations for the new release ID.

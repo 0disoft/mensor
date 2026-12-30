@@ -1,5 +1,6 @@
 import {rehearseRecovery} from "@0disoft/mensor-reference-runtime/rehearsal";
 import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
+import {runCli} from "@0disoft/mensor-cli";
 import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
 import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
 import {observeProviders,reviewDeployment} from "@0disoft/mensor-compiler";
@@ -86,6 +87,88 @@ test("closed v3 declarations, identity and release boundaries",async()=>{
   writeFileSync("legacy.json",'{"version":2}');
   assert.equal(run("check","legacy.json").status,3);
 });
+
+test("explain separates input, contract and trust failures without echoing sensitive inputs",async()=>{
+  const token="private_form_value_9204";
+  const path="private-file-9204.json";
+  const write=value=>writeFileSync(path,value);
+  async function invoke(...args){
+    let stdout="",stderr="";
+    const status=await runCli(args,text=>{stdout+=text;},text=>{stderr+=text;});
+    assert.equal(stderr,"");
+    return {status,stdout,body:JSON.parse(stdout)};
+  }
+  async function explain(command,args,status,code,location){
+    const result=await invoke("explain",command,...args);
+    assert.equal(result.status,status);
+    assert.equal(result.body.exitCode,status);
+    assert.equal(result.body.approved,false);
+    assert.equal(result.body.status,["passed","blocked","hold","error"][status]);
+    assert.equal(result.body.code,code);
+    assert.equal(result.body.location,location);
+    assert.match(result.body.next,/^mensor /);
+    assert.ok(result.body.detail.length>10);
+    for(const secret of [token,path,process.cwd(),JSON.stringify(process.cwd()).slice(1,-1)])
+      assert.ok(!result.stdout.includes(secret));
+  }
+  const legacyError=detail=>JSON.stringify({schemaVersion:5,status:"error",approved:false,code:"input.invalid",detail},null,2)+"\n";
+  write('{"value":"'+token+'"');
+  await explain("check",[path],3,"input.json","PROJECT");
+  assert.equal((await invoke("check",path)).stdout,legacyError("Check v3 schema, input files, owner and provider registries, trusted observation and proof bindings."));
+  write(" ".repeat(1048577));
+  await explain("compile",[path],3,"input.size","PROJECT");
+  assert.equal((await invoke("compile",path)).stdout,legacyError("Input exceeds the 1 MiB CLI limit. Use the compiler API for larger reviews."));
+  const valid=JSON.stringify(order);
+  write(valid.padEnd(1048576));
+  await explain("check",[path],0,"checks.passed","PROJECT");
+  write(JSON.stringify({version:2,secret:token}));
+  await explain("release",["order.json",path],3,"contract.invalid","BASELINE");
+  await explain("check",["does-not-exist.json"],3,"input.unreadable","PROJECT");
+  const invalid=structuredClone(order);
+  const field=invalid.features[0].actions[0].fields[0];
+  delete field.wire;
+  write(JSON.stringify(invalid));
+  const missing=await invoke("explain","check",path);
+  assert.equal(missing.body.pointer,"/features/0/actions/0/fields/0/wire");
+  assert.equal((await invoke("check",path)).stdout,legacyError("Invalid Mensor project v3 at /features/0/actions/0/fields/0"));
+  field[token]=token;
+  write(JSON.stringify(invalid));
+  await explain("check",[path],3,"contract.invalid","PROJECT");
+  const external=structuredClone(order);
+  Object.assign(external.features[0].actions[0],{kind:"external",formId:null,fields:[]});
+  write(JSON.stringify(external));
+  await explain("check",[path],2,"contract.manual","PROJECT");
+  const bin=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","explain","check",path],{encoding:"utf8"});
+  assert.equal(bin.status,2,bin.stderr);
+  assert.deepEqual(JSON.parse(bin.stdout),(await invoke("explain","check",path)).body);
+  assert.equal((await invoke("check",path)).stdout,JSON.stringify((await analyzeProject(external)).report,null,2)+"\n");
+  await explain("compile",["order.json"],0,"checks.passed","PROJECT");
+});
+
+async function explainReview(args,env,expected,code,location){
+  const settings={MENSOR_PROVIDERS_FILE:"",MENSOR_OWNERS_FILE:"",...env};
+  const previous=Object.keys(settings).map(key=>[key,process.env[key]]);
+  const proc={stdout:"",stderr:""};
+  try{
+    Object.assign(process.env,settings);
+    proc.status=await runCli(["explain",...args],s=>{proc.stdout+=s;},s=>{proc.stderr+=s;});
+  }finally{
+    for(const [key,value] of previous){
+      if(value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  }
+  assert.equal(proc.status,expected,proc.stderr+proc.stdout);
+  assert.equal(proc.stderr,"");
+  const body=JSON.parse(proc.stdout);
+  assert.equal(body.exitCode,expected);
+  assert.equal(body.code,code);
+  assert.equal(body.location,location);
+  assert.equal(body.approved,false);
+  assert.equal(body.next,"mensor "+args[0]+" PROJECT BASELINE EVIDENCE");
+  for(const secret of [JSON.stringify(process.cwd()).slice(1,-1),"BEGIN PUBLIC KEY","private-file-9204","invalid-key-value","orderForm"])
+    assert.ok(!proc.stdout.includes(secret));
+}
 
 test("independent TypeHTML contracts agree with installed POST handlers",async()=>{
   for(const type of ["integer","string"]){
@@ -279,6 +362,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.deepEqual(marker,{...legacy.marker,compiler:releaseInfo.compiler});
   assert.notEqual(releaseId,legacy.releaseId);
   assert.equal(releaseId,await hash(marker));
+  assert.equal(validate({...marker,compiler:"3.10.0"}),true);
+  assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
   assert.equal(validate({...marker,compiler:"3.999.0"}),false);
   assert.equal(validate({...marker,context:{...marker.context,policy:"mensor-3.8.0"}}),false);
   assert.equal(validate({...marker,context:{...marker.context,policy:"mensor-"+marker.compiler}}),false);
@@ -349,6 +434,31 @@ test("trusted forward and rollback observations, edit replay and negative gates"
           MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:trust.observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/observer.pem"}});
       assert.equal(dual.status,2,dual.stdout+dual.stderr);
       assert.equal(JSON.parse(dual.stdout).status,"hold");
+      const args=["review","project/source.json","project/baseline.json","project/review.json"];
+      const env={MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:trust.observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/observer.pem"};
+      await explainReview(args,env,0,"checks.passed","PROJECT");
+      await explainReview(args,{...env,MENSOR_OBSERVER:""},3,"trust.missing","MENSOR_OBSERVER");
+      await explainReview(args,{...env,MENSOR_PUBLIC_KEY_FILE:"observer.pem"},3,"trust.absolute","MENSOR_PUBLIC_KEY_FILE");
+      writeFileSync("project/key.pem",trust.publicKey);
+      await explainReview(args,{...env,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/project/key.pem"},3,"trust.internal","MENSOR_PUBLIC_KEY_FILE");
+      writeFileSync("invalid.pem","invalid-key-value");
+      await explainReview(args,{...env,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/invalid.pem"},3,"trust.key","MENSOR_PUBLIC_KEY_FILE");
+      writeFileSync("invalid-registry.json","{}");
+      for(const [name,code] of [["MENSOR_PROVIDERS_FILE","trust.providers"],["MENSOR_OWNERS_FILE","trust.owners"]])
+        await explainReview(args,{...env,[name]:process.cwd()+"/invalid-registry.json"},3,code,name);
+      await explainReview(["rollout",...args.slice(1)],env,2,"rollout.gap","EVIDENCE");
+      await explainReview(["providers",...args.slice(1)],env,2,"trust.providerMissing","MENSOR_PROVIDERS_FILE");
+      const changes=[
+        [prior,2,"observation.foreign"],
+        [{...prior,observation},3,"observation.signature"],
+        [await signed({...observation,expiresAt:Date.now()-1}),2,"observation.stale"],
+        [await signed({...observation,results:results.map(r=>({...r,rollback:"failed"}))}),1,"review.blocked"]
+      ];
+      for(const [review,status,code] of changes){
+        writeFileSync("project/variant.json",JSON.stringify(review));
+        await explainReview([...args.slice(0,3),"project/variant.json"],env,status,code,"EVIDENCE");
+      }
+
     }
     assert.equal(pass.status,"checks-passed",JSON.stringify(pass.reasons));
     assert.equal((await check({...observation,expiresAt:Date.now()-1})).status,"hold");
