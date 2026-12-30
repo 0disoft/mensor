@@ -116,11 +116,13 @@ export async function collectObservation(revision:Revision,environment:string,ob
   if(!Number.isSafeInteger(ttlMs)||ttlMs<=0||ttlMs>86400000) throw new TypeError("Invalid observation lifetime.");
   const {marker,after,before,releaseId}=revision;
   const issuedAt=Date.now();
+  const inputs=structuredClone(evidence);
+  const transitions:SuccessionProof={branches:structuredClone(branches??[]),edges:[]};
   const results:Observation["results"]=[];
   for(const entry of after.snapshot.manifest.actions){
     const action=entry.action.persistentId;
-    if(!Object.hasOwn(evidence,action)) throw new TypeError("Missing evidence for "+action);
-    results.push({action,evidenceId:await hash(evidence[action]),forward:"manual",rollback:"manual",registration:"manual"});
+    if(!Object.hasOwn(inputs,action)) throw new TypeError("Missing evidence for "+action);
+    results.push({action,evidenceId:await hash(inputs[action]),forward:"manual",rollback:"manual",registration:"manual"});
   }
   const {succession}=revision;
   const resultsById=byAction(results),priorEntries=byEntry(before.snapshot.manifest.actions);
@@ -140,7 +142,6 @@ export async function collectObservation(revision:Revision,environment:string,ob
       }
     }
   }
-  const transitions:SuccessionProof={branches:structuredClone(branches??[]),edges:[]};
   const history=reconcileBranches(succession.sources,transitions.branches);
   if(succession.complete){
     const targets=byEntry(after.snapshot.manifest.actions);

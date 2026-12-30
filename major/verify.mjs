@@ -1319,6 +1319,15 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       const send=(app,e)=>app.fetch(make(e.transport.action,"_bc_csrf=test-token&"+e.action.fields[0].wire+"=7"));
       const receipts=db.prepare("SELECT operation,digest FROM mensor_claims_v1").all();
       const branches=rev.succession.sources.map(action=>({action,receipts:structuredClone(receipts)}));
+      const captured=structuredClone(evidence),ledger=structuredClone(branches);
+      const collecting=collectObservation(rev,environment,observer,captured,120000,
+        async()=>"passed",async()=>"passed",ledger);
+      captured[after.actions.at(-1).action.persistentId].environment="other";
+      ledger.length=0;
+      const frozen=await collecting;
+      assert.deepEqual(frozen.succession.branches,branches);
+      assert.equal(frozen.results.at(-1).evidenceId,await hash(evidence[after.actions.at(-1).action.persistentId]));
+      assert.ok(frozen.succession.edges.every(edge=>edge.delivery==="passed"));
       const observation=await collectObservation(rev,environment,observer,evidence,120000,async(stage,e)=>{
         const app=stage==="rollback"?old:next;
         const response=stage==="registration"?await app.fetch(new Request(origin+e.transport.action)):await send(app,e);
