@@ -232,8 +232,12 @@ export function sqliteHistory(db:Database,protect:(head:Head)=>Retention,{batchS
         db.exec("RELEASE mensor_pack");
         return {revision:next.revision,through:report.through};
       }catch(error){
-        db.exec("ROLLBACK TO mensor_pack");
-        db.exec("RELEASE mensor_pack");
+        try{
+          db.exec("ROLLBACK TO mensor_pack");
+          db.exec("RELEASE mensor_pack");
+        }catch(cleanup){
+          throw new AggregateError([error,cleanup],"History publication failed. Check the transaction state before retrying.",{cause:error});
+        }
         throw error;
       }
     },

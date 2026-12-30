@@ -1989,6 +1989,17 @@ test("history respects independent retention fences, CAS, archive recovery and d
     assert.equal(count(),0);
     assert.deepEqual(await docs.read(id),head);
     db.exec("DROP TRIGGER fail_pack");
+    db.exec("CREATE TRIGGER rollback_pack BEFORE UPDATE ON mensor_documents_v1 BEGIN SELECT RAISE(ROLLBACK,'write stopped'); END");
+    await assert.rejects(history.publish(target,id,report.ticket),error=>{
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.cause,error.errors[0]);
+      assert.match(error.cause.message,/write stopped/);
+      assert.match(error.errors[1].message,/no such savepoint: mensor_pack/);
+      return true;
+    });
+    assert.equal(count(),0);
+    assert.deepEqual(await docs.read(id),head);
+    db.exec("DROP TRIGGER rollback_pack");
     const published=await history.publish(target,id,report.ticket);
     assert.equal(count(),1);
     await assert.rejects(history.publish(target,id,report.ticket));
