@@ -2162,6 +2162,19 @@ test("history respects independent retention fences, CAS, archive recovery and d
     assert.deepEqual(await docs.read(id),head);
     db.exec("DROP TRIGGER rollback_pack");
     const published=await history.publish(target,id,report.ticket);
+    const archived=await docs.read(id);
+    const reread=await docs.read(id);
+    assert.equal(reread.journal.patches[0],archived.journal.patches[0]);
+    assert.ok(Object.isFrozen(reread.journal.patches[0].changes[0].change.values));
+    assert.deepEqual(reread.receipts,head.receipts);
+    db.exec("SAVEPOINT changed_segment");
+    try{
+      db.exec("UPDATE mensor_documents_v1 SET data=json_set(data,'$.segments[0].count',1)");
+      await assert.rejects(docs.read(id),/History mismatch/);
+    }finally{
+      db.exec("ROLLBACK TO changed_segment");
+      db.exec("RELEASE changed_segment");
+    }
     assert.equal(count(),1);
     await assert.rejects(history.publish(target,id,report.ticket));
     assert.deepEqual((await docs.lookup(first,"user",allow)).receipt,head.receipts[0]);

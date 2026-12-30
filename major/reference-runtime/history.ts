@@ -73,15 +73,33 @@ export function sqliteHistory(db:Database,protect:(head:Head)=>Retention,{batchS
   db.exec("CREATE TABLE IF NOT EXISTS mensor_history_v1 (digest TEXT PRIMARY KEY, packed TEXT NOT NULL)");
   const insert=db.prepare("INSERT INTO mensor_history_v1(digest,packed) VALUES(?,?) ON CONFLICT(digest) DO NOTHING");
   const select=db.prepare("SELECT packed FROM mensor_history_v1 WHERE digest=?");
+  // Bound retained history by serialized bytes as well as the number of segments.
+  const cacheLimit=1024*1024;
+  const decoded=new Map<string,{packed:string;size:number;part:Part}>();
+  let cachedBytes=0;
   function unpack(segment:Segment,encoded?:string):Part{
     const row=encoded===undefined?select.get(segment.digest):{packed:encoded};
     if(!row||typeof row!=="object"||!("packed" in row)||typeof row.packed!=="string"||
        !time(segment.size)||segment.size>limit||!time(segment.count)||!segment.count) throw mismatch();
+    const cached=decoded.get(segment.digest);
+    if(cached&&cached.packed===row.packed){
+      if(cached.size!==segment.size||cached.part.receipts.length!==segment.count) throw mismatch();
+      return cached.part;
+    }
     const raw=inflateRawSync(Buffer.from(row.packed,"base64"),{maxOutputLength:segment.size});
     const text=raw.toString("utf8");
     if(raw.length!==segment.size||digest(text)!==segment.digest) throw mismatch();
     const part:Part=JSON.parse(text);
     if(part.receipts.length!==segment.count||part.patches.length!==segment.count) throw mismatch();
+    const cost=segment.size+row.packed.length;
+    if(!cached&&cost<=cacheLimit){
+      if(decoded.size>=256||cachedBytes+cost>cacheLimit){
+        decoded.clear();
+        cachedBytes=0;
+      }
+      decoded.set(segment.digest,{packed:row.packed,size:segment.size,part:immutable(part)});
+      cachedBytes+=cost;
+    }
     return part;
   }
   const statements=new Map<number,ReturnType<Database["prepare"]>>();
