@@ -325,6 +325,18 @@ async function assessRevision(revision:Revision,supplied:Review,trust:Trust,part
     }
   }
   if(observation && observation.expiresAt<=Date.now()) reasons.add("stale-observation");
+  const {deployment,rollout,routing,status,reasons:reviewReasons}=
+    assessRouting(revision,observation,ids,partial,{blocked,reasons});
+  const body={schemaVersion:2,deployment,rollout,transfers,succession,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
+    observationId,expiresAt:observation?.expiresAt??null,policy,scope:partial?"provider-deployment":"deployment-and-recovery",
+    status,reasons:reviewReasons,proofs};
+  return immutable({review:{...body,reviewId:await hash(body)},manifest:routing,baseline:before.snapshot.manifest});
+}
+
+function assessRouting(revision:Revision,observation:Observation|undefined,ids:ReadonlySet<string>,partial:boolean,
+  checks:{blocked:boolean;reasons:ReadonlySet<string>}){
+  let blocked=checks.blocked;
+  const reasons=new Set(checks.reasons);
   const cross=observation?.cross??[];
   if(new Set(cross.map(r=>r.action)).size!==cross.length||cross.some(r=>!ids.has(r.action)))
     throw new TypeError("Invalid cross-generation observation coverage.");
@@ -352,16 +364,16 @@ async function assessRevision(revision:Revision,supplied:Review,trust:Trust,part
         gaps.some(g=>g.startsWith(row.action+":"))) reasons.add(row.action+":missing-retained-route");
     }
   }
-  const fullStatus=blocked?"blocked":reasons.size?"hold":"checks-passed";
+  const status=()=>blocked?"blocked":reasons.size?"hold":"checks-passed";
+  const fullStatus=status();
   if(!partial&&bindings&&proof&&proof.forward.length!==bindings.forward.length) reasons.add("use-partial-deployment");
   const deployment=bindings&&proof?{fullStatus,providerDigest:bindings.digest,dependencies:bindings.dependencies,
     routes:bindings.routes,forward:proof.forward,rollback:proof.rollback}:null;
-  const rollout={...revision.rollout,gaps,ready:!blocked&&!reasons.size&&!gaps.length};
-  const routing=blocked||reasons.size?before.snapshot.manifest:after.snapshot.manifest;
-  const body={schemaVersion:2,deployment,rollout,transfers,succession,routing:{buildId:routing.buildId,generation:routing.project.generation},releaseId,context:marker.context,environment,observer:trust.observer,
-    observationId,expiresAt:observation?.expiresAt??null,policy,scope:partial?"provider-deployment":"deployment-and-recovery",
-    status:blocked?"blocked":reasons.size?"hold":"checks-passed",reasons:[...reasons],proofs};
-  return immutable({review:{...body,reviewId:await hash(body)},manifest:routing,baseline:before.snapshot.manifest});
+  const finalStatus=status();
+  const approved=finalStatus==="checks-passed";
+  const rollout={...revision.rollout,gaps,ready:approved&&!gaps.length};
+  const routing=(approved?revision.after:revision.before).snapshot.manifest;
+  return {deployment,rollout,routing,status:finalStatus,reasons:[...reasons]};
 }
 
 export function createProjectAnalyzer(mode:AnalysisMode="shadow"){

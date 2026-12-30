@@ -1889,6 +1889,11 @@ test("partial providers require signed full coverage and reverse dependent group
   assert.equal(decision.routing.length,12);
   for(const row of decision.routing) assert.equal(row.side,row.group==="tracking"?"baseline":"current");
   assert.equal((await reviewRelease(source,baseline,partial,trust)).status,"hold");
+  const heldRouting=await selectRouting(source,baseline,partial,trust);
+  assert.equal(heldRouting.review.deployment.fullStatus,"checks-passed");
+  assert.ok(heldRouting.review.reasons.includes("use-partial-deployment"));
+  assert.equal(heldRouting.review.rollout.ready,false);
+  assert.deepEqual(heldRouting.manifest,heldRouting.baseline);
   assert.equal((await assess(await signed(observation))).status,"hold");
   for(const [change,status] of [
     [p=>p.routes.pop(),"hold"],
