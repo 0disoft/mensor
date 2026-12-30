@@ -1,4 +1,5 @@
 const advice={
+  "expansion.registry":"Check the approved release, independent workloads, signing keys and scenario forms in MENSOR_CONSUMERS_FILE.",
   "expansion.hold":"Check the trusted consumer pair, scenario coverage and rejected evidence in the JSON report.",
   "expansion.incident":"Resolve lost edits, duplicate confirmations or false approvals before expansion.",
   "trust.consumers":"Supply a trusted consumer-registry-v1 file outside the project.",
@@ -26,6 +27,7 @@ const advice={
   "observation.missing":"Collect a signed observation for this release.",
   "observation.foreign":"Recollect evidence with the expected release, observer, environment and route order.",
   "observation.stale":"Check clock alignment and collect a fresh observation.",
+  "observation.providers":"Collect complete signed provider coverage for both directions, including groups outside the selected subset.",
   "observation.coverage":"Check the observed actions, evidence digests and provider coverage.",
   "rollout.gap":"Check both routing directions and the forms that require re-entry.",
   "review.hold":"Resolve missing evidence and ownership decisions before proceeding.",
@@ -53,7 +55,7 @@ export async function at<T>(location:Location,code:Code,run:()=>Promise<T>){
 export function explanation(command:string,usage:string,exit:number,code:Code,location:Location){
   return {schemaVersion:1,command,exitCode:exit,approved:false,
     status:["passed","blocked","hold","error"][exit],code,location,detail:advice[code],
-    next:"mensor "+command+" "+usage};
+    next:"mensor "+command+" "+usage+(code==="impact.unverified"?" EVIDENCE":"")};
 }
 
 export function reviewProblem(reasons:string[],blocked:boolean):[Code,Location]{
@@ -63,6 +65,7 @@ export function reviewProblem(reasons:string[],blocked:boolean):[Code,Location]{
   if(reasons.includes("stale-observation")) return ["observation.stale","EVIDENCE"];
   if(reasons.includes("missing-trusted-registry")) return ["trust.providerMissing","MENSOR_PROVIDERS_FILE"];
   if(reasons.includes("missing-trusted-observation")) return ["observation.missing","EVIDENCE"];
+  if(reasons.includes("missing-provider-observation")) return ["observation.providers","EVIDENCE"];
   if(reasons.includes("static-manual")) return ["contract.manual","PROJECT"];
   if(reasons.some(r=>r.endsWith(":unobserved")||r.endsWith(":missing-evidence")||r.startsWith("missing-role:")))
     return ["observation.coverage","EVIDENCE"];

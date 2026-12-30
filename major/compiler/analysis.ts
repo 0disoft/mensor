@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
 import {doctor,type Graph} from "@0disoft/typehtml/v4";
-import {releaseInfo,compileAction,compileManifest,compileForInspection,immutable,recompileManifest,renderForm,validateProject,validProviders,
+import {releaseInfo,compileAction,compileManifest,compileForInspection,immutable,renderForm,validateProject,validProviders,
   type Entry,type Project,type Manifest,type ProviderRegistry} from "@0disoft/mensor-contract";
 
 type Diagnostic={action:string;source:string;code:string};
@@ -16,11 +16,22 @@ async function inspectPost(entry:Entry,graph:Graph):Promise<StaticUnit>{
   if(!report.actions.includes(entry.planId)) diagnostics.push({action,source:"mensor",code:"unbound-template"});
   return {template,diagnostics};
 }
-async function inspectAll(project:Project){
+async function inspectCompiled(project:Project,reuse?:{prior:Manifest;dirty:ReadonlySet<string>;previous:Analysis;hits:string[]}){
   const units=new Map<string,StaticUnit>();
   const manifest=await compileForInspection(project,async(entry,graph)=>{
     units.set(entry.action.persistentId,await inspectPost(entry,graph));
-  });
+  },reuse);
+  if(reuse){
+    for(const entry of manifest.actions){
+      const id=entry.action.persistentId;
+      if(reuse.dirty.has(id)||units.has(id)) continue;
+      reuse.hits.push(id);
+      if(entry.action.kind==="post")
+        units.set(id,{template:reuse.previous.snapshot.templates[id]!,diagnostics:[]});
+    }
+    for(const d of reuse.previous.report.diagnostics)
+      if(!reuse.dirty.has(d.action)) units.get(d.action)?.diagnostics.push(d);
+  }
   return inspect(manifest,units);
 }
 async function inspect(manifest:Manifest,reuse?:Map<string,StaticUnit>){
@@ -69,7 +80,8 @@ function dependencies(project:Project,scope:AnalysisScope){
   const groups=new Map<string,string[]>();
   for(const feature of project.features) for(const a of feature.actions){
     const id=a.persistentId,custom=reads[id];
-    if(!Object.hasOwn(reads,id)||!Array.isArray(custom)||custom.some(k=>!fields.has(k))) return;
+    if(!Object.hasOwn(reads,id)||!Array.isArray(custom)) return;
+    for(const field of custom) if(!fields.has(field)) return;
     for(const key of [...a.fields.map(f=>f.id),...custom]){
       const readers=reverse.get(key)??new Set<string>();
       readers.add(id);
@@ -105,10 +117,12 @@ function invalidate(previous:Index,next:Index){
 export function analysisSession(mode:AnalysisMode){
   let last:{index:Index;result:Analysis}|undefined;
   let busy=false,disabled=false;
-  function clear(){last=undefined;}
+  let generation=0;
+  function clear(){generation++;last=undefined;}
   async function run(source:unknown,context:AnalysisScope){
     if(busy) throw new Error("Analysis already in progress.");
     busy=true;
+    const started=generation;
     try{
       const project=validateProject(source);
       const index=dependencies(project,structuredClone(context));
@@ -121,7 +135,7 @@ export function analysisSession(mode:AnalysisMode){
       let fallback=mode==="auto"&&dirty&&index&&dirty.size*4>index.units.size*3?"high-invalidation":reason;
       if(!fallback&&dirty&&last){
         const previous=last.result;
-        const {manifest,templates}=previous.snapshot;
+        const {manifest}=previous.snapshot;
         // Empty invalidation alone does not cover generation, removals or ordering.
         if(mode==="auto"&&!dirty.size&&isDeepStrictEqual(project,manifest.project)&&
           JSON.stringify(project)===JSON.stringify(manifest.project)){
@@ -129,16 +143,7 @@ export function analysisSession(mode:AnalysisMode){
           reused=manifest.actions.map(e=>e.action.persistentId);
           return immutable({result:previous,stats:{checked,reused,fallback,mode}});
         }
-        const next=await recompileManifest(project,manifest,dirty);
-        const reuse=new Map<string,StaticUnit>();
-        for(const entry of next.actions){
-          const id=entry.action.persistentId;
-          if(dirty.has(id)) continue;
-          reused.push(id);
-          if(entry.action.kind==="post") reuse.set(id,{template:templates[id]!,diagnostics:[]});
-        }
-        for(const d of previous.report.diagnostics) reuse.get(d.action)?.diagnostics.push(d);
-        result=await inspect(next,reuse);
+        result=await inspectCompiled(project,{prior:manifest,dirty,previous,hits:reused});
         if(mode==="shadow"){
           const reference=await analyzeProject(project);
           if(!isDeepStrictEqual(reference,result)){
@@ -150,9 +155,9 @@ export function analysisSession(mode:AnalysisMode){
         }
       }else{
         last=undefined;
-        result=mode==="auto"?await inspectAll(project):await analyzeProject(project);
+        result=mode==="auto"?await inspectCompiled(project):await analyzeProject(project);
       }
-      last=index&&!disabled?{index,result}:undefined;
+      last=started===generation&&index&&!disabled?{index,result}:undefined;
       const hits=new Set(reused);
       const checked=result.snapshot.manifest.actions.map(e=>e.action.persistentId).filter(id=>!hits.has(id));
       return immutable({result,stats:{checked,reused,fallback,mode}});

@@ -46,7 +46,7 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
     coverage.set(c.id,{normal:0,hold:0,block:0,recovery:0});
   }
   const runs=new Set<string>(),artifacts=new Set<string>();
-  const candidates:{file:number;consumer:string;scenario:Scenario;expiresAt:number;line:string}[]=[];
+  const candidates:{file:number;consumer:string;scenario:Scenario;expiresAt:number;runId:string;provider:string;receipt:string;line:string}[]=[];
   let incidents=false;
   async function inspect(file:number,value:unknown){
     if(!validExternalRun(value)) return "invalid-external-run";
@@ -71,12 +71,8 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
     if(p.expected!==decisions[p.scenario]||p.observed!==p.expected) return "unexpected-decision";
     const restore=p.restoreEvidence;
     if(restore.before!==restore.after) return "restore-mismatch";
-    if(runs.has(p.runId)||artifacts.has(p.providerEvidence)||artifacts.has(restore.receipt)||
-      p.providerEvidence===restore.receipt) return "duplicate-run-or-evidence";
-    runs.add(p.runId);
-    artifacts.add(p.providerEvidence);
-    artifacts.add(restore.receipt);
-    candidates.push({file,consumer:p.consumer,scenario:p.scenario,expiresAt:p.expiresAt,line:csv?csvRow(p):""});
+    candidates.push({file,consumer:p.consumer,scenario:p.scenario,expiresAt:p.expiresAt,
+      runId:p.runId,provider:p.providerEvidence,receipt:restore.receipt,line:csv?csvRow(p):""});
     return;
   }
   if(!issues.size){
@@ -92,6 +88,13 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
   let credited=0;
   for(const run of candidates){
     if(run.expiresAt<=now){rejected.push({file:run.file,reason:"expired"});continue;}
+    if(runs.has(run.runId)||artifacts.has(run.provider)||artifacts.has(run.receipt)||run.provider===run.receipt){
+      rejected.push({file:run.file,reason:"duplicate-run-or-evidence"});
+      continue;
+    }
+    runs.add(run.runId);
+    artifacts.add(run.provider);
+    artifacts.add(run.receipt);
     const counts=coverage.get(run.consumer)!;
     if(counts[run.scenario]++<3) credited++;
     if(csv) rows.push(run.line);
@@ -101,6 +104,6 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
   const status=incidents?"blocked":issues.size?"hold":"eligible";
   const report={schemaVersion:1,scope:"expansion",releaseId,approved:false,status,credited,required:24,
     submitted:files.length,coverage:Array.from(coverage,([consumer,counts])=>({consumer,counts})),
-    issues:[...issues],rejected};
+    issues:[...issues],rejected:rejected.sort((a,b)=>a.file-b.file)};
   return {report,csv:rows.join("\r\n")+"\r\n"};
 }

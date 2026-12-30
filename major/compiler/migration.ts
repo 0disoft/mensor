@@ -1,10 +1,11 @@
-import { defineForm,formProps,hash,type Definition } from "@0disoft/typehtml/v4";
+import { buildManifest,defineForm,formProps,hash,type Definition } from "@0disoft/typehtml/v4";
 import {immutable,compileManifest,validateProject,type Action,type Field} from "@0disoft/mensor-contract";
 
 export interface MigrationInput {
   definition:Definition;
-  link:{format:string;contractDigest:string;build:string;formId:string;
-    actions:readonly {actionId:string;persistentId:string|null;actionDigest:string;path:string;method:string;reasons:readonly string[]}[]};
+  link:{format:string;source?:string;contractDigest:string;build:string;formId:string;
+    actions:readonly {actionId:string;persistentId:string|null;actionDigest:string;path:string;method:string;reasons:readonly string[];
+      fields?:readonly {wireName:string;logicalName:string;type:string;required:boolean}[]}[]};
   report:{schemaVersion:number;status:string;analysisId:string;
     actions:readonly {persistentId:string;path:string;state:string}[]};
   reviewed:{build:string;analysisId:string;feature:string;generation:number;retired:string[];
@@ -39,8 +40,15 @@ async function inspectMigration({definition,link,report,reviewed}:MigrationInput
   const review:string[]=[];
   if(link.format!=="mensor-typehtml/1"||link.formId!==definition.id||link.contractDigest!==graph.digest)
     review.push("contract-mismatch");
-  if(link.build!==reviewed.build) review.push("build-mismatch");
-  if(report.schemaVersion!==4||report.status!=="passed"||!report.analysisId||report.analysisId!==reviewed.analysisId)
+  try{
+    const manifest=buildManifest(graph,link.build);
+    if(link.source!==undefined&&link.source!==manifest.format) review.push("manifest-mismatch");
+    if(link.build!==reviewed.build) review.push("build-mismatch");
+  }catch(cause){
+    if(!(cause instanceof TypeError)) throw cause;
+    review.push("build-mismatch");
+  }
+  if(report.schemaVersion!==4||report.status!=="passed"||typeof report.analysisId!=="string"||!report.analysisId.trim()||report.analysisId!==reviewed.analysisId)
     review.push("report-mismatch");
   if(bindings.length!==plans.length||link.actions.length!==bindings.length||
     owners.size!==bindings.length) review.push("incomplete-mappings");
@@ -60,8 +68,18 @@ async function inspectMigration({definition,link,report,reviewed}:MigrationInput
     const proof=binding?proofs.get(binding.persistentId)??[]:[];
     if(!binding) checks.push(matches.length?"duplicate-binding":"missing-binding");
     if(!old||old.persistentId!==binding?.persistentId||old.actionDigest!==plan.digest||
-      old.method!=="POST"||old.path!==formProps(plan).action||old.reasons.some(reason=>reason!=="edit-patch"))
+      old.method!=="POST"||old.path!==formProps(plan).action||!Array.isArray(old.reasons)||
+      (plan.documentScope?old.reasons.length!==1||old.reasons[0]!=="edit-patch":old.reasons.length!==0))
       checks.push("link-mismatch");
+    if(old?.fields!==undefined){
+      const linked=old.fields;
+      if(!Array.isArray(linked)||linked.length!==Object.keys(plan.schema).length||
+        new Set(linked.map(f=>f?.wireName)).size!==linked.length||Array.from(linked).some(f=>{
+          const node=f&&Object.hasOwn(plan.schema,f.wireName)?plan.schema[f.wireName]:undefined;
+          return !node||node.type!==f.type||node.name!==f.logicalName||
+            ("required" in node&&!!node.required)!==f.required;
+        })) checks.push("link-fields-mismatch");
+    }
     if(proof.length!==1||proof[0]!.path!==old?.path||proof[0]!.state!=="verified") checks.push("unverified-action");
     if(plan.multipart) unsupported.push("multipart");
     if(plan.validationVersion) unsupported.push("custom-validation");
@@ -132,16 +150,18 @@ async function inspectMigration({definition,link,report,reviewed}:MigrationInput
 
 // Eligibility is for the unsigned migration only. No project or route escapes preflight.
 export async function preflightMigration(input:MigrationInput){
-  return immutable(structuredClone((await inspectMigration(input)).report));
+  const {report}=await inspectMigration(structuredClone(input));
+  return immutable(report);
 }
 export type MigrationPreflight=Awaited<ReturnType<typeof preflightMigration>>;
 
 export async function migrateReviewed(input:MigrationInput){
-  const {prepared,error}=await inspectMigration(input);
+  const snapshot=structuredClone(input);
+  const {prepared,error}=await inspectMigration(snapshot);
   if(!prepared) throw error??new TypeError("Shared legacy forms require an explicit ownership review.");
   const {project,manifest,source}=prepared;
   return {status:"manual",approved:false,project,source,
     routes:manifest.actions.map(({action,transport})=>({persistentId:action.persistentId,
-      previous:input.link.actions.find(a=>a.persistentId===action.persistentId)!.path,next:transport.action})),
+      previous:snapshot.link.actions.find(a=>a.persistentId===action.persistentId)!.path,next:transport.action})),
     required:["compare-wire-bytes","review-ownership","verify-deployment-and-rollback"]};
 }

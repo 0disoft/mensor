@@ -427,6 +427,13 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       await assert.rejects(cached.review(source,baseline,forged,trust,scope),/signature/);
       const auto=createProjectAnalyzer("auto");
       await auto.review(source,baseline,approved,trust,scope);
+      const underway=auto.review(source,baseline,approved,trust,scope);
+      auto.clear();
+      await underway;
+      const fresh=await auto.review(source,baseline,approved,trust,scope);
+      assert.equal(fresh.stats.before.fallback,"cold");
+      assert.equal(fresh.stats.after.fallback,"cold");
+      assert.deepEqual(fresh.stats.templateHits,[]);
       const hit=await auto.review(source,baseline,approved,trust,scope);
       assert.deepEqual(hit.review,pass);
       assert.deepEqual(hit.stats.templateHits,[post.persistentId]);
@@ -657,6 +664,44 @@ async function refused(input,status){
   await assert.rejects(migrateReviewed(input),TypeError);
   return report;
 }
+
+test("migration requires real build and analysis identifiers and reads a single input snapshot",async()=>{
+  for(const blank of ["","  ",undefined]){
+    const input=await legacyInput(singlePost);
+    input.link.build=input.reviewed.build=blank;
+    input.report.analysisId=input.reviewed.analysisId=blank;
+    const report=await refused(input,"review-required");
+    assert.deepEqual(report.review,["build-mismatch","report-mismatch"]);
+  }
+  const input=await legacyInput(singleEdit);
+  const draft=migrateReviewed(input),preview=preflightMigration(input);
+  input.link.actions[0].path="/changed";
+  input.reviewed.bindings[0].provider="different";
+  assert.equal((await preview).status,"eligible");
+  assert.deepEqual(await draft,await migrateReviewed(await legacyInput(singleEdit)));
+});
+
+test("TypeHTML export metadata must agree with the compiled form before migration",async()=>{
+  for(const definition of [singlePost,singleEdit]){
+    const input=await legacyInput(definition);
+    const row=input.link.actions[0];
+    input.link.source="typehtml-manifest/3";
+    row.fields=[{wireName:"f17",logicalName:"qty",type:"integer",required:true}];
+    assert.equal((await preflightMigration(input)).status,"eligible");
+    row.fields[0].required=false;
+    assert.ok((await refused(input,"review-required")).actions[0].review.includes("link-fields-mismatch"));
+    const staleFields=row.fields;
+    row.fields=Array(1);
+    assert.ok((await refused(input,"review-required")).actions[0].review.includes("link-fields-mismatch"));
+    row.fields=staleFields;
+    row.fields[0].required=true;
+    row.reasons=definition===singlePost?["edit-patch"]:[];
+    assert.ok((await refused(input,"review-required")).actions[0].review.includes("link-mismatch"));
+  }
+  const stale=await legacyInput(singlePost);
+  stale.link.source="typehtml-manifest/2";
+  assert.ok((await refused(stale,"review-required")).review.includes("manifest-mismatch"));
+});
 
 test("preflight lists every shared action and awaits ownership without splitting",async()=>{
   const input=await legacyInput({...singlePost,actions:{save:singlePost.actions.save,
@@ -1199,7 +1244,11 @@ test("impact traces split, merge, deletion and incompatible POST without treatin
     assert.equal(await runCli([...prefix,"impact","impact-current.json","impact-base.json"],s=>output+=s,assert.fail),2);
     const body=JSON.parse(output);
     assert.equal(body.approved,false);
-    if(prefix.length){assert.equal(body.code,"impact.unverified");continue;}
+    if(prefix.length){
+      assert.equal(body.code,"impact.unverified");
+      assert.equal(body.next,"mensor impact PROJECT BASELINE EVIDENCE");
+      continue;
+    }
     const [tab,draft]=body.features[0].groups[0].actions;
     assert.equal(tab.existingTabPost,"reenter");
     assert.equal(tab.rollbackPost,"reenter");
@@ -1665,6 +1714,11 @@ test("auto selects by the affected set and refreshes its cache after a full pass
   const cold=await session.analyze(project,scope);
   assert.equal(cold.stats.fallback,"cold");
   assert.deepEqual(cold.result,await analyzeProject(project));
+  const pending=createProjectAnalyzer("auto");
+  const inflight=pending.analyze(project,scope);
+  pending.clear();
+  await inflight;
+  assert.equal((await pending.analyze(project,scope)).stats.fallback,"cold");
   const unchanged=await session.analyze(structuredClone(project),scope);
   assert.equal(unchanged.result,cold.result);
   assert.deepEqual(unchanged.stats.reused,ids);
@@ -1755,7 +1809,7 @@ test("static verification tracks custom reads, invalidation and independent cach
       assert.equal((await sample(project,{...scope,[key]:"different"})).fallback,"context-changed");
       assert.equal((await sample()).checked.length,3);
     }
-    for(const reads of [{},{...scope.reads,[other.persistentId]:null},{...scope.reads,[other.persistentId]:["unknown"]}]){
+    for(const reads of [{},{...scope.reads,[other.persistentId]:Array(1)},{...scope.reads,[other.persistentId]:null},{...scope.reads,[other.persistentId]:["unknown"]}]){
       const fallback=await sample(project,{...scope,reads});
       assert.equal(fallback.fallback,"unknown-reads-or-context");
       assert.equal(fallback.reused.length,0);
@@ -2073,6 +2127,14 @@ test("expansion counts only independent signed external runs and never grants de
   assert.equal(passed.body.releaseId,releaseId);
   assert.equal("routing" in passed.body,false);
   for(const row of passed.body.coverage) assert.deepEqual(row.counts,{normal:3,hold:3,block:3,recovery:3});
+  const priorRegistry=process.env.MENSOR_CONSUMERS_FILE;
+  try{
+    delete process.env.MENSOR_CONSUMERS_FILE;
+    let diagnostic="";
+    assert.equal(await runCli(["explain",...args],s=>diagnostic+=s,assert.fail),2);
+    assert.equal(JSON.parse(diagnostic).code,"trust.consumers");
+    assert.equal(JSON.parse(diagnostic).location,"MENSOR_CONSUMERS_FILE");
+  }finally{if(priorRegistry!==undefined) process.env.MENSOR_CONSUMERS_FILE=priorRegistry;}
   const csv=await run(files,registry,true);
   assert.equal(csv.exit,0);
   const lines=csv.body.trim().split("\r\n");
@@ -2091,6 +2153,12 @@ test("expansion counts only independent signed external runs and never grants de
   const short=await run(files.slice(1));
   assert.equal(short.exit,2);
   assert.equal(short.body.credited,23);
+  const expiredCopy={...records[0].payload,expiresAt:now};
+  write("expansion/expired.json",await signed(expiredCopy));
+  const renewed=await run(["expansion/expired.json",...files]);
+  assert.equal(renewed.exit,2);
+  assert.equal(renewed.body.credited,24);
+  assert.deepEqual(renewed.body.rejected,[{file:1,reason:"expired"}]);
   const duplicated=await run([...files,files[0]]);
   assert.equal(duplicated.exit,2);
   assert.equal(duplicated.body.credited,24);

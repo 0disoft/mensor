@@ -22,9 +22,10 @@ before changing versions. Install the standalone package with `npm install @0dis
 [TypeHTML](packages/typehtml/README.md) retains its package name and CLI.
 The 2.x pnpm workspace runs independently of TypeHTML. Its
 [optional connector](packages/typehtml-integration/README.md) uses reviewed IDs
-and static artifacts. The separate **3.9.0 release** under `major/` requires
-TypeHTML 4.9.0. Test the [published versions](docs/releasing/3.9.0-review.md)
-in a fresh consumer because 2.x and 3.x use the same four package names.
+and static artifacts. The approved release pairs Mensor 3.9.0 with TypeHTML 4.9.0. The
+[3.19.0 local candidate](docs/releasing/3.19.0-review.md) under `major/`
+uses the same TypeHTML version. Test the [published versions](docs/releasing/3.9.0-review.md)
+and local candidate in separate consumers because 2.x and 3.x share all four package names.
 
 ## Status
 
@@ -325,7 +326,7 @@ Report suspected vulnerabilities through the private process in
 Mensor is licensed under the Apache License, Version 2.0. See
 [LICENSE](LICENSE).
 
-## Mensor 3.0 candidate
+## Mensor 3.x guides
 
 For local evaluation of the unified order form, see the [3.0 candidate guide](docs/releasing/3.0.0.md). The default workspace still builds 2.14.0.
 
@@ -347,4 +348,6 @@ See [3.8 SQLite history](docs/releasing/3.8.0.md) for opt-in recovery journals, 
 
 See the [3.9 recovery rehearsal](docs/releasing/3.9.0.md) to replay a partial writer change, a delayed receipt and offline recovery without deploying.
 
-The [3.9 release review](docs/releasing/3.9.0-review.md) lists the local installation requirements and remaining publication and archive gates.
+The [3.9 release review](docs/releasing/3.9.0-review.md) records the published baseline.
+See the [3.19 candidate review](docs/releasing/3.19.0-review.md) for migration,
+impact analysis, queue recovery and the separate external expansion gate.

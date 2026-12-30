@@ -79,13 +79,18 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
       const {status}=result.report;
       const exit=status==="eligible"?0:status==="blocked"?1:2;
       if(csv&&!explain){out(result.csv);return exit;}
+      if(!registry) return finish(result.report,exit,"trust.consumers",env);
+      if(result.report.issues.some(issue=>["registry-release-mismatch","consumers-not-independent",
+        "invalid-consumer-key","invalid-scenario-scope"].includes(issue)))
+        return finish(result.report,exit,"expansion.registry",env);
       return finish(result.report,exit,exit===0?"checks.passed":exit===1?"expansion.incident":"expansion.hold",
-        registry?"EVIDENCE":env);
+        "EVIDENCE");
     }
     if(command==="impact"&&count===2){
       const report=await at("PROJECT","contract.transition",()=>buildImpact(project,baseline,providers?{providers}:{}));
       if(report.status==="blocked") return finish(report,1,"contract.failed",report.staticStatus.current==="failed"?"PROJECT":"BASELINE");
       if(report.providerIssues.length) return finish(report,2,"trust.providers","MENSOR_PROVIDERS_FILE");
+      if(report.manual.length) return finish(report,2,"contract.manual",report.staticStatus.current==="manual"?"PROJECT":"BASELINE");
       if(report.successionIssues.length) return finish(report,2,"contract.succession");
       return finish(report,2,"impact.unverified");
     }

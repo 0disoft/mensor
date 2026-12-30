@@ -165,8 +165,9 @@ async function assemble(input:unknown,prior?:{actions:CompiledEntry[]},dirty?:Re
 }
 export function compileManifest(input:unknown){return assemble(input);}
 // Inspect graphs as they are built without retaining them in the serialized manifest.
-export function compileForInspection(input:unknown,inspectPost:PostInspector){
-  return assemble(input,undefined,undefined,inspectPost);
+export function compileForInspection(input:unknown,inspectPost:PostInspector,
+  reuse?:{prior:Manifest;dirty:ReadonlySet<string>}){
+  return assemble(input,reuse?.prior,reuse?.dirty,inspectPost);
 }
 export function recompileManifest(input:unknown,prior:Manifest,dirty:ReadonlySet<string>){
   return assemble(input,prior,dirty);

@@ -364,12 +364,18 @@ export function createProjectAnalyzer(mode:AnalysisMode="shadow"){
   if(mode!=="shadow"&&mode!=="incremental"&&mode!=="auto") throw new TypeError("Invalid analysis mode.");
   const standalone=analysisSession(mode),current=analysisSession(mode),previous=analysisSession(mode);
   let templates=new Map<string,TemplateProof>(),busy=false,disabled=false;
+  let reviewGeneration=0;
+  function clearReview(){
+    current.clear();previous.clear();templates.clear();
+  }
   function clear(){
-    standalone.clear();current.clear();previous.clear();templates.clear();
+    reviewGeneration++;
+    standalone.clear();clearReview();
   }
   async function check(source:unknown,baseline:unknown,input:Review,trust:Trust,context:AnalysisScope,partial:boolean){
     if(busy) throw new Error("Review already in progress.");
     busy=true;
+    const started=reviewGeneration;
     try{
       const settings=structuredClone(trust);
       const scope=structuredClone(context);
@@ -395,7 +401,10 @@ export function createProjectAnalyzer(mode:AnalysisMode="shadow"){
         (reference??candidateResult).review;
       return immutable({review,stats:{before:before.stats,after:after.stats,templateHits:cache.hits,equivalent}});
     }catch(error){clear();throw error;}
-    finally{busy=false;}
+    finally{
+      if(started!==reviewGeneration) clearReview();
+      busy=false;
+    }
   }
   return {
     analyze:standalone.run,clear,
