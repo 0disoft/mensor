@@ -39,9 +39,10 @@ export async function buildRevision(source:unknown,baseline:unknown,registry?:Pr
   return (await prepareRevision(source,baseline,registry)).revision;
 }
 async function prepareRevision(source:unknown,baseline:unknown,registry?:ProviderRegistry){
+  const candidate=structuredClone(source),providers=structuredClone(registry);
   const before=await analyzeProject(baseline);
-  const after=await analyzeProject(source);
-  return composeRevision(before,after,registry);
+  const after=await analyzeProject(candidate);
+  return composeRevision(before,after,providers);
 }
 function transitionError(message:string){
   return Object.assign(new TypeError(message),{mensorCode:"contract.transition"});
@@ -205,8 +206,9 @@ export async function buildImpact(source:unknown,baseline:unknown,options:{provi
 async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,partial:boolean,cache?:Reuse){
   const supplied=structuredClone(input);
   assertReview(supplied);
-  const revision=cache?.revision??await buildRevision(source,baseline,trust.providers);
-  return assessRevision(revision,supplied,trust,partial,cache);
+  const settings=cache?trust:structuredClone(trust);
+  const revision=cache?.revision??await buildRevision(source,baseline,settings.providers);
+  return assessRevision(revision,supplied,settings,partial,cache);
 }
 async function assessRevision(revision:Revision,supplied:Review,trust:Trust,partial:boolean,cache?:Reuse){
   const {releaseId,marker,before,after}=revision;
