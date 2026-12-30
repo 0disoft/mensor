@@ -23,23 +23,29 @@ async function read(file:string,location:Location){
 }
 
 export async function runCli(args:string[],out:(text:string)=>void,err:(text:string)=>void){
+  const result=await evaluate(args);
+  const write=result.stderr?err:out;
+  await write(result.text);
+  return result.exit;
+}
+
+async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:boolean}>{
   const explain=args[0]==="explain";
   const [command,...paths]=explain?args.slice(1):args;
-  if(!explain&&command==="--version"){out(releaseInfo.compiler+"\n");return 0;}
-  if(command==="--help"){out(explain?explainHelp:help);return 0;}
+  if(!explain&&command==="--version") return {text:releaseInfo.compiler+"\n",exit:0};
+  if(command==="--help") return {text:explain?explainHelp:help,exit:0};
   const aggregate=command==="expansion";
   const csv=aggregate&&paths[2]==="--csv";
   const count=aggregate?2:command==="review"||command==="rollout"||command==="providers"||
     (command==="impact"&&paths.length===3)?3:command==="release"||command==="impact"?2:1;
   if(!command||(aggregate?paths.length<2||paths.some((p,i)=>p.startsWith("--")&&!(csv&&i===2)):paths.length!==count)||
     !["expansion","check","compile","release","impact","review","rollout","providers"].includes(command)){
-    err(explain?explainHelp:help);return 3;
+    return {text:explain?explainHelp:help,stderr:true,exit:3};
   }
   const usage=aggregate?"PROJECT BASELINE [RUN.json ...]":["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
   const finish=(value:unknown,exit:number,code:Code="checks.passed",location:Location="PROJECT",pointer?:string)=>{
     const body=explain?{...explanation(command,usage,exit,code,location),pointer}:value;
-    out(JSON.stringify(body,null,2)+"\n");
-    return exit;
+    return {text:JSON.stringify(body,null,2)+"\n",exit};
   };
   async function projectFile(path:string,location:"PROJECT"|"BASELINE"){
     const value=await read(path,location);
@@ -78,7 +84,7 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
       const result=await expansion(revision,registry,paths.slice(csv?3:2),file=>read(file,"EVIDENCE"),csv);
       const {status}=result.report;
       const exit=status==="eligible"?0:status==="blocked"?1:2;
-      if(csv&&!explain){out(result.csv);return exit;}
+      if(csv&&!explain) return {text:result.csv,exit};
       if(!registry) return finish(result.report,exit,"trust.consumers",env);
       if(result.report.issues.some(issue=>["registry-release-mismatch","consumers-not-independent",
         "invalid-consumer-key","invalid-scenario-scope"].includes(issue)))

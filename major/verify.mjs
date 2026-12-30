@@ -89,6 +89,24 @@ test("closed v3 declarations, identity and release boundaries",async()=>{
   assert.equal(run("check","legacy.json").status,3);
 });
 
+test("CLI output failures propagate once without a second input diagnostic",async()=>{
+  const failure=new Error("output unavailable");
+  const candidate="output-candidate.json";
+  writeFileSync(candidate,JSON.stringify({...order,generation:order.generation+1}));
+  for(const args of [["check","order.json"],["explain","check","order.json"],
+    ["expansion",candidate,"order.json","--csv"]]){
+    const writes=[];
+    await assert.rejects(runCli(args,text=>{
+      writes.push(text);
+      if(writes.length===1) throw failure;
+    },assert.fail),error=>error===failure);
+    assert.equal(writes.length,1);
+    if(args.includes("--csv")) assert.match(writes[0],/^consumer,/);
+    else assert.equal(JSON.parse(writes[0]).status,"passed");
+  }
+  await assert.rejects(runCli(["check","order.json"],async()=>{throw failure;},assert.fail),error=>error===failure);
+});
+
 test("explain separates input, contract and trust failures without echoing sensitive inputs",async()=>{
   const token="private_form_value_9204";
   const path="private-file-9204.json";
