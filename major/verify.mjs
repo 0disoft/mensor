@@ -1087,6 +1087,16 @@ test("names never revive retired identities or authorize a wire collision",async
   a.fields[0].id="count";
   const replaced=await buildRevision(source,order);
   assert.deepEqual(replaced.moves,{created:[a.persistentId],retired:[post.persistentId],rows:[]});
+  const retired=Array.from({length:4096-source.retired.length},(_,i)=>"retired"+i);
+  const previous={...order,retired};
+  const candidate={...source,retired:[...retired].reverse().concat(source.retired)};
+  const full=await buildRevision(candidate,previous);
+  assert.deepEqual(full.moves,replaced.moves);
+  assert.deepEqual(full.after.snapshot.manifest.project.retired,candidate.retired);
+  await assert.rejects(buildRevision({...candidate,retired:candidate.retired.slice(1)},previous),
+    new RegExp("Retired identity omitted: "+retired.at(-1)+"$"));
+  await assert.rejects(buildRevision({...candidate,retired:candidate.retired.slice(0,-1)},previous),
+    /Unreviewed identity loss or reuse: quantity$/);
   await assert.rejects(buildRevision({...order,generation:3},source),/Retired identity/);
   const base=structuredClone(order);
   base.features[0].actions[0].fields.push({...post.fields[0],id:"extra",name:"extraQty",wire:"f18"});

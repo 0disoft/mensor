@@ -51,9 +51,10 @@ async function composeRevision(before:Analysis,after:Analysis,registry?:Provider
   const left=before.snapshot.manifest,right=after.snapshot.manifest;
   if(right.project.generation<=left.project.generation) throw transitionError("Expected a newer writer generation.");
   const previous=inventory(left.project),current=inventory(right.project);
-  for(const id of left.project.retired) if(!right.project.retired.includes(id)) throw transitionError("Retired identity omitted: "+id);
+  const retired=new Set(right.project.retired);
+  for(const id of left.project.retired) if(!retired.has(id)) throw transitionError("Retired identity omitted: "+id);
   for(const [id,owner] of previous){
-    if(current.has(id)?current.get(id)!==owner:!right.project.retired.includes(id))
+    if(current.has(id)?current.get(id)!==owner:!retired.has(id))
       throw transitionError("Unreviewed identity loss or reuse: "+id);
   }
   const start=left.actions.map(route),target=right.actions.map(route);
