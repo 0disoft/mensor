@@ -3,7 +3,7 @@ import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
 import {runCli} from "@0disoft/mensor-cli";
 import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
 import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
-import {observeProviders,reviewDeployment} from "@0disoft/mensor-compiler";
+import {observeProviders,observeProvidersWithin,reviewDeployment} from "@0disoft/mensor-compiler";
 import {branchReceipts,createSuccessionRuntime,operationId,sqliteClaims} from "@0disoft/mensor-reference-runtime";
 import {prepareQueueTransfer} from "@0disoft/mensor-reference-runtime/handoff";
 import {createRolloutRuntime} from "@0disoft/mensor-reference-runtime/rollout";
@@ -364,6 +364,7 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(releaseId,await hash(marker));
   assert.equal(validate({...marker,compiler:"3.12.0"}),true);
   assert.equal(validate({...marker,compiler:"3.13.0"}),true);
+  assert.equal(validate({...marker,compiler:"3.14.0"}),true);
   assert.equal(validate({...marker,compiler:"3.11.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0"}),true);
   assert.equal(validate({...marker,compiler:"3.10.0",context:{...marker.context,policy:"mensor-3.8.0"}}),false);
@@ -1415,6 +1416,66 @@ async function registryFor(revision,dependencies=[]){
   return {schemaVersion:1,bindings,dependencies};
 }
 
+test("bounded provider reads separate timeouts, late replies, cancellation and invalid ownership from proofs",async()=>{
+  const source={...order,generation:2};
+  const registry=await registryFor(await buildRevision(source,order));
+  const {providers}=await buildRevision(source,order,registry);
+  const groups=providers.policy.forward;
+  const run=(probe,options={timeoutMs:2000})=>observeProvidersWithin(providers,groups,probe,options);
+  for(const timeoutMs of [0,-1,0.5,Infinity,2147483648])
+    await assert.rejects(run(assert.fail,{timeoutMs}),RangeError);
+  const pre=new AbortController();
+  pre.abort();
+  const cancelled=await run(assert.fail,{timeoutMs:2000,signal:pre.signal});
+  assert.equal(cancelled.status,"cancelled");
+  assert.equal(cancelled.diagnostic.completed,0);
+  let calls=0,late,child;
+  const timed=await run((row,signal)=>{
+    calls++;
+    child=signal;
+    return new Promise(resolve=>{late=()=>resolve([row]);});
+  },{timeoutMs:100});
+  assert.equal(timed.status,"timeout");
+  assert.equal(child.aborted,true);
+  assert.equal(timed.diagnostic.completed,0);
+  late();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(calls,1);
+  const controller=new AbortController();
+  calls=0;
+  const stopped=await run(async(row,signal)=>{
+    if(++calls===1) return [row];
+    queueMicrotask(()=>controller.abort());
+    child=signal;
+    return new Promise(()=>{});
+  },{signal:controller.signal,timeoutMs:2000});
+  assert.equal(stopped.status,"cancelled");
+  assert.equal(child.aborted,true);
+  assert.equal(stopped.diagnostic.completed,1);
+  assert.equal(calls,2);
+  for(const failed of [cancelled,timed,stopped]){
+    assert.equal("proof" in failed,false);
+    assert.equal("routes" in failed.diagnostic,false);
+  }
+  for(const [probe,expected] of [
+    [async row=>[row,row],"duplicate-owner"],
+    [async()=>[],"missing-role"],
+    [async()=>[providers.policy.routes.find(r=>r.side==="baseline")],"mismatched-provider"]
+  ]){
+    const result=await run(probe);
+    assert.equal(result.status,"invalid");
+    assert.deepEqual(result.diagnostic.issues,[expected]);
+    assert.equal("proof" in result,false);
+  }
+  const failed=await run(async()=>{throw new Error("private detail");});
+  assert.equal(failed.status,"probe-failed");
+  assert.equal(JSON.stringify(failed).includes("private detail"),false);
+  const duplicate=structuredClone(registry);
+  duplicate.bindings.push(duplicate.bindings[0]);
+  const invalid=await buildRevision(source,order,duplicate);
+  await assert.rejects(observeProvidersWithin(invalid.providers,groups,assert.fail,{timeoutMs:1000}),/ownership/);
+});
+
 test("partial providers require signed full coverage and reverse dependent groups only",async()=>{
   const baseline={...order,features:["stock","billing","search","tracking"].map((id,i)=>({version:3,id,
     actions:[{...post,persistentId:"act_0000003"+i,formId:id+"Form",path:"/"+id,atomicGroup:id,
@@ -1451,9 +1512,29 @@ test("partial providers require signed full coverage and reverse dependent group
   const fullProof=await signed({...observation,providers:full});
   assert.equal((await reviewRelease(source,baseline,fullProof,trust)).status,"checks-passed");
   const subset=await observeProviders(revision.providers,["search","stock","billing"],probe);
+  const orderOfReads=[];
+  const bounded=await observeProvidersWithin(revision.providers,subset.forward,async(row,signal)=>{
+    assert.equal(signal.aborted,false);
+    orderOfReads.push(row);
+    return probe(row);
+  },{timeoutMs:5000});
+  assert.equal(bounded.status,"complete");
+  const expected=["current","baseline"].flatMap(side=>
+    revision.marker.order[side==="current"?"forward":"rollback"].flatMap(group=>
+      routes.filter(r=>r.group===group&&r.side===side)));
+  assert.deepEqual(orderOfReads,expected);
+  assert.equal(JSON.stringify(bounded.proof),JSON.stringify(subset));
+  const invalidOrder=await observeProvidersWithin(revision.providers,[...subset.forward].reverse(),probe,{timeoutMs:5000});
+  assert.equal(invalidOrder.status,"invalid");
+  assert.ok(invalidOrder.diagnostic.issues.includes("invalid-provider-order"));
   const partial=await signed({...observation,providers:subset});
   const assess=async proof=>reviewDeployment(source,baseline,proof,trust);
   const decision=await assess(partial);
+  assert.deepEqual(await assess(await signed({...observation,providers:bounded.proof})),decision);
+  const absent=await signed(observation);
+  assert.equal((await assess(absent)).status,"hold");
+  await assert.rejects(createProviderDeployment(source,baseline,absent,trust,{}),/complete signed coverage/);
+  await assert.rejects(assess(await signed({...observation,providers:invalidOrder.diagnostic})),TypeError);
   const session=createProjectAnalyzer("incremental");
   const incremental=(input,config=trust)=>session.reviewDeployment(source,baseline,input,config,scopeFor(source));
   const automatic=createProjectAnalyzer("auto");

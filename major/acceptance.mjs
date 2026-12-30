@@ -18,14 +18,12 @@ try{
   for(const {dir,pkg} of inputs){
     verifyVersions(dir,JSON.parse(readFileSync(join(cwd,"node_modules",pkg.name,"package.json"),"utf8")));
   }
-  if(process.argv.includes("--history")){
-    copyFileSync("history-benchmark.mjs",join(cwd,"history-benchmark.mjs"));
-    copyFileSync("order.json",join(cwd,"order.json"));
-    run(process.execPath,["history-benchmark.mjs"]);
-  }else if(process.argv.includes("--benchmark")){
-    copyFileSync("benchmark.mjs",join(cwd,"benchmark.mjs"));
-    copyFileSync("order.json",join(cwd,"order.json"));
-    run(process.execPath,["benchmark.mjs"]);
+  const benchmark=process.argv.includes("--history")?"history-benchmark.mjs":
+    process.argv.includes("--providers")?"provider-benchmark.mjs":
+    process.argv.includes("--benchmark")?"benchmark.mjs":null;
+  if(benchmark){
+    for(const file of [benchmark,"order.json"]) copyFileSync(file,join(cwd,file));
+    run(process.execPath,[benchmark]);
   }else{
     for(const f of ["release-3.9.fixture.json","order.json","verify.mjs","consumer.mts","crash.mjs"]) copyFileSync(f,join(cwd,f));
     run(process.execPath,[resolve("../node_modules/@typescript/typescript6/bin/tsc6"),"--strict","--exactOptionalPropertyTypes",

@@ -3,7 +3,7 @@ import {analysisSession,analyzeProject,type Analysis,type AnalysisScope,type Ana
 export {analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
 import {providerPlan,providerIssues,type ProviderProof} from "./providers.js";
 import type {ProviderRegistry} from "@0disoft/mensor-contract";
-export {observeProviders,type ProviderRoute,type ProviderProof} from "./providers.js";
+export {observeProviders,observeProvidersWithin,type ObservationBudget,type ProviderObservation,type ProviderRoute,type ProviderProof} from "./providers.js";
 import {successionPlan,reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 export {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 import {index,compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";

@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from "node:util";
 import {hash} from "@0disoft/typehtml/v4";
 import {immutable,validProviders,type Manifest,type ProviderBinding,type ProviderRegistry} from "@0disoft/mensor-contract";
 
@@ -75,18 +76,95 @@ export async function providerPlan(previous:Manifest,current:Manifest,config?:Pr
   return {slots,policy:{digest,routes,dependencies,forward,issues:[...issues]}};
 }
 type Plan=Awaited<ReturnType<typeof providerPlan>>;
+function observationOrder(plan:Plan){
+  if(!plan.policy||plan.policy.issues.length) throw new TypeError("Resolve provider ownership first.");
+  const buckets=new Map<string,ProviderRoute[]>();
+  for(const route of plan.policy.routes){
+    const id=route.side+"/"+route.group;
+    const rows=buckets.get(id)??[];
+    rows.push(route);
+    buckets.set(id,rows);
+  }
+  return sequence(plan.policy.forward).flatMap(id=>buckets.get(id)??[]);
+}
+function sequence(groups:string[]){
+  return [...groups.map(g=>"current/"+g),...[...groups].reverse().map(g=>"baseline/"+g)];
+}
+function observationProof(forward:string[],routes:ProviderRoute[]){
+  return immutable({forward:[...forward],rollback:[...forward].reverse(),routes});
+}
+
 export async function observeProviders(plan:Plan,forward:string[],
   probe:(expected:ProviderRoute)=>Promise<ProviderRoute[]>):Promise<ProviderProof>{
-  if(!plan.policy||plan.policy.issues.length) throw new TypeError("Resolve provider ownership first.");
   const routes=[];
-  for(const side of ["current","baseline"] as const){
-    const groups=side==="current"?plan.policy.forward:[...plan.policy.forward].reverse();
-    for(const group of groups) for(const route of plan.policy.routes){
-      if(route.group===group&&route.side===side)
-        routes.push(...structuredClone(await probe(immutable({...route}))));
-    }
+  for(const route of observationOrder(plan)){
+    routes.push(...structuredClone(await probe(immutable({...route}))));
   }
-  return immutable({forward:[...forward],rollback:[...forward].reverse(),routes});
+  return observationProof(forward,routes);
+}
+
+export interface ObservationBudget {timeoutMs:number;signal?:AbortSignal}
+export type ProviderObservation=
+  | {status:"complete";proof:ProviderProof}
+  | {status:"timeout"|"cancelled"|"invalid"|"probe-failed";diagnostic:{
+      completed:number;total:number;pending:string|null;issues:string[]}};
+export async function observeProvidersWithin(plan:Plan,forward:readonly string[],
+  probe:(expected:Readonly<ProviderRoute>,signal:AbortSignal)=>Promise<readonly ProviderRoute[]>,
+  {timeoutMs,signal}:ObservationBudget):Promise<ProviderObservation>{
+  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>2147483647)
+    throw new RangeError("Expected a whole observation budget of 1 to 2147483647 ms.");
+  const deadline=performance.now()+timeoutMs;
+  const snapshot=structuredClone(plan),selected=[...forward];
+  const ordered=observationOrder(snapshot),routes:ProviderRoute[]=[];
+  const controller=new AbortController();
+  let stopped:"timeout"|"cancelled"|undefined;
+  let interrupt:(()=>void)|undefined;
+  function stop(reason:"timeout"|"cancelled"){
+    if(stopped) return;
+    stopped=reason;
+    interrupt?.();
+    controller.abort();
+  }
+  const cancel=()=>stop("cancelled");
+  function expired(){
+    if(signal?.aborted) cancel();
+    if(performance.now()>=deadline) stop("timeout");
+    return stopped;
+  }
+  function incomplete(status:"timeout"|"cancelled"|"invalid"|"probe-failed",issues:string[]=[]):ProviderObservation{
+    const pending=ordered[routes.length];
+    return immutable({status,diagnostic:{completed:routes.length,total:ordered.length,
+      pending:pending?key(pending):null,issues}});
+  }
+  const timer=setTimeout(()=>stop("timeout"),Math.max(1,Math.ceil(deadline-performance.now())));
+  signal?.addEventListener("abort",cancel,{once:true});
+  try{
+    for(const route of ordered){
+      const reason=expired();
+      if(reason) return incomplete(reason);
+      const interrupted=new Promise<null>(resolve=>{interrupt=()=>resolve(null);});
+      let rows;
+      try{
+        rows=await Promise.race([probe(immutable({...route}),controller.signal),interrupted]);
+      }catch{
+        return incomplete(expired()??"probe-failed");
+      }finally{interrupt=undefined;}
+      const late=expired();
+      if(late) return incomplete(late);
+      if(!Array.isArray(rows)||!rows.length) return incomplete("invalid",["missing-role"]);
+      if(rows.length>1) return incomplete("invalid",["duplicate-owner"]);
+      if(!isDeepStrictEqual(rows[0],route)) return incomplete("invalid",["mismatched-provider"]);
+      routes.push(structuredClone(rows[0]));
+    }
+    const proof=observationProof(selected,routes);
+    const issues=providerIssues(snapshot,proof);
+    const reason=expired();
+    if(reason) return incomplete(reason);
+    return issues.length?incomplete("invalid",issues):immutable({status:"complete",proof});
+  }finally{
+    clearTimeout(timer);
+    signal?.removeEventListener("abort",cancel);
+  }
 }
 
 export function providerIssues(plan:Plan,proof?:ProviderProof){
@@ -96,11 +174,11 @@ export function providerIssues(plan:Plan,proof?:ProviderProof){
   if(!proof) return [...issues,"missing-provider-observation"];
   const expected=new Map(policy.routes.map(r=>[key(r),r]));
   const seen=new Set<string>();
-  const sequence=[...policy.forward.map(g=>"current/"+g),...[...policy.forward].reverse().map(g=>"baseline/"+g)];
+  const positions=new Map(sequence(policy.forward).map((id,i)=>[id,i]));
   let last=-1;
   for(const actual of proof.routes){
     const id=key(actual),row=expected.get(id);
-    const step=sequence.indexOf(actual.side+"/"+actual.group);
+    const step=positions.get(actual.side+"/"+actual.group)??-1;
     if(step<last) issues.add("invalid-observation-order");
     last=step;
     if(seen.has(id)) issues.add("duplicate-owner:"+id);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.0 · local candidate
+
+[Bounded provider observations](docs/releasing/3.15.0.md) add a shared timeout and cancellation signal for ordered, read-only probes. Incomplete observations return diagnostics without a deployment proof.
+
 ## 3.14.0 · local candidate
 
 [Form impact](docs/releasing/3.14.0.md) adds the read-only `mensor impact` command and compiler `buildImpact` API. Compare existing tabs, draft recovery and rollback by feature, group and action.

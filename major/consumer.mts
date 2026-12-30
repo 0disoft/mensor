@@ -4,7 +4,7 @@ export {rehearseRecovery,type RecoveryFixture} from "@0disoft/mensor-reference-r
 export {sqliteHistory,type Retention} from "@0disoft/mensor-reference-runtime/history";
 export {createProjectAnalyzer,type AnalysisScope,type AnalysisMode} from "@0disoft/mensor-compiler";
 export {createProviderDeployment,type ProviderAdapter} from "@0disoft/mensor-reference-runtime/providers";
-export {observeProviders,reviewDeployment,type ProviderRoute} from "@0disoft/mensor-compiler";
+export {observeProviders,observeProvidersWithin,type ObservationBudget,type ProviderObservation,reviewDeployment,type ProviderRoute} from "@0disoft/mensor-compiler";
 export type {ProviderRegistry} from "@0disoft/mensor-contract";
 export {createSuccessionRuntime,operationId,sqliteClaims,type SuccessionOptions} from "@0disoft/mensor-reference-runtime";
 export {openQueueJournal,type Checkpoint} from "@0disoft/mensor-reference-runtime/queue";
