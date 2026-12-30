@@ -16,7 +16,7 @@ import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
 import {reconcileBranches,selectRouting,ownerMessage,preflightMigration,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
 import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
-import {releaseInfo,compileManifest,compileAction} from "@0disoft/mensor-contract";
+import {releaseInfo,compileManifest,compileAction,renderForm} from "@0disoft/mensor-contract";
 import {analyzeProject,parseProject,buildRevision,buildImpact,reviewRelease} from "@0disoft/mensor-compiler";
 import {createReferenceRuntime,memoryStore,sqliteStore} from "@0disoft/mensor-reference-runtime";
 import {hash,reviewEditTransition,collectRecoveryEvidence,applyPatch} from "@0disoft/typehtml/v4";
@@ -263,6 +263,23 @@ test("aborting a stalled POST cancels the reader before dispatch",async()=>{
   assert.equal(cancelled,true);
   assert.equal(request.body.locked,false);
   assert.equal(guards,0);
+});
+
+test("compiled form and plan keep the same action when the caller reuses its input",async()=>{
+  const action=structuredClone(post);
+  const first=compileAction(action,1);
+  action.path="/new";
+  action.fields[0].wire="f18";
+  const second=compileAction(action,1);
+  const [original,updated]=await Promise.all([first,second]);
+  assert.deepEqual(original.entry,await entry(post));
+  assert.deepEqual(updated.entry,await entry(action));
+  action.fields[0].wire="f19";
+  for(const [compiled,wire] of [[original,"f17"],[updated,"f18"]]){
+    assert.match(renderForm(compiled.entry,"csrf"),new RegExp('name="'+wire+'"'));
+    assert.equal(decode(compiled.plan,[{key:wire,value:"3"}]).value.qty,3);
+    assert.equal((await compileAction(compiled.entry.action,1)).plan.digest,compiled.plan.digest);
+  }
 });
 
 test("concurrent runtime initialization isolates reused registrations",async()=>{

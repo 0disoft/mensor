@@ -121,7 +121,8 @@ export interface Transport {
   method:"post";action:string;enctype:string;limits:Plan["limits"];
   codec:typeof releaseInfo.codec;unknownFields:"reject";duplicates:"reject";missing:"required-per-field";whitespace:"preserve";
 }
-export async function compileAction(a:Action,generation:number){
+export async function compileAction(input:Action,generation:number){
+  const a=structuredClone(input);
   if(!a.formId) throw new TypeError("External registration requires independent review.");
   const fields:Fields=Object.fromEntries(a.fields.map(f=>[f.wire,{
     name:f.name,type:f.type,required:f.required,
