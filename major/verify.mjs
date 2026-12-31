@@ -131,8 +131,13 @@ test("explain separates input, contract and trust failures without echoing sensi
     for(const secret of [token,path,process.cwd(),JSON.stringify(process.cwd()).slice(1,-1)])
       assert.ok(!result.stdout.includes(secret));
   }
+  assert.deepEqual((await invoke("diagnose","compile","order.json")).body.actions,[]);
   const legacyError=detail=>JSON.stringify({schemaVersion:5,status:"error",approved:false,code:"input.invalid",detail},null,2)+"\n";
   write('{"value":"'+token+'"');
+  const malformed=await invoke("diagnose","review",path,"missing.json","secret.json");
+  assert.equal(malformed.status,3);
+  assert.deepEqual(malformed.body.actions.map(a=>[a.code,a.location]),[["input.json","PROJECT"]]);
+  for(const secret of [path,token,"missing.json","secret.json"]) assert.ok(!malformed.stdout.includes(secret));
   await explain("check",[path],3,"input.json","PROJECT");
   assert.equal((await invoke("check",path)).stdout,legacyError("Check v3 schema, input files, owner and provider registries, trusted observation and proof bindings."));
   write(" ".repeat(1048577));
@@ -163,15 +168,25 @@ test("explain separates input, contract and trust failures without echoing sensi
   assert.deepEqual(JSON.parse(bin.stdout),(await invoke("explain","check",path)).body);
   assert.equal((await invoke("check",path)).stdout,JSON.stringify((await analyzeProject(external)).report,null,2)+"\n");
   await explain("compile",["order.json"],0,"checks.passed","PROJECT");
+  const manual=structuredClone(mixed);
+  for(const action of manual.features[0].actions.reverse())
+    Object.assign(action,{kind:"external",scope:null,formId:null,fields:[]});
+  write(JSON.stringify(manual));
+  const grouped=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","diagnose","check",path],{encoding:"utf8"});
+  assert.equal(grouped.status,2,grouped.stdout+grouped.stderr);
+  assert.equal(grouped.stderr,"");
+  assert.deepEqual(JSON.parse(grouped.stdout).actions.map(a=>[a.code,a.actionIds]),[
+    ["contract.manual",[post.persistentId,edit.persistentId]]
+  ]);
 });
 
-async function explainReview(args,env,expected,code,location){
+async function diagnosticRun(mode,args,env,expected){
   const settings={MENSOR_PROVIDERS_FILE:"",MENSOR_OWNERS_FILE:"",...env};
   const previous=Object.keys(settings).map(key=>[key,process.env[key]]);
   const proc={stdout:"",stderr:""};
   try{
     Object.assign(process.env,settings);
-    proc.status=await runCli(["explain",...args],s=>{proc.stdout+=s;},s=>{proc.stderr+=s;});
+    proc.status=await runCli([mode,...args],s=>{proc.stdout+=s;},s=>{proc.stderr+=s;});
   }finally{
     for(const [key,value] of previous){
       if(value===undefined) delete process.env[key];
@@ -182,12 +197,17 @@ async function explainReview(args,env,expected,code,location){
   assert.equal(proc.stderr,"");
   const body=JSON.parse(proc.stdout);
   assert.equal(body.exitCode,expected);
-  assert.equal(body.code,code);
-  assert.equal(body.location,location);
   assert.equal(body.approved,false);
-  assert.equal(body.next,"mensor "+args[0]+" PROJECT BASELINE EVIDENCE");
   for(const secret of [JSON.stringify(process.cwd()).slice(1,-1),"BEGIN PUBLIC KEY","private-file-9204","invalid-key-value","orderForm"])
     assert.ok(!proc.stdout.includes(secret));
+  return body;
+}
+
+async function explainReview(args,env,expected,code,location){
+  const body=await diagnosticRun("explain",args,env,expected);
+  assert.equal(body.code,code);
+  assert.equal(body.location,location);
+  assert.equal(body.next,"mensor "+args[0]+" PROJECT BASELINE EVIDENCE");
 }
 
 test("independent TypeHTML contracts agree with installed POST handlers",async()=>{
@@ -422,7 +442,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   const compilers=schema.properties.compiler.enum;
   assert.equal(new Set(compilers).size,compilers.length);
   assert.ok(compilers.includes("3.20.0"));
-  for(let minor=0;minor<=20;minor++){
+  assert.ok(compilers.includes("3.21.0"));
+  for(let minor=0;minor<=21;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -533,6 +554,24 @@ test("trusted forward and rollback observations, edit replay and negative gates"
       const args=["review","project/source.json","project/baseline.json","project/review.json"];
       const env={MENSOR_ENVIRONMENT:environment,MENSOR_OBSERVER:trust.observer,MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/observer.pem"};
       await explainReview(args,env,0,"checks.passed","PROJECT");
+      const combined=await signed({...observation,expiresAt:Date.now()-1});
+      combined.evidence={};
+      writeFileSync("project/variant.json",JSON.stringify(combined));
+      const variants=["providers",args[1],args[2],"project/variant.json"];
+      await explainReview(variants,env,2,"observation.stale","EVIDENCE");
+      const diagnosis=await diagnosticRun("diagnose",variants,env,2);
+      assert.deepEqual(diagnosis.actions.map(a=>[a.code,a.location,a.actionIds]),[
+        ["observation.stale","EVIDENCE",[]],
+        ["trust.providerMissing","MENSOR_PROVIDERS_FILE",[]],
+        ["observation.coverage","EVIDENCE",[post.persistentId]]
+      ]);
+      for(const action of diagnosis.actions){
+        assert.equal(action.next,"mensor providers PROJECT BASELINE EVIDENCE");
+        assert.ok(action.detail.length>10);
+      }
+      assert.ok(!JSON.stringify(diagnosis).includes(combined.signature));
+      const unset=await diagnosticRun("diagnose",args,{MENSOR_OBSERVER:"",MENSOR_ENVIRONMENT:"",MENSOR_PUBLIC_KEY_FILE:""},3);
+      assert.deepEqual(unset.actions.map(a=>a.location),["MENSOR_OBSERVER","MENSOR_ENVIRONMENT","MENSOR_PUBLIC_KEY_FILE"]);
       await explainReview(args,{...env,MENSOR_OBSERVER:""},3,"trust.missing","MENSOR_OBSERVER");
       await explainReview(args,{...env,MENSOR_PUBLIC_KEY_FILE:"observer.pem"},3,"trust.absolute","MENSOR_PUBLIC_KEY_FILE");
       writeFileSync("project/key.pem",trust.publicKey);
@@ -1126,6 +1165,12 @@ test("names never revive retired identities or authorize a wire collision",async
   fields[0].wire="f18";
   fields[1].wire="f17";
   assert.equal((await buildRevision(swapped,base)).moves.rows[0].status,"conflict");
+  writeFileSync("swapped.json",JSON.stringify(swapped));
+  writeFileSync("original.json",JSON.stringify(base));
+  const diagnostic=await diagnosticRun("diagnose",["impact","swapped.json","original.json"],{},2);
+  assert.deepEqual(diagnostic.actions.map(a=>[a.code,a.actionIds]),[
+    ["impact.unverified",[]],["contract.conflict",[post.persistentId]]
+  ]);
 });
 
 const postEdit=(request,lookup=false)=>new URLSearchParams({_bc_csrf:"test-token",_bc_request:request.patch.batchId,

@@ -4,7 +4,7 @@ import {readStrictJson} from "@0disoft/typehtml/contract";
 import {analyzeProject,buildImpact,buildRevision,reviewRelease,reviewDeployment,assertReview} from "@0disoft/mensor-compiler";
 import {resolve,relative,isAbsolute,sep} from "node:path";
 import {lstat,readFile,realpath} from "node:fs/promises";
-import {at,explanation,Problem,reviewProblem,type Code,type Location} from "./explain.js";
+import {actionId,at,diagnosis,explanation,Problem,reviewProblems,type Finding,type Code,type Location} from "./explain.js";
 
 class InputError extends Error {}
 const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout|providers PROJECT BASELINE EVIDENCE\n"+
@@ -13,6 +13,7 @@ const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rol
   "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 const explainHelp="mensor explain <command> <same arguments>\n"+help;
+const diagnoseHelp="mensor diagnose <command> <same arguments>\n"+help;
 async function read(file:string,location:Location){
   const stat=await at(location,"input.unreadable",()=>lstat(file));
   if(!stat.isFile()||stat.isSymbolicLink())
@@ -30,23 +31,42 @@ export async function runCli(args:string[],out:(text:string)=>void,err:(text:str
 }
 
 async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:boolean}>{
-  const explain=args[0]==="explain";
+  const diagnose=args[0]==="diagnose";
+  const explain=args[0]==="explain"||diagnose;
+  const usageHelp=diagnose?diagnoseHelp:explain?explainHelp:help;
   const [command,...paths]=explain?args.slice(1):args;
   if(!explain&&command==="--version") return {text:releaseInfo.compiler+"\n",exit:0};
-  if(command==="--help") return {text:explain?explainHelp:help,exit:0};
+  if(command==="--help") return {text:usageHelp,exit:0};
   const aggregate=command==="expansion";
   const csv=aggregate&&paths[2]==="--csv";
   const count=aggregate?2:command==="review"||command==="rollout"||command==="providers"||
     (command==="impact"&&paths.length===3)?3:command==="release"||command==="impact"?2:1;
   if(!command||(aggregate?paths.length<2||paths.some((p,i)=>p.startsWith("--")&&!(csv&&i===2)):paths.length!==count)||
     !["expansion","check","compile","release","impact","review","rollout","providers"].includes(command)){
-    return {text:explain?explainHelp:help,stderr:true,exit:3};
+    return {text:usageHelp,stderr:true,exit:3};
   }
   const usage=aggregate?"PROJECT BASELINE [RUN.json ...]":["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
+  const findings:Finding[]=[];
   const finish=(value:unknown,exit:number,code:Code="checks.passed",location:Location="PROJECT",pointer?:string)=>{
-    const body=explain?{...explanation(command,usage,exit,code,location),pointer}:value;
+    const body=diagnose?diagnosis(command,usage,exit,[code,location],findings,pointer):
+      explain?{...explanation(command,usage,exit,code,location),pointer}:value;
     return {text:JSON.stringify(body,null,2)+"\n",exit};
   };
+  function reviewed(value:unknown,blocked:boolean,reasons:string[],gaps:string[]=[]){
+    const issues=reviewProblems(reasons,blocked);
+    if(diagnose){
+      if(blocked||reasons.length) findings.push(...issues);
+      for(const gap of gaps) findings.push(["rollout.gap","EVIDENCE",actionId(gap)]);
+    }
+    if(!blocked&&!reasons.length&&gaps.length) return finish(value,2,"rollout.gap","EVIDENCE");
+    const [code,location]=issues[0]!;
+    return finish(value,blocked?1:2,code,location);
+  }
+  function staticIssues(report:{manual:string[];diagnostics:{action:string}[]},location:Location){
+    if(!diagnose) return;
+    for(const row of report.diagnostics) findings.push(["contract.failed",location,actionId(row.action)]);
+    for(const row of report.manual) findings.push(["contract.manual",location,actionId(row)]);
+  }
   async function projectFile(path:string,location:"PROJECT"|"BASELINE"){
     const value=await read(path,location);
     // The opt-in preflight distinguishes a malformed baseline from an invalid transition.
@@ -65,6 +85,7 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     const project=await projectFile(paths[0]!,"PROJECT");
     if(command==="check"||command==="compile"){
       const result=await at("PROJECT","contract.invalid",()=>analyzeProject(project));
+      staticIssues(result.report,"PROJECT");
       const body=command==="check"?result.report:result;
       if(result.report.status==="passed") return finish(body,0);
       return result.report.status==="failed"?finish(body,1,"contract.failed"):finish(body,2,"contract.manual");
@@ -85,6 +106,12 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       const {status}=result.report;
       const exit=status==="eligible"?0:status==="blocked"?1:2;
       if(csv&&!explain) return {text:result.csv,exit};
+      if(diagnose){
+        if(result.report.rejected.length) findings.push(["expansion.rejected","EVIDENCE"]);
+        if(result.report.issues.includes("release-unverified")) findings.push(["contract.transition","PROJECT"]);
+        if(registry&&!result.invalidRegistry&&result.report.issues.includes("incomplete-coverage"))
+          findings.push(["expansion.hold","EVIDENCE"]);
+      }
       if(!registry) return finish(result.report,exit,"trust.consumers",env);
       if(result.invalidRegistry) return finish(result.report,exit,"expansion.registry",env);
       return finish(result.report,exit,exit===0?"checks.passed":exit===1?"expansion.incident":"expansion.hold",
@@ -92,6 +119,19 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     }
     if(command==="impact"&&count===2){
       const report=await at("PROJECT","contract.transition",()=>buildImpact(project,baseline,providers?{providers}:{}));
+      if(diagnose){
+        for(const side of ["current","baseline"] as const){
+          const location=side==="current"?"PROJECT":"BASELINE";
+          if(report.staticStatus[side]==="failed") findings.push(["contract.failed",location]);
+          if(report.staticStatus[side]==="manual") findings.push(["contract.manual",location]);
+        }
+        for(const feature of report.features) for(const group of feature.groups) for(const row of group.actions){
+          if(row.move?.status==="conflict") findings.push(["contract.conflict","PROJECT",row.action]);
+        }
+        if(report.providerIssues.length) findings.push(["trust.providers","MENSOR_PROVIDERS_FILE"]);
+        for(const issue of report.successionIssues) findings.push(["contract.succession","PROJECT",actionId(issue)]);
+        findings.push(["impact.unverified","PROJECT"]);
+      }
       if(report.status==="blocked") return finish(report,1,"contract.failed",report.staticStatus.current==="failed"?"PROJECT":"BASELINE");
       if(report.providerIssues.length) return finish(report,2,"trust.providers","MENSOR_PROVIDERS_FILE");
       if(report.manual.length) return finish(report,2,"contract.manual",report.staticStatus.current==="manual"?"PROJECT":"BASELINE");
@@ -100,6 +140,12 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     }
     if(command==="release"){
       const revision=await at("PROJECT","contract.transition",()=>buildRevision(project,baseline,providers));
+      staticIssues(revision.after.report,"PROJECT");
+      staticIssues(revision.before.report,"BASELINE");
+      if(diagnose){
+        for(const issue of revision.succession.issues) findings.push(["contract.succession","PROJECT",actionId(issue)]);
+        if(revision.providers.policy?.issues.length) findings.push(["trust.providers","MENSOR_PROVIDERS_FILE"]);
+      }
       for(const state of ["failed","manual"]){
         const side=revision.after.report.status===state?"PROJECT":revision.before.report.status===state?"BASELINE":null;
         if(side) return state==="failed"?finish(revision,1,"contract.failed",side):finish(revision,2,"contract.manual",side);
@@ -107,6 +153,12 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       if(revision.succession.issues.length) return finish(revision,2,"contract.succession");
       if(revision.providers.policy?.issues.length) return finish(revision,2,"trust.providers","MENSOR_PROVIDERS_FILE");
       return finish(revision,0);
+    }
+    if(diagnose){
+      if(!observer) findings.push(["trust.missing","MENSOR_OBSERVER"]);
+      if(!environment) findings.push(["trust.missing","MENSOR_ENVIRONMENT"]);
+      if(!key) findings.push(["trust.missing","MENSOR_PUBLIC_KEY_FILE"]);
+      else if(!isAbsolute(key)) findings.push(["trust.absolute","MENSOR_PUBLIC_KEY_FILE"]);
     }
     if(!observer||!environment||!key||!isAbsolute(key))
       throw new Problem(observer&&environment&&key?"trust.absolute":"trust.missing",
@@ -125,22 +177,18 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     if(command==="impact"){
       const report=await buildImpact(project,baseline,{input,trust});
       if(report.status==="checks-passed") return finish(report,0);
-      const blocked=report.status==="blocked";
-      if(!blocked&&!report.reasons.length) return finish(report,2,"rollout.gap","EVIDENCE");
-      return finish(report,blocked?1:2,...reviewProblem(report.reasons,blocked));
+      return reviewed(report,report.status==="blocked",report.reasons,report.gaps);
     }
     const result=await assess(project,baseline,input,trust);
     const blocked=result.status==="blocked";
-    const decision=reviewProblem(result.reasons,blocked);
     if(command==="rollout"){
       const status=blocked?"blocked":result.rollout.ready?"checks-passed":"hold";
       const body={schemaVersion:1,releaseId:result.releaseId,reviewId:result.reviewId,scope:"dual-routing",
         status,reasons:[...result.reasons,...result.rollout.gaps],rollout:result.rollout};
       if(status==="checks-passed") return finish(body,0);
-      if(!blocked&&!result.reasons.length) return finish(body,2,"rollout.gap","EVIDENCE");
-      return finish(body,blocked?1:2,...decision);
+      return reviewed(body,blocked,result.reasons,result.rollout.gaps);
     }
-    return result.status==="checks-passed"?finish(result,0):finish(result,blocked?1:2,...decision);
+    return result.status==="checks-passed"?finish(result,0):reviewed(result,blocked,result.reasons);
   } catch(failure){
     const error=failure instanceof Problem?failure.causeError:failure;
     const detail=error instanceof InputError?error.message:
