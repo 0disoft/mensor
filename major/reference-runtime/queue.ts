@@ -210,7 +210,8 @@ export async function recoverStoredReceipt(journal:Pick<ReturnType<typeof queueT
     try{
       const response=await lookup(body);
       if(response.status!==200){
-        await response.body?.cancel();
+        // A failed or stalled body cancellation must not obscure the HTTP status.
+        void response.body?.cancel().catch(()=>{});
         return {status:"unresolved",reason:"http",httpStatus:response.status};
       }
       confirmation=await response.json();

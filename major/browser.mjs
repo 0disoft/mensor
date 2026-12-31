@@ -251,6 +251,33 @@ try{
   assert.deepEqual(await lookup(right),{status:"unresolved",reason:"http",httpStatus:409});
   principal="user";
   await inspect(right,"uncertain",["lookup-receipt"]);
+  for(const status of [403,409]){
+    const result=await left.evaluate(async([attempt,credentials,status])=>{
+      const {recoverReceipt}=await import("/journal.js");
+      const original=window.fetch;
+      let cancelled=false,finish,timer;
+      const cleanup=new Promise(resolve=>{finish=resolve;});
+      window.fetch=async()=>new Response(new ReadableStream({
+        cancel(){
+          cancelled=true;
+          return status===403?Promise.reject(new Error("body disconnected")):cleanup;
+        }
+      }),{status});
+      try{
+        const outcome=await Promise.race([
+          recoverReceipt(window.queue,attempt,credentials),
+          new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Waiting for body cancellation")),5000);})
+        ]);
+        return {cancelled,outcome};
+      }finally{
+        clearTimeout(timer);
+        finish();
+        window.fetch=original;
+      }
+    },[attempt,credentials,status]);
+    assert.deepEqual(result,{cancelled:true,outcome:{status:"unresolved",reason:"http",httpStatus:status}});
+    await inspect(left,"uncertain",["lookup-receipt"]);
+  }
   const endpoint=new URL(transfer.url,origin).href;
   for(const change of [{actor:"other"},{batch:"wrong"},{digest:"0".repeat(64)}]){
     await left.route(endpoint,route=>route.fulfill({json:{...verified,...change}}),{times:1});
