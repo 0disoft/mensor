@@ -1,3 +1,4 @@
+import {observationStages,validObservationLifetime} from "./observation-policy.js";
 import {immutable,type Entry} from "@0disoft/mensor-contract";
 import {hash} from "@0disoft/typehtml/v4";
 import {byAction,byEntry,groupById} from "./impact.js";
@@ -6,7 +7,7 @@ import {observationDeadline,type ObservationBudget} from "./observation-deadline
 import {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 
 type Outcome=Observation["results"][number]["forward"];
-type Stage="registration"|"forward"|"rollback";
+type Stage=typeof observationStages[number];
 type Cross="oldToNew"|"newToOld"|"succession";
 type Step=Stage|Cross|"prepare"|"evidence";
 export type FormObservation=
@@ -83,7 +84,7 @@ async function collect(revision:Revision,environment:string,observer:string,evid
   crossProbe:((issuer:Entry,receiver:Entry,intent:string|undefined,step:Cross)=>Promise<Outcome>)|undefined,
   branches:Branch[]|undefined,
   budget?:{check:()=>void;hashEvidence:(entry:Entry,value:Review["evidence"][string])=>Promise<string>}):Promise<Observation>{
-  if(!Number.isSafeInteger(ttlMs)||ttlMs<=0||ttlMs>86400000) throw new TypeError("Invalid observation lifetime.");
+  if(!validObservationLifetime(ttlMs)) throw new TypeError("Invalid observation lifetime.");
   const {marker,after,before,releaseId}=revision;
   const issuedAt=Date.now();
   const inputs=structuredClone(evidence);
@@ -100,7 +101,7 @@ async function collect(revision:Revision,environment:string,observer:string,evid
   const groupOf=(entry:Entry)=>entry.action.atomicGroup;
   const currentGroups=groupById(after.snapshot.manifest.actions,groupOf);
   const priorGroups=groupById(before.snapshot.manifest.actions,groupOf);
-  for(const stage of ["registration","forward","rollback"] as const){
+  for(const stage of observationStages){
     const manifest=(stage==="rollback"?before:after).snapshot.manifest;
     const groups=stage==="rollback"?priorGroups:currentGroups;
     for(const group of stage==="rollback"?marker.order.rollback:marker.order.forward){

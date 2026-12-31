@@ -11,7 +11,7 @@ export {reconcileBranches,type Branch,type SuccessionProof} from "./succession.j
 import {index,compareMoves,authorizeMove,type Owner,type Approval} from "./moves.js";
 export {ownerMessage,type Owner,type Approval} from "./moves.js";
 export {migrateReviewed,preflightMigration,type MigrationInput,type MigrationPreflight} from "./migration.js";
-import {verify as verifySignature,createPublicKey} from "node:crypto";
+import {assessObservation} from "./observation-policy.js";
 import {decodeStrictJson} from "@0disoft/typehtml/contract";
 import {hash,type Verification} from "@0disoft/typehtml/v4";
 import {releaseInfo,checkReview,immutable,type Project,type Entry} from "@0disoft/mensor-contract";
@@ -157,7 +157,7 @@ async function assess(source:unknown,baseline:unknown,input:Review,trust:Trust,p
 }
 async function assessRevision(revision:Revision,supplied:Review,trust:Trust,partial:boolean,cache?:Reuse){
   const {releaseId,marker,before,after}=revision;
-  const {environment,evidence,observation,signature}=supplied;
+  const {environment,evidence,observation}=supplied;
   const reasons=new Set<string>();
   let blocked=false;
   if(!trust.environment||!trust.observer||!environment||!evidence||typeof evidence!=="object"||Array.isArray(evidence))
@@ -173,34 +173,10 @@ async function assessRevision(revision:Revision,supplied:Review,trust:Trust,part
   const {succession}=revision;
   if(!active.length||(old.length!==active.length&&!succession.complete)) reasons.add("unsupported-transition");
   if(Object.keys(evidence).some(id=>!ids.has(id))) throw new TypeError("Unknown evidence target.");
-  const now=Date.now();
-  let observationId:string|null=null;
-  if(!observation||!signature) reasons.add("missing-trusted-observation");
-  else {
-    observationId=await hash(observation);
-    let key;
-    try{key=createPublicKey(trust.publicKey);}
-    catch(error){
-      if(error instanceof Error) Object.assign(error,{mensorCode:"trust.key"});
-      throw error;
-    }
-    if(key.asymmetricKeyType!=="ed25519"||!verifySignature(null,Buffer.from(observationId),key,Buffer.from(signature,"base64")))
-      throw Object.assign(new TypeError("Invalid observation signature."),{mensorCode:key.asymmetricKeyType==="ed25519"?"observation.signature":"trust.key"});
-    if(observation.environment!==trust.environment||observation.observer!==trust.observer||observation.releaseId!==releaseId||
-       await hash(observation.order)!==await hash(marker.order)||await hash(observation.recovery)!==await hash(marker.recovery))
-      reasons.add("foreign-observation");
-    if(!Number.isSafeInteger(observation.issuedAt)||!Number.isSafeInteger(observation.expiresAt)||
-       observation.issuedAt>now||observation.expiresAt<=now||observation.expiresAt-observation.issuedAt>86400000)
-      reasons.add("stale-observation");
-    if(!Array.isArray(observation.results)||new Set(observation.results.map(r=>r.action)).size!==observation.results.length||
-      observation.results.some(r=>!ids.has(r.action))) throw new TypeError("Invalid observation coverage.");
-    for(const row of observation.results){
-      for(const name of ["registration","forward","rollback"] as const){
-        if(row[name]==="failed") blocked=true;
-        if(row[name]!=="passed") reasons.add(row.action+":"+name);
-      }
-    }
-  }
+  const observed=await assessObservation(revision,supplied,trust,ids);
+  const {observationId}=observed;
+  for(const reason of observed.reasons) reasons.add(reason);
+  if(observed.blocked) blocked=true;
   const {created,retired}=revision.moves;
   const rows=[...revision.moves.rows,...succession.edges];
   if((created.length||retired.length)&&!succession.complete) reasons.add("unsupported-transition");

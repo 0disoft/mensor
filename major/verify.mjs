@@ -538,6 +538,31 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(validate({...marker,codec:"typehtml-transport/999"}),false);
 });
 
+test("observation collection and signed review share the inclusive 24-hour limit",async()=>{
+  const source={...order,generation:2};
+  const revision=await buildRevision(source,order);
+  const {environment,evidence}=await recoveryProof(revision);
+  const keys=generateKeyPairSync("ed25519");
+  const trust={environment,observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
+  const day=24*60*60*1000;
+  const stages=[];
+  const observation=await collectObservation(revision,environment,"runner",evidence,day,async stage=>{
+    stages.push(stage);
+    return "passed";
+  });
+  assert.deepEqual(stages,["registration","forward","rollback"]);
+  assert.equal(observation.expiresAt-observation.issuedAt,day);
+  for(const ttl of [0,day+1]){
+    await assert.rejects(collectObservation(revision,environment,"runner",evidence,ttl,assert.fail),/Invalid observation lifetime/);
+  }
+  const review=async record=>reviewRelease(source,order,{environment,evidence,observation:record,
+    signature:sign(null,Buffer.from(await hash(record)),keys.privateKey).toString("base64")},trust);
+  assert.equal((await review(observation)).status,"checks-passed");
+  const stale=await review({...observation,expiresAt:observation.expiresAt+1});
+  assert.equal(stale.status,"hold");
+  assert.deepEqual(stale.reasons,["stale-observation"]);
+});
+
 test("trusted forward and rollback observations, edit replay and negative gates",async()=>{
   const keys=generateKeyPairSync("ed25519");
   const trust={environment:"ci",observer:"runner",publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
