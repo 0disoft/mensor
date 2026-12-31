@@ -65,10 +65,13 @@ export function checkReview(value:unknown){
 }
 const valid=new Ajv({strict:true,ownProperties:true}).compile<Project>(projectSchema);
 
+// Object.freeze on a caller's container says nothing about its children.
+const deeplyFrozen=new WeakSet<object>();
 export function immutable<T>(x:T):T {
-  if(x && typeof x==="object" && !Object.isFrozen(x)){
+  if(x && typeof x==="object" && !deeplyFrozen.has(x)){
     for(const child of Object.values(x)) immutable(child);
     Object.freeze(x);
+    deeplyFrozen.add(x);
   }
   return x;
 }

@@ -2050,6 +2050,24 @@ test("diagnose identifies manual actions and missing registry slots without expo
   }
 });
 
+test("observations freeze nested routes and order even under shallow-frozen markers",async()=>{
+  const original=await buildRevision({...order,generation:2},order);
+  for(const bounded of [false,true]){
+    const revision=structuredClone(original);
+    const {order:sequence,recovery}=revision.marker;
+    Object.freeze(sequence);
+    Object.freeze(recovery.target);
+    const args=[revision,"ci","runner",{[post.persistentId]:{environment:"ci"}},120000,async()=>"passed"];
+    const observation=bounded?(await collectObservationWithin(...args,{timeoutMs:5000})).observation:
+      await collectObservation(...args);
+    assert.ok(Object.isFrozen(observation.order.forward));
+    assert.ok(Object.isFrozen(observation.recovery.target[0]));
+    assert.throws(()=>observation.order.forward.push("changed"),TypeError);
+    assert.deepEqual(observation.order,original.marker.order);
+    assert.deepEqual(observation.recovery,original.marker.recovery);
+  }
+});
+
 test("one form deadline covers every probe and never promotes a late answer",async()=>{
   const revision=await buildRevision({...order,generation:2},order);
   const args=[revision,"ci","runner",{[post.persistentId]:{environment:"ci"}},120000];
