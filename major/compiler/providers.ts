@@ -43,20 +43,35 @@ export async function providerPlan(previous:Manifest,current:Manifest,config?:Pr
     owners.add(id);
   }
   for(const id of expected.keys()) if(!owners.has(id)) issues.add("missing-role:"+id);
-  for(const {group,requires} of dependencies)
-    if(!groups.includes(group)||!groups.includes(requires)) issues.add("unknown-dependency");
+  type Group={name:string;index:number;pending:number;dependents:Group[]};
+  const nodes:Group[]=groups.map((name,index)=>({name,index,pending:0,dependents:[]}));
+  const byName=new Map(nodes.map(node=>[node.name,node]));
+  for(const {group,requires} of dependencies){
+    const target=byName.get(group),source=byName.get(requires);
+    if(!target||!source){
+      issues.add("unknown-dependency");
+      continue;
+    }
+    target.pending++;
+    source.dependents.push(target);
+  }
   const forward:string[]=[];
-  const remaining=new Set(groups);
-  while(remaining.size){
-    const available=groups.find(g=>remaining.has(g)&&!dependencies.some(d=>d.group===g&&remaining.has(d.requires)));
-    if(!available){issues.add("cyclic-dependency");break;}
-    forward.push(available);
-    remaining.delete(available);
+  // Reconsider earlier groups only when their last prerequisite becomes available.
+  for(let cursor=0;cursor<nodes.length;){
+    const node=nodes[cursor++];
+    if(!node||node.pending!==0) continue;
+    forward.push(node.name);
+    node.pending=-1;
+    for(const target of node.dependents){
+      target.pending--;
+      if(target.pending===0&&target.index<cursor) cursor=target.index;
+    }
   }
-  for(const g of groups){
-    const rows=slots.filter(s=>s.group===g);
-    if(!rows.some(s=>s.side==="baseline")||!rows.some(s=>s.side==="current")) issues.add("unpaired-group:"+g);
-  }
+  if(forward.length!==groups.length) issues.add("cyclic-dependency");
+  const baseline=new Set<string>(),currentGroups=new Set<string>();
+  for(const slot of slots) (slot.side==="baseline"?baseline:currentGroups).add(slot.group);
+  for(const group of groups)
+    if(!baseline.has(group)||!currentGroups.has(group)) issues.add("unpaired-group:"+group);
   const actionGroups=new Map<string,string>();
   for(const row of slots){
     if(actionGroups.has(row.action)&&actionGroups.get(row.action)!==row.group) issues.add("changed-group:"+row.action);

@@ -2313,6 +2313,16 @@ test("partial providers require signed full coverage and reverse dependent group
   const trust={observer,environment,providers,publicKey:keys.publicKey.export({format:"pem",type:"spki"})};
   const revision=await buildRevision(source,baseline,providers);
   assert.deepEqual(revision.marker.order.forward,["search","stock","billing","tracking"]);
+  const ordered=async dependencies=>(await buildRevision(source,baseline,{...providers,dependencies})).providers.policy;
+  const chain=[{group:"billing",requires:"search"},{group:"billing",requires:"stock"},
+    {group:"search",requires:"tracking"},{group:"stock",requires:"tracking"}];
+  const sorted=await ordered(chain);
+  assert.deepEqual(sorted.forward,["tracking","search","stock","billing"]);
+  assert.deepEqual(sorted.issues,[]);
+  const partialOrder=await ordered([...chain.slice(0,2),{group:"stock",requires:"billing"},
+    {group:"search",requires:"absent"}]);
+  assert.deepEqual(partialOrder.forward,["search","tracking"]);
+  assert.deepEqual(partialOrder.issues,["unknown-dependency","cyclic-dependency"]);
   const {before,after}=revision;
   assert.equal(after.snapshot.manifest.buildId,initial.after.snapshot.manifest.buildId);
   assert.notEqual(revision.releaseId,initial.releaseId);
