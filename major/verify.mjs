@@ -674,7 +674,7 @@ test("trusted forward and rollback observations, edit replay and negative gates"
         assert.equal(receipt.epoch,"epoch");
       }
       assert.deepEqual(structuredClone((await newDocs.read("multiple")).data.entries),[{key:"f17",value:"4"},{key:"f18",value:"memo"}]);
-      writeFileSync("multi.json",JSON.stringify({transfer,refreshed,first:first.receipt,last:last.receipt}));
+      writeFileSync("multi.json",JSON.stringify({manifest:after.snapshot.manifest,transfer,refreshed,first:first.receipt,last:last.receipt}));
     }
     if(baseline===mixed){
       const providers=await registryFor(revision);

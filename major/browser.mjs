@@ -165,7 +165,7 @@ try{
   },transfer),/Refresh transfer evidence/);
   await inspect(b,"active",["sendNext","restore","refresh"]);
   await context.setOffline(false);
-  const send=tab=>tab.evaluate(async item=>{
+  const send=(tab,queued=transfer)=>tab.evaluate(async item=>{
     let invoked=false;
     try{
       await window.queue.sendNext(item,async(url,edit)=>{
@@ -175,7 +175,7 @@ try{
         throw new Error("Lost reply");
       });
     }catch(error){return [invoked,error.message];}
-  },transfer);
+  },queued);
   const outcomes=await Promise.all([send(a),send(b)]);
   assert.equal(outcomes.filter(([invoked])=>invoked).length,1);
   assert.equal(outcomes.find(([invoked])=>invoked)[1],"Lost reply");
@@ -362,4 +362,50 @@ try{
   assert.deepEqual(race,["Stale queue.",0]);
   assert.equal((await rollback.evaluate(item=>window.queue.read(item),replacement)).state,"active");
   console.log("Chrome IndexedDB: read-only status, expiry, receipt ownership, offline staging, rollback, concurrent tabs, lost reply and restart passed.");
+
+  let executions=0;
+  app=await createReferenceRuntime({origin,manifest:multi.manifest,store:memoryStore(),
+    receipts:{mode:"lookup",authorize:()=>true},authenticate:()=>({principal:"user",csrf:"live"}),
+    guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
+    handlers:{"buy@1":()=>"/receipt/1","edit@1":()=>{executions++;return true;}}});
+  const writer=app.documents(multi.transfer.original.owner);
+  await writer.initialize("multiple","epoch",multi.transfer.original.base.entries);
+  const session=await browser.newContext();
+  const client=await open(session);
+  const batches=[];
+  session.on("request",req=>{
+    if(req.method()==="POST"){
+      const body=new URLSearchParams(req.postData());
+      batches.push([body.get("_bc_request"),body.get("_bc_receipt")]);
+    }
+  });
+  const readAttempt=()=>client.evaluate(()=>window.queue.recover("saved","multiple","epoch"));
+  const settings={...credentials,url:multi.transfer.url};
+  await client.evaluate(async item=>{
+    await window.queue.stage(item);
+    await window.queue.activate(item);
+  },multi.transfer);
+  assert.deepEqual(await send(client,multi.transfer),[true,"Lost reply"]);
+  const firstAttempt=await readAttempt();
+  assert.equal(firstAttempt.state,"uncertain");
+  assert.deepEqual(await lookup(client,settings,firstAttempt),{status:"confirmed",offset:1,lastCommit:1});
+  assert.equal((await readAttempt()).state,"active");
+  await client.evaluate(item=>window.queue.refresh(item),multi.refreshed);
+  assert.deepEqual(await send(client,multi.refreshed),[true,"Lost reply"]);
+  const secondAttempt=await readAttempt();
+  assert.equal(secondAttempt.state,"uncertain");
+  assert.equal(secondAttempt.offset,1);
+  assert.deepEqual(await lookup(client,settings,firstAttempt),{status:"unresolved",reason:"stale"});
+  assert.deepEqual(await readAttempt(),secondAttempt);
+  assert.deepEqual(await lookup(client,settings,secondAttempt),{status:"confirmed",offset:2,lastCommit:2});
+  assert.deepEqual(await client.evaluate(item=>window.queue.status(item),multi.refreshed),
+    {state:"complete",pending:0,offset:2,lastCommit:2,evidenceExpired:false,next:[]});
+  assert.deepEqual(batches,[[multi.first.batch,null],[multi.first.batch,"lookup"],
+    [multi.last.batch,null],[multi.last.batch,"lookup"]]);
+  assert.equal(executions,2);
+  const finalDoc=await writer.read("multiple");
+  assert.deepEqual(finalDoc.receipts,[multi.first,multi.last]);
+  assert.deepEqual(finalDoc.data.entries,[{key:"f17",value:"4"},{key:"f18",value:"memo"}]);
+  await session.close();
+  console.log("Chrome multi-edit recovery: both replies lost, stale checkpoint ignored, each batch written once.");
 }finally{await browser?.close();server.closeAllConnections();server.close();}
