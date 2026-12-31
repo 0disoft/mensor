@@ -1,3 +1,4 @@
+import {observationDeadline,type ObservationBudget} from "./observation-deadline.js";
 import {isDeepStrictEqual} from "node:util";
 import {hash} from "@0disoft/typehtml/v4";
 import {immutable,validProviders,type Manifest,type ProviderBinding,type ProviderRegistry} from "@0disoft/mensor-contract";
@@ -119,53 +120,35 @@ export async function observeProviders(plan:Plan,forward:string[],
   return observationProof(selected,routes);
 }
 
-export interface ObservationBudget {timeoutMs:number;signal?:AbortSignal}
+export type {ObservationBudget} from "./observation-deadline.js";
 export type ProviderObservation=
   | {status:"complete";proof:ProviderProof}
   | {status:"timeout"|"cancelled"|"invalid"|"probe-failed";diagnostic:{
       completed:number;total:number;pending:string|null;issues:string[]}};
 export async function observeProvidersWithin(plan:Plan,forward:readonly string[],
   probe:(expected:Readonly<ProviderRoute>,signal:AbortSignal)=>Promise<readonly ProviderRoute[]>,
-  {timeoutMs,signal}:ObservationBudget):Promise<ProviderObservation>{
-  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>2147483647)
-    throw new RangeError("Expected a whole observation budget of 1 to 2147483647 ms.");
-  const deadline=performance.now()+timeoutMs;
-  const snapshot=structuredClone(plan),selected=[...forward];
-  const ordered=observationOrder(snapshot),routes:ProviderRoute[]=[];
-  const controller=new AbortController();
-  let stopped:"timeout"|"cancelled"|undefined;
+  budget:ObservationBudget):Promise<ProviderObservation>{
   let interrupt:(()=>void)|undefined;
-  function stop(reason:"timeout"|"cancelled"){
-    if(stopped) return;
-    stopped=reason;
-    interrupt?.();
-    controller.abort();
-  }
-  const cancel=()=>stop("cancelled");
-  function expired(){
-    if(signal?.aborted) cancel();
-    if(performance.now()>=deadline) stop("timeout");
-    return stopped;
-  }
-  function incomplete(status:"timeout"|"cancelled"|"invalid"|"probe-failed",issues:string[]=[]):ProviderObservation{
-    const pending=ordered[routes.length];
-    return immutable({status,diagnostic:{completed:routes.length,total:ordered.length,
-      pending:pending?key(pending):null,issues}});
-  }
-  const timer=setTimeout(()=>stop("timeout"),Math.max(1,Math.ceil(deadline-performance.now())));
-  signal?.addEventListener("abort",cancel,{once:true});
+  const deadline=observationDeadline(budget,()=>interrupt?.());
   try{
+    const snapshot=structuredClone(plan),selected=[...forward];
+    const ordered=observationOrder(snapshot),routes:ProviderRoute[]=[];
+    function incomplete(status:"timeout"|"cancelled"|"invalid"|"probe-failed",issues:string[]=[]):ProviderObservation{
+      const pending=ordered[routes.length];
+      return immutable({status,diagnostic:{completed:routes.length,total:ordered.length,
+        pending:pending?key(pending):null,issues}});
+    }
     for(const route of ordered){
-      const reason=expired();
+      const reason=deadline.expired();
       if(reason) return incomplete(reason);
       const interrupted=new Promise<null>(resolve=>{interrupt=()=>resolve(null);});
       let rows;
       try{
-        rows=await Promise.race([probe(immutable({...route}),controller.signal),interrupted]);
+        rows=await Promise.race([probe(immutable({...route}),deadline.signal),interrupted]);
       }catch{
-        return incomplete(expired()??"probe-failed");
+        return incomplete(deadline.expired()??"probe-failed");
       }finally{interrupt=undefined;}
-      const late=expired();
+      const late=deadline.expired();
       if(late) return incomplete(late);
       if(!Array.isArray(rows)||!rows.length) return incomplete("invalid",["missing-role"]);
       if(rows.length>1) return incomplete("invalid",["duplicate-owner"]);
@@ -174,12 +157,11 @@ export async function observeProvidersWithin(plan:Plan,forward:readonly string[]
     }
     const proof=observationProof(selected,routes);
     const issues=providerIssues(snapshot,proof);
-    const reason=expired();
+    const reason=deadline.expired();
     if(reason) return incomplete(reason);
     return issues.length?incomplete("invalid",issues):immutable({status:"complete",proof});
   }finally{
-    clearTimeout(timer);
-    signal?.removeEventListener("abort",cancel);
+    deadline.close();
   }
 }
 

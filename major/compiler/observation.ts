@@ -2,7 +2,7 @@ import {immutable,type Entry} from "@0disoft/mensor-contract";
 import {hash} from "@0disoft/typehtml/v4";
 import {byAction,byEntry,groupById} from "./impact.js";
 import type {Revision,Observation,Review} from "./index.js";
-import type {ObservationBudget} from "./providers.js";
+import {observationDeadline,type ObservationBudget} from "./observation-deadline.js";
 import {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
 
 type Outcome=Observation["results"][number]["forward"];
@@ -17,28 +17,15 @@ export type FormObservation=
 export async function collectObservationWithin(revision:Revision,environment:string,observer:string,
   evidence:Review["evidence"],ttlMs:number,
   probe:(stage:Stage,entry:Entry,buildId:string,signal:AbortSignal)=>Promise<Outcome>,
-  {timeoutMs,signal}:ObservationBudget,
+  budget:ObservationBudget,
   crossProbe?:(issuer:Entry,receiver:Entry,intent:string|undefined,signal:AbortSignal)=>Promise<Outcome>,
   branches?:Branch[]):Promise<FormObservation>{
-  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>2147483647)
-    throw new RangeError("Expected a whole observation budget of 1 to 2147483647 ms.");
-  const deadline=performance.now()+timeoutMs;
-  const controller=new AbortController();
   const interrupted=Symbol("interrupted");
-  let stopped:"timeout"|"cancelled"|"probe-failed"|undefined;
   let stage:Step="prepare",entry:Entry|undefined,completed=0;
   let interrupt:(()=>void)|undefined;
-  function stop(reason:NonNullable<typeof stopped>){
-    if(stopped) return;
-    stopped=reason;
-    interrupt?.();
-    controller.abort();
-  }
-  const cancel=()=>stop("cancelled");
+  const deadline=observationDeadline(budget,()=>interrupt?.());
   function check(){
-    if(signal?.aborted) cancel();
-    if(performance.now()>=deadline) stop("timeout");
-    if(stopped) throw interrupted;
+    if(deadline.expired()) throw interrupted;
   }
   async function wait<T>(step:Step,target:Entry,call:()=>Promise<T>){
     stage=step;
@@ -50,7 +37,7 @@ export async function collectObservationWithin(revision:Revision,environment:str
       check();
       if(step!=="evidence"){
         if(result!=="passed"&&result!=="failed"&&result!=="manual"){
-          stop("probe-failed");
+          deadline.stop("probe-failed");
           throw interrupted;
         }
         completed++;
@@ -59,27 +46,25 @@ export async function collectObservationWithin(revision:Revision,environment:str
     }catch(error){
       check();
       if(step==="evidence") throw error;
-      stop("probe-failed");
+      deadline.stop("probe-failed");
       throw interrupted;
     }finally{interrupt=undefined;}
   }
-  const timer=setTimeout(()=>stop("timeout"),Math.max(1,Math.ceil(deadline-performance.now())));
   try{
-    signal?.addEventListener("abort",cancel,{once:true});
     check();
     const observation=await collect(revision,environment,observer,evidence,ttlMs,
-      (step,target,build)=>wait(step,target,()=>probe(step,target,build,controller.signal)),
-      crossProbe?(issuer,receiver,intent,step)=>wait(step,issuer,()=>crossProbe(issuer,receiver,intent,controller.signal)):undefined,
+      (step,target,build)=>wait(step,target,()=>probe(step,target,build,deadline.signal)),
+      crossProbe?(issuer,receiver,intent,step)=>wait(step,issuer,()=>crossProbe(issuer,receiver,intent,deadline.signal)):undefined,
       branches,{check,hashEvidence:(target,value)=>wait("evidence",target,()=>hash(value))});
     check();
     return immutable({status:"complete",observation});
   }catch(error){
+    const stopped=deadline.reason;
     if(error!==interrupted||!stopped) throw error;
     return immutable({status:stopped,diagnostic:{stage,group:entry?.action.atomicGroup??null,
       action:entry?.action.persistentId??null,completed}});
   }finally{
-    clearTimeout(timer);
-    signal?.removeEventListener("abort",cancel);
+    deadline.close();
   }
 }
 
