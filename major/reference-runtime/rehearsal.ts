@@ -7,8 +7,8 @@ import {createReferenceRuntime,type Edit,type Receipt,type Options} from "./inde
 import {createProviderDeployment} from "./providers.js";
 import {sqliteHistory} from "./history.js";
 import {prepareQueueTransfer} from "./handoff.js";
-import {queueTransitions,type Checkpoint} from "./queue.js";
-import {envelope} from "./binding.js";
+import {queueTransitions,recoverStoredReceipt,type Checkpoint} from "./queue.js";
+import {envelope,key} from "./binding.js";
 
 export interface RecoveryFixture {
   post:string;
@@ -45,6 +45,31 @@ export async function rehearseRecovery(source:unknown,baseline:unknown,full:Revi
 
 export async function rehearseRecoveryDetailed(source:unknown,baseline:unknown,full:Review,partial:Review,
   trust:Trust,fixture:RecoveryFixture,scenario:RecoveryScenario="normal"){
+  const result=await simulate(source,baseline,full,partial,trust,fixture,scenario);
+  if(!("summary" in result)) throw new Error("Unexpected recovery continuation.");
+  return result;
+}
+
+export type RecoveryFollowUp="confirmed"|"provider-uncertain";
+type RecoveryStep="detect"|"receipt"|"replay"|"pause"|"providers"|"adopt"|"verify";
+
+function outcome(scenario:RecoveryFollowUp,status:"hold"|"blocked"|"stopped"|"recovered",
+  stage:RecoveryStep,reason:string,steps:RecoveryStep[],confirmedCommit:number|null=null,finalCommit:number|null=null){
+  return immutable({schemaVersion:1 as const,mode:"shadow" as const,approved:false as const,
+    scenario,status,stage,reason,steps,confirmedCommit,finalCommit});
+}
+
+export async function rehearseRecoveryFollowUp(source:unknown,baseline:unknown,full:Review,partial:Review,
+  trust:Trust,fixture:RecoveryFixture,scenario:RecoveryFollowUp="confirmed"){
+  if(scenario!=="confirmed"&&scenario!=="provider-uncertain") throw new TypeError("Unknown recovery follow-up.");
+  const result=await simulate(source,baseline,full,partial,trust,fixture,"lost-reply",scenario);
+  if(!("summary" in result)) return result;
+  return outcome(scenario,result.summary.status==="hold"?"hold":"blocked","detect",
+    result.firstFailure?.code??"missing-lost-reply",[]);
+}
+
+async function simulate(source:unknown,baseline:unknown,full:Review,partial:Review,
+  trust:Trust,fixture:RecoveryFixture,scenario:RecoveryScenario,follow?:RecoveryFollowUp){
   if(!["normal","lost-reply","missing-segment","rollback-drift","concurrent-edit"].includes(scenario))
     throw new TypeError("Unknown recovery scenario.");
   let stage:Stage="review";
@@ -216,9 +241,15 @@ export async function rehearseRecoveryDetailed(source:unknown,baseline:unknown,f
       }catch(error){
         if(error!==lost) throw error;
         const status=await journal.status(transfer);
-        if(status.state==="uncertain"&&status.next[0]==="lookup-receipt")
-          return report("hold","receipt-required","queue-response-uncertain");
-        throw new Error("Queue attempt failed.");
+        assertStep(status.state==="uncertain"&&status.next[0]==="lookup-receipt");
+        if(!follow) return report("hold","receipt-required","queue-response-uncertain");
+        const expected={...applyPatch(plan,head.data,transfer.pending[0]!.edit.patch),commit:head.data.commit+1};
+        return await resume(follow,{
+          journal,attempt:await journal.read(transfer),current,history,controller,expected,until,
+          restored:()=>host(rollback),counts:()=>({posts,writes}),
+          drift:()=>routes.delete(edit.action.atomicGroup),
+          isBaseline:async()=>await hash([...routes])===original
+        });
       }
     }
     const receipt:Receipt=await response.json();
@@ -271,4 +302,80 @@ export async function rehearseRecoveryDetailed(source:unknown,baseline:unknown,f
     if(error instanceof Error&&"mensorCode" in error&&error.mensorCode==="observation.signature") failure="observation-signature-invalid";
     return report("blocked","failed-"+stage,failure);
   }finally{db?.close();}
+}
+
+type LocalApp=Awaited<ReturnType<typeof createReferenceRuntime>>;
+type LocalWriter={app:LocalApp;entry:Entry;docs:ReturnType<LocalApp["documents"]>};
+interface Continuation {
+  journal:ReturnType<typeof queueTransitions>;
+  attempt:Checkpoint;
+  current:LocalWriter;
+  restored:()=>Promise<LocalWriter>;
+  history:ReturnType<typeof sqliteHistory>;
+  controller:Awaited<ReturnType<typeof createProviderDeployment>>;
+  expected:Snapshot;
+  until:number;
+  counts:()=>{posts:number;writes:number};
+  drift:()=>void;
+  isBaseline:()=>Promise<boolean>;
+}
+
+async function resume(scenario:RecoveryFollowUp,local:Continuation){
+  const {journal,attempt,current,history,controller,expected,until}=local;
+  const steps:RecoveryStep[]=["detect"];
+  let stage:RecoveryStep="receipt",confirmed:number|null=null;
+  function advance(next:RecoveryStep){steps.push(stage);stage=next;}
+  try{
+    const pending=attempt.transfer.pending[attempt.offset]!;
+    const receipt=await recoverStoredReceipt(journal,attempt,actor,"local",undefined,async body=>{
+      assertStep(body.get("_bc_receipt")==="lookup");
+      return current.app.fetch(new Request(origin+current.entry.transport.action,{method:"POST",headers:{origin},body}));
+    });
+    assertStep(receipt.status==="confirmed"&&receipt.offset===attempt.offset+1&&receipt.lastCommit===expected.commit);
+    const checkpoint=await journal.read(attempt.transfer);
+    assertStep(checkpoint.state==="complete"&&checkpoint.lastCommit===expected.commit);
+    confirmed=receipt.lastCommit;
+    advance("replay");
+    const preview=await history.preview(current.entry,id);
+    if(preview.status==="hold") return outcome(scenario,"hold",stage,preview.reason,steps,confirmed);
+    await history.publish(current.entry,id,preview.ticket);
+    const verify=async(writer:LocalWriter)=>{
+      const head=await writer.docs.read(id);
+      const actual=head.receipts.at(-1);
+      const replayed=await history.replay(writer.entry,id,expected.commit);
+      const {posts,writes}=local.counts();
+      assertStep(posts===1&&writes===expected.commit&&!head.pending&&actual?.commit===confirmed&&
+        await hash(actual)===await hash(pending.receipt)&&await hash(head.data)===await hash(expected)&&
+        await hash(replayed)===await hash(head.data));
+      return head.data.commit;
+    };
+    await verify(current);
+    advance("pause");
+    const paused=await current.docs.pauseWriter(id);
+    assertStep(!paused.interrupted&&paused.commit===confirmed);
+    advance("providers");
+    if(scenario==="provider-uncertain") local.drift();
+    try{
+      await controller.rollback();
+    }catch(error){
+      if(!controller.snapshot().stopped) throw error;
+      const fenced=await history.store.load(key(current.entry.action.scope!,id));
+      assertStep(fenced?.writerPaused&&fenced.paused&&!fenced.pending&&fenced.data.commit===confirmed&&
+        await hash(fenced)===paused.digest);
+      return outcome(scenario,"stopped",stage,"provider-recovery-unverified",steps,confirmed);
+    }
+    assertStep(scenario==="confirmed"&&!controller.snapshot().stopped&&await local.isBaseline());
+    advance("adopt");
+    if(Date.now()>=until) return outcome(scenario,"hold",stage,"expired",steps,confirmed);
+    const restored=await local.restored();
+    const adopted=await restored.docs.adoptWriter(id,current.app.manifest,paused.digest);
+    assertStep(adopted.generation===restored.entry.writerGeneration&&adopted.generation>current.entry.writerGeneration);
+    advance("verify");
+    const final=await verify(restored);
+    if(Date.now()>=until) return outcome(scenario,"hold",stage,"expired",steps,confirmed);
+    steps.push(stage);
+    return outcome(scenario,"recovered",stage,"local-only",steps,confirmed,final);
+  }catch{
+    return outcome(scenario,"blocked",stage,"failed-"+stage,steps,confirmed);
+  }
 }

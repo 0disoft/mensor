@@ -1,4 +1,4 @@
-import {rehearseRecovery,rehearseRecoveryDetailed} from "@0disoft/mensor-reference-runtime/rehearsal";
+import {rehearseRecovery,rehearseRecoveryDetailed,rehearseRecoveryFollowUp} from "@0disoft/mensor-reference-runtime/rehearsal";
 import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
 import {runCli} from "@0disoft/mensor-cli";
 import {buildFieldImpact,createProjectAnalyzer} from "@0disoft/mensor-compiler";
@@ -449,7 +449,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.ok(compilers.includes("3.25.0"));
   assert.ok(compilers.includes("3.26.0"));
   assert.ok(compilers.includes("3.27.0"));
-  for(let minor=0;minor<=27;minor++){
+  assert.ok(compilers.includes("3.28.0"));
+  for(let minor=0;minor<=28;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -2716,6 +2717,41 @@ async function rehearsalInputs(){
     signature:sign(null,Buffer.from(await hash(observation)),keys.privateKey).toString("base64")};
   return {source,baseline,full,partial,trust,fixture,change,missing,environment,evidence};
 }
+
+for(const scenario of ["confirmed","provider-uncertain"]) test("lost reply follow-up: "+scenario,async()=>{
+  const {source,baseline,full,partial,trust,fixture}=await rehearsalInputs();
+  const inputs=structuredClone([source,baseline,full,partial,trust,fixture]);
+  const original=structuredClone(inputs);
+  const result=await rehearseRecoveryFollowUp(...inputs,scenario);
+  const recovered=scenario==="confirmed";
+  const commit=fixture.history.length+2;
+  assert.deepEqual(result,{
+    schemaVersion:1,mode:"shadow",approved:false,scenario,
+    status:recovered?"recovered":"stopped",stage:recovered?"verify":"providers",
+    reason:recovered?"local-only":"provider-recovery-unverified",
+    steps:["detect","receipt","replay","pause",...(recovered?["providers","adopt","verify"]:[])],
+    confirmedCommit:commit,finalCommit:recovered?commit:null
+  });
+  assert.deepEqual(inputs,original);
+  assert.ok(Object.isFrozen(result.steps));
+  const text=JSON.stringify(result);
+  for(const secret of [trust.publicKey,full.signature,partial.signature,"f17","_bc_csrf","orderForm","editForm","batchId"])
+    assert.ok(!text.includes(secret));
+});
+
+test("recovery follow-up never bypasses the original review or leaks failed inputs",async()=>{
+  const {source,baseline,full,partial,trust,fixture,missing}=await rehearsalInputs();
+  const run=(review,f=fixture,scenario)=>rehearseRecoveryFollowUp(source,baseline,full,review,trust,f,scenario);
+  await assert.rejects(run(partial,fixture,"lost-reply"),/Unknown recovery follow-up/);
+  for(const [result,status,reason] of [
+    [await run(missing),"hold","provider-observation-incomplete"],
+    [await run({...partial,signature:"invalid"}),"blocked","observation-signature-invalid"],
+    [await run(partial,{...fixture,fields:{f17:"private-invalid-value"}}),"blocked","post-not-confirmed"]
+  ]){
+    assert.deepEqual(result,{schemaVersion:1,mode:"shadow",approved:false,scenario:"confirmed",
+      status,stage:"detect",reason,steps:[],confirmedCommit:null,finalCommit:null});
+  }
+});
 
 test("shadow rehearsal fences the rollback writer and never approves external deployment",async()=>{
   const {source,baseline,full,partial,trust,fixture,change,environment,evidence}=await rehearsalInputs();
