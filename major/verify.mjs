@@ -1314,6 +1314,36 @@ test("late edit completion and cleanup cannot overwrite a replacement writer",as
   }finally{db.close();}
 });
 
+test("preflight failure reports a reservation cleanup conflict without undoing a writer pause",async()=>{
+  const db=await database(":memory:");
+  try{
+    const manifest=await provider(1,"shop");
+    for(const store of [memoryStore(),sqliteStore(db)]){
+      const failure=new Error("guard unavailable");
+      let paused,writes=0;
+      const app=await createReferenceRuntime({...options,manifest,store,receipts:{mode:"replay",authorize:()=>true},
+        guards:{"member@1":async()=>{paused=await docs.pauseWriter("ticket");throw failure;}},
+        handlers:{...options.handlers,"edit@1":()=>{writes++;return true;}}});
+      const docs=app.documents(edit.persistentId);
+      const head=await docs.initialize("ticket","epoch",initial);
+      const change=docs.draft(head,"once",intent).edit;
+      const send=()=>app.fetch(make(actionPath(manifest),postEdit(change)));
+      await assert.rejects(send(),error=>{
+        assert.ok(error instanceof AggregateError);
+        assert.equal(error.cause,failure);
+        assert.equal(error.errors.length,2);
+        assert.equal(error.errors[0],failure);
+        assert.match(error.errors[1].message,/reservation cleanup conflict/i);
+        return true;
+      });
+      assert.deepEqual(paused.interrupted,{actor:"user",batch:"once",digest:await hash(change)});
+      assert.equal((await send()).status,409);
+      assert.deepEqual(await docs.pauseWriter("ticket"),paused);
+      assert.equal(writes,0);
+    }
+  }finally{db.close();}
+});
+
 test("SQLite reservation cleanup failure preserves both causes and blocks replay",async()=>{
   const db=await database(":memory:");
   try{

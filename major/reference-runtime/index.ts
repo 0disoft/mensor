@@ -135,6 +135,9 @@ async function handleEdit(route:Route,store:Store,receipts:Options["receipts"],d
     const docs=documents(entry,plan,store);
     result=lookupOnly?await docs.lookup(edit,principal,allow):
       await docs.commit(edit,principal,approve,receipts?.mode==="replay"?allow:undefined);
+    // After approve fails, a 409 means the reserved revision changed before cleanup.
+    if("failure" in preflight&&result.status===409)
+      throw new Error("Edit reservation cleanup conflict. Reconcile the current writer checkpoint before retrying.");
   }catch(error){
     if("failure" in preflight)
       throw new AggregateError([preflight.failure,error],"Edit preflight and reservation cleanup failed.",{cause:preflight.failure});
