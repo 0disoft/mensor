@@ -14,7 +14,7 @@ import {createHash,generateKeyPairSync,sign} from "node:crypto";
 import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,readdirSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
-import {reconcileBranches,selectRouting,ownerMessage,preflightMigration,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
+import {reconcileBranches,selectRouting,ownerMessage,preflightMigration,migrateReviewed,collectObservation,collectObservationWithin} from "@0disoft/mensor-compiler";
 import {decode,defineForm,memoryStore as legacyStore,initialize,current,snapshot,pauseWrites,resumeWrites} from "@0disoft/typehtml/v4";
 import {releaseInfo,compileManifest,compileAction,renderForm} from "@0disoft/mensor-contract";
 import {analyzeProject,parseProject,buildRevision,buildImpact,reviewRelease} from "@0disoft/mensor-compiler";
@@ -446,7 +446,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.ok(compilers.includes("3.22.0"));
   assert.ok(compilers.includes("3.23.0"));
   assert.ok(compilers.includes("3.24.0"));
-  for(let minor=0;minor<=24;minor++){
+  assert.ok(compilers.includes("3.25.0"));
+  for(let minor=0;minor<=25;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -1771,6 +1772,11 @@ test("signed split and rejoin deliver once, reconcile both histories and preserv
       ledger.length=0;
       const frozen=await collecting;
       assert.deepEqual(frozen.succession.branches,branches);
+      const bounded=await collectObservationWithin(rev,environment,observer,evidence,120000,async()=>"passed",
+        {timeoutMs:2000},async()=>"passed",branches);
+      assert.equal(bounded.status,"complete");
+      assert.deepEqual(bounded.observation.succession,frozen.succession);
+      assert.deepEqual(bounded.observation.results,frozen.results);
       assert.equal(frozen.results.at(-1).evidenceId,await hash(evidence[after.actions.at(-1).action.persistentId]));
       assert.ok(frozen.succession.edges.every(edge=>edge.delivery==="passed"));
       const observation=await collectObservation(rev,environment,observer,evidence,120000,async(stage,e)=>{
@@ -1952,6 +1958,120 @@ async function registryFor(revision,dependencies=[]){
   }
   return {schemaVersion:1,bindings,dependencies};
 }
+
+test("one form deadline covers every probe and never promotes a late answer",async()=>{
+  const revision=await buildRevision({...order,generation:2},order);
+  const args=[revision,"ci","runner",{[post.persistentId]:{environment:"ci"}},120000];
+  const pending={group:post.atomicGroup,action:post.persistentId};
+  const run=(probe,budget,cross)=>collectObservationWithin(...args,probe,budget,cross);
+  for(const timeoutMs of [0,-1,0.25,Infinity,2147483648])
+    await assert.rejects(run(assert.fail,{timeoutMs}),RangeError);
+  const pre=new AbortController();
+  pre.abort();
+  let calls=0,child,late;
+  assert.deepEqual(await run(()=>{calls++;},{timeoutMs:1000,signal:pre.signal}),{
+    status:"cancelled",diagnostic:{stage:"prepare",completed:0,group:null,action:null}});
+  assert.equal(calls,0);
+  const timeout=await run((stage,entry,build,signal)=>{
+    calls++;
+    child=signal;
+    return new Promise(resolve=>{late=resolve;});
+  },{timeoutMs:150});
+  assert.deepEqual(timeout,{status:"timeout",diagnostic:{...pending,stage:"registration",completed:0}});
+  assert.equal(child.aborted,true);
+  late("passed");
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(calls,1);
+
+  const parent=new AbortController();
+  const stages=[];
+  const cancelled=await run(async(stage,entry,build,signal)=>{
+    stages.push(stage);
+    if(stage==="forward"){
+      child=signal;
+      parent.abort();
+      return new Promise(()=>{});
+    }
+    return "passed";
+  },{timeoutMs:2000,signal:parent.signal});
+  assert.deepEqual(cancelled,{status:"cancelled",diagnostic:{...pending,stage:"forward",completed:1}});
+  assert.equal(child.aborted,true);
+  assert.deepEqual(stages,["registration","forward"]);
+  const failed=await run(async()=>"passed",{timeoutMs:2000},(from,to,intent,signal)=>{
+    calls++;
+    child=signal;
+    throw new Error("private failure");
+  });
+  assert.deepEqual(failed,{status:"probe-failed",diagnostic:{...pending,stage:"oldToNew",completed:3}});
+  assert.equal(child.aborted,true);
+  assert.equal(calls,2);
+  const invalid=await run(async()=>"not-an-outcome",{timeoutMs:2000});
+  assert.deepEqual(invalid,{status:"probe-failed",diagnostic:{...pending,stage:"registration",completed:0}});
+  await assert.rejects(collectObservationWithin(revision,"ci","runner",{},1000,assert.fail,{timeoutMs:2000}),/Missing evidence/);
+});
+
+test("bounded form observations preserve ordering, TTL and failed outcomes, and release timers and listeners",async()=>{
+  const revision=await buildRevision({...order,generation:2},order);
+  const args=[revision,"ci","runner",{[post.persistentId]:{}},120000];
+  const now=Date.now,fixed=now();
+  const clock=Object.getOwnPropertyDescriptor(performance,"now");
+  const schedule=globalThis.setTimeout,clear=globalThis.clearTimeout;
+  const timers=new Set(),listeners=new Set();
+  const {signal}=new AbortController();
+  const add=signal.addEventListener.bind(signal),remove=signal.removeEventListener.bind(signal);
+  signal.addEventListener=(event,fn,opts)=>{listeners.add(fn);add(event,fn,opts);};
+  signal.removeEventListener=(event,fn,opts)=>{listeners.delete(fn);remove(event,fn,opts);};
+  let elapsed=0;
+  try{
+    Date.now=()=>fixed;
+    Object.defineProperty(performance,"now",{configurable:true,value:()=>elapsed});
+    globalThis.setTimeout=(fn,ms,...rest)=>{
+      const timer=schedule(fn,ms,...rest);
+      if(ms===2000) timers.add(timer);
+      return timer;
+    };
+    globalThis.clearTimeout=timer=>{timers.delete(timer);clear(timer);};
+    const expected=await collectObservation(...args,async()=>"passed",async()=>"failed");
+    for(const end of [1999,2000,2001]){
+      elapsed=0;
+      const steps=[];
+      let child;
+      const received=await collectObservationWithin(...args,async(stage,entry,build,abort)=>{
+        assert.equal(abort.aborted,false);
+        child=abort;
+        steps.push(stage);
+        elapsed+=400;
+        return "passed";
+      },{timeoutMs:2000,signal},async(from,to,intent,abort)=>{
+        assert.equal(abort,child);
+        steps.push(from.writerGeneration);
+        elapsed=steps.length===4?1600:end;
+        return "failed";
+      });
+      assert.deepEqual(steps,["registration","forward","rollback",1,2]);
+      if(end<2000){
+        assert.deepEqual(received,{status:"complete",observation:expected});
+        assert.equal(received.observation.expiresAt,fixed+120000);
+      }else{
+        assert.deepEqual(received,{status:"timeout",diagnostic:{stage:"newToOld",completed:4,
+          group:post.atomicGroup,action:post.persistentId}});
+      }
+      assert.equal(child.aborted,end>=2000);
+      assert.equal(timers.size,0);
+      assert.equal(listeners.size,0);
+    }
+    const rejected=await collectObservationWithin(...args,async()=>{throw Error("probe");},{timeoutMs:2000,signal});
+    assert.equal(rejected.status,"probe-failed");
+    assert.equal(timers.size,0);
+    assert.equal(listeners.size,0);
+  }finally{
+    globalThis.setTimeout=schedule;
+    globalThis.clearTimeout=clear;
+    Date.now=now;
+    if(clock) Object.defineProperty(performance,"now",clock);
+    else delete performance.now;
+  }
+});
 
 test("bounded provider reads separate timeouts, late replies, cancellation and invalid ownership from proofs",async()=>{
   const source={...order,generation:2};

@@ -34,8 +34,10 @@ npm install @0disoft/mensor-contract @0disoft/mensor-compiler @0disoft/mensor-re
 npx --no-install mensor --version
 ~~~
 
-The [3.24.0 candidate](docs/releasing/3.24.0.md) under `major/` explains why
-actions were reanalyzed. It includes [field impact](docs/releasing/3.23.0.md), [migration preflight](docs/releasing/3.22.0.md)
+The [3.25.0 candidate](docs/releasing/3.25.0.md) under `major/` adds a shared
+time limit and cancellation to form observation. It includes [invalidation
+traces](docs/releasing/3.24.0.md), [field impact](docs/releasing/3.23.0.md),
+[migration preflight](docs/releasing/3.22.0.md)
 and [grouped diagnostics](docs/releasing/3.21.0.md).
 Historical compiler IDs are not an npm version list. Keep the candidate,
 published 3.x packages and the 2.x workspace in separate consumers because
