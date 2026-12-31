@@ -12,6 +12,7 @@ const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rol
   "mensor migrate-check INPUT (read-only TypeHTML migration preflight)\n"+
   "mensor impact PROJECT BASELINE [EVIDENCE] (read-only, unsigned previews cannot authorize deployment)\n"+
   "mensor expansion PROJECT BASELINE [--csv] [RUN.json ...] (read-only, requires MENSOR_CONSUMERS_FILE for credit)\n"+
+  "mensor expansion-plan PROJECT BASELINE [RUN.json ...] (read-only deficits and next credit loss)\n"+
   "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 const explainHelp="mensor explain <command> <same arguments>\n"+help;
@@ -39,12 +40,13 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
   const [command,...paths]=explain?args.slice(1):args;
   if(!explain&&command==="--version") return {text:releaseInfo.compiler+"\n",exit:0};
   if(command==="--help") return {text:usageHelp,exit:0};
-  const aggregate=command==="expansion";
-  const csv=aggregate&&paths[2]==="--csv";
+  const planning=command==="expansion-plan";
+  const aggregate=planning||command==="expansion";
+  const csv=command==="expansion"&&paths[2]==="--csv";
   const count=aggregate?2:command==="review"||command==="rollout"||command==="providers"||
     (command==="impact"&&paths.length===3)?3:command==="release"||command==="impact"?2:1;
   if(!command||(aggregate?paths.length<2||paths.some((p,i)=>p.startsWith("--")&&!(csv&&i===2)):paths.length!==count)||
-    !["migrate-check","expansion","check","compile","release","impact","review","rollout","providers"].includes(command)){
+    !["migrate-check","expansion","expansion-plan","check","compile","release","impact","review","rollout","providers"].includes(command)){
     return {text:usageHelp,stderr:true,exit:3};
   }
   const usage=command==="migrate-check"?"INPUT":aggregate?"PROJECT BASELINE [RUN.json ...]":["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
@@ -120,7 +122,8 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       if(registry!==undefined&&!validConsumerRegistry(registry))
         throw new Problem("trust.consumers",env,new InputError("Check MENSOR_CONSUMERS_FILE against consumer-registry-v1.schema.json."));
       const revision=await at("PROJECT","contract.transition",()=>buildRevision(project,baseline,providers));
-      const result=await expansion(revision,registry,paths.slice(csv?3:2),file=>read(file,"EVIDENCE"),csv);
+      const result=await expansion(revision,registry,paths.slice(csv?3:2),file=>read(file,"EVIDENCE"),csv,planning);
+      const output=result.schedule??result.report;
       const {status}=result.report;
       const exit=status==="eligible"?0:status==="blocked"?1:2;
       if(csv&&!explain) return {text:result.csv,exit};
@@ -130,9 +133,9 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
         if(registry&&!result.invalidRegistry&&result.report.issues.includes("incomplete-coverage"))
           findings.push(["expansion.hold","EVIDENCE"]);
       }
-      if(!registry) return finish(result.report,exit,"trust.consumers",env);
-      if(result.invalidRegistry) return finish(result.report,exit,"expansion.registry",env);
-      return finish(result.report,exit,exit===0?"checks.passed":exit===1?"expansion.incident":"expansion.hold",
+      if(!registry) return finish(output,exit,"trust.consumers",env);
+      if(result.invalidRegistry) return finish(output,exit,"expansion.registry",env);
+      return finish(output,exit,exit===0?"checks.passed":exit===1?"expansion.incident":"expansion.hold",
         "EVIDENCE");
     }
     if(command==="impact"&&count===2){

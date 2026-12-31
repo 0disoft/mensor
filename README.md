@@ -34,8 +34,9 @@ npm install @0disoft/mensor-contract @0disoft/mensor-compiler @0disoft/mensor-re
 npx --no-install mensor --version
 ~~~
 
-The [3.28.0 candidate](docs/releasing/3.28.0.md) under `major/` rehearses
-recovery after a lost edit reply. It includes [SQLite history benchmarks](docs/releasing/3.27.0.md),
+The [3.29.0 candidate](docs/releasing/3.29.0.md) under `major/` identifies missing
+external runs and forecasts when credit drops. It includes [recovery rehearsals](docs/releasing/3.28.0.md),
+[SQLite history benchmarks](docs/releasing/3.27.0.md),
 [receipt recovery](docs/releasing/3.26.0.md),
 [bounded form observation](docs/releasing/3.25.0.md),
 [invalidation

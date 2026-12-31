@@ -450,7 +450,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.ok(compilers.includes("3.26.0"));
   assert.ok(compilers.includes("3.27.0"));
   assert.ok(compilers.includes("3.28.0"));
-  for(let minor=0;minor<=28;minor++){
+  assert.ok(compilers.includes("3.29.0"));
+  for(let minor=0;minor<=29;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -2843,7 +2844,7 @@ for(const [i,stage] of stages.entries()) test("reproduce first shadow failure wi
   }finally{Date.now=now;}
 });
 
-test("expansion counts only independent signed external runs and never grants deployment",async()=>{
+async function expansionFixture(){
   const source={...order,generation:2};
   const {releaseId}=await buildRevision(source,order);
   const project="expansion/next.json",baseline="expansion/live.json";
@@ -2886,19 +2887,34 @@ test("expansion counts only independent signed external runs and never grants de
   }
   const path=process.cwd()+"/consumers.json";
   const args=["expansion",project,baseline];
-  async function run(inputs=files,config=registry,csv=false,explain=false){
+  async function run(inputs=files,config=registry,csv=false,explain=false,command="expansion"){
     write(path,config);
     const env={MENSOR_CONSUMERS_FILE:path,MENSOR_PROVIDERS_FILE:""};
     const old=Object.keys(env).map(name=>[name,process.env[name]]);
     let stdout="";
     try{
       Object.assign(process.env,env);
-      const exit=await runCli([...(explain?["explain"]:[]),...args,...(csv?["--csv"]:[]),...inputs],s=>stdout+=s,assert.fail);
+      const exit=await runCli([...(explain?["explain"]:[]),command,project,baseline,...(csv?["--csv"]:[]),...inputs],s=>stdout+=s,assert.fail);
       return {exit,body:csv?stdout:JSON.parse(stdout)};
     }finally{
       for(const [key,value] of old) if(value===undefined) delete process.env[key];else process.env[key]=value;
     }
   }
+  async function plan(inputs=files,config=registry){
+    const result=await run(inputs,config,false,false,"expansion-plan");
+    const legacy=await run(inputs,config);
+    assert.equal(result.exit,legacy.exit);
+    for(const key of ["status","credited","required","submitted","releaseId","approved","issues","rejected"])
+      assert.deepEqual(result.body[key],legacy.body[key],key);
+    assert.equal(result.body.scope,"expansion-plan");
+    assert.equal(result.body.approved,false);
+    return result.body;
+  }
+  return {run,plan,files,registry,records,path,args,releaseId,signed,now,write};
+}
+
+test("expansion counts only independent signed external runs and never grants deployment",async()=>{
+  const {run,files,registry,records,path,args,releaseId,signed,now,write}=await expansionFixture();
   const passed=await run();
   assert.equal(passed.exit,0,JSON.stringify(passed.body));
   assert.equal(passed.body.status,"eligible");
@@ -3017,4 +3033,101 @@ test("expansion counts only independent signed external runs and never grants de
     {encoding:"utf8",env:{...process.env,MENSOR_CONSUMERS_FILE:path,MENSOR_PROVIDERS_FILE:""}});
   assert.equal(cli.status,0,cli.stderr+cli.stdout);
   assert.deepEqual(JSON.parse(cli.stdout),passed.body);
+});
+
+test("expansion plan caps credit by scenario and predicts only actual losses",async()=>{
+  const {plan,files,records,now,write,signed,registry,args,path}=await expansionFixture();
+  const originalNow=Date.now;
+  try{
+    Date.now=()=>now;
+    const empty=await plan([]);
+    assert.equal(empty.deficits.length,8);
+    assert.ok(empty.deficits.every(row=>row.missing===3&&row.credited===0));
+    assert.equal(empty.nextLoss,null);
+    const short=await plan(files.slice(1));
+    assert.equal(short.priority,"collect");
+    assert.equal(short.credited,23);
+    assert.deepEqual(short.deficits,[{consumer:"A",scenario:"normal",credited:2,missing:1}]);
+    const full=await plan();
+    assert.equal(full.priority,"monitor");
+    assert.deepEqual(full.deficits,[]);
+    assert.equal(full.nextLoss.remaining,0);
+    assert.equal(full.nextLoss.affected.length,8);
+    const first=records[0].payload;
+    write(files[0],await signed({...first,scenario:"hold",expected:"hold",observed:"hold",firstFailingStage:"review"}));
+    const uneven=await plan();
+    assert.equal(uneven.credited,23);
+    assert.deepEqual(uneven.deficits,short.deficits);
+    write(files[0],await signed({...first,expiresAt:now+60000}));
+    for(const i of [1,2,12]) write(files[i],await signed({...records[i].payload,expiresAt:now+120000}));
+    const extra="expansion/surplus.json";
+    write(extra,await signed({...first,runId:"extra",providerEvidence:await hash("extra-provider"),
+      restoreEvidence:{...first.restoreEvidence,receipt:await hash("extra-receipt")}}));
+    const all=[...files,extra];
+    const surplus=await plan(all);
+    assert.equal(surplus.credited,24);
+    assert.deepEqual(surplus.deficits,[]);
+    assert.deepEqual(surplus.nextLoss,{at:now+120000,remaining:21,affected:[
+      {consumer:"A",scenario:"normal",lost:2},{consumer:"B",scenario:"normal",lost:1}
+    ]});
+    assert.deepEqual((await plan([...all].reverse())).nextLoss,surplus.nextLoss);
+    Date.now=()=>now+60000;
+    const expired=await plan(all);
+    assert.equal(expired.priority,"rejected");
+    assert.deepEqual(expired.deficits,[]);
+    assert.deepEqual(expired.nextLoss,surplus.nextLoss);
+    assert.deepEqual(expired.rejected,[{file:1,reason:"expired"}]);
+    Date.now=()=>now+120000;
+    const loss=await plan(all);
+    assert.equal(loss.credited,surplus.nextLoss.remaining);
+    assert.deepEqual(loss.deficits.map(r=>r.missing),[2,1]);
+    write(files[0],records[0]);
+    const renewed=await plan(all);
+    assert.equal(renewed.credited,22);
+    assert.equal(renewed.status,"hold");
+    const cli=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","expansion-plan",...args.slice(1),...all],
+      {encoding:"utf8",env:{...process.env,MENSOR_CONSUMERS_FILE:path,MENSOR_PROVIDERS_FILE:""}});
+    assert.equal(cli.status,0,cli.stderr);
+    assert.deepEqual(JSON.parse(cli.stdout).deficits,[]);
+    for(const value of [registry.consumers[0].publicKey,first.providerEvidence,records[0].signature,extra,path])
+      assert.ok(!cli.stdout.includes(value));
+  }finally{Date.now=originalNow;}
+});
+
+test("expansion plan keeps incidents and rejected or synthetic evidence separate from missing runs",async()=>{
+  const {plan,files,records,registry,signed,write,args}=await expansionFixture();
+  const linked=structuredClone(registry);
+  linked.consumers[1].publicKey=linked.consumers[0].publicKey;
+  const invalid=await plan(files,linked);
+  assert.equal(invalid.priority,"registry");
+  assert.equal(invalid.deficits,null);
+  assert.equal(invalid.nextLoss,null);
+  assert.equal(invalid.credited,0);
+  const duplicate=await plan([...files,files[0]]);
+  assert.equal(duplicate.status,"hold");
+  assert.equal(duplicate.credited,24);
+  assert.deepEqual(duplicate.deficits,[]);
+  assert.equal(duplicate.priority,"rejected");
+  assert.deepEqual(duplicate.rejected,[{file:25,reason:"duplicate-run-or-evidence"}]);
+  const extra="expansion/untrusted.json";
+  const {source,baseline,full,partial,trust,fixture}=await rehearsalInputs();
+  write(extra,await rehearseRecoveryFollowUp(source,baseline,full,partial,trust,fixture));
+  const shadow=await plan([extra]);
+  assert.equal(shadow.credited,0);
+  assert.deepEqual(shadow.rejected,[{file:1,reason:"invalid-external-run"}]);
+  write(extra,{...records[0],signature:records[1].signature});
+  const forged=await plan([...files,extra]);
+  assert.equal(forged.credited,24);
+  assert.equal(forged.priority,"rejected");
+  assert.deepEqual(forged.rejected,[{file:25,reason:"invalid-signature"}]);
+  write(extra,await signed({...records[0].payload,lostEdits:1}));
+  const incident=await plan([...files,extra,files[0]]);
+  assert.equal(incident.status,"blocked");
+  assert.equal(incident.priority,"incident");
+  assert.equal(incident.credited,24);
+  assert.deepEqual(incident.deficits,[]);
+  assert.deepEqual(incident.rejected.map(r=>r.reason),["safety-incident","duplicate-run-or-evidence"]);
+  let usage="";
+  assert.equal(await runCli(["expansion-plan",...args.slice(1),"--csv"],assert.fail,s=>usage+=s),3);
+  assert.match(usage,/expansion-plan/);
 });

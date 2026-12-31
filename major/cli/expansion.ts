@@ -24,8 +24,36 @@ function publicKey(pem:string){
   }catch{return;}
 }
 
+// Retain only the latest three expiries per cell. Earlier surplus runs
+// cannot affect capped credit, even when several expire simultaneously.
+function collectionPlan(registry:ConsumerRegistry){
+  const cells=registry.consumers.flatMap(({id,scenarios})=>scenarios.map(({scenario})=>({
+    consumer:id,scenario,expires:[] as number[]
+  })));
+  return {
+    accept(consumer:string,scenario:Scenario,expiresAt:number){
+      const {expires}=cells.find(c=>c.consumer===consumer&&c.scenario===scenario)!;
+      expires.push(expiresAt);
+      expires.sort((a,b)=>b-a);
+      if(expires.length>runsPerScenario) expires.pop();
+    },
+    summarize(credited:number){
+      const deficits=cells.flatMap(({consumer,scenario,expires})=>expires.length<runsPerScenario?
+        [{consumer,scenario,credited:expires.length,missing:runsPerScenario-expires.length}]:[]);
+      const at=Math.min(...cells.flatMap(c=>c.expires));
+      if(!Number.isFinite(at)) return {deficits,nextLoss:null};
+      const affected=cells.flatMap(({consumer,scenario,expires})=>{
+        const lost=expires.filter(t=>t===at).length;
+        return lost?[{consumer,scenario,lost}]:[];
+      });
+      const remaining=credited-affected.reduce((total,row)=>total+row.lost,0);
+      return {deficits,nextLoss:{at,remaining,affected}};
+    }
+  };
+}
+
 export async function expansion(revision:Revision,registry:ConsumerRegistry|undefined,
-  files:string[],read:(file:string)=>Promise<unknown>,csv:boolean){
+  files:string[],read:(file:string)=>Promise<unknown>,csv:boolean,planning=false){
   const {releaseId,before,after}=revision;
   const forms=new Set([before,after].flatMap(a=>a.snapshot.manifest.actions.map(e=>e.action.formId)));
   const keys=new Map<string,KeyObject>(),workloads=new Set<string>(),signers=new Set<string>();
@@ -94,6 +122,7 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
       if(reason) rejected.push({file:i+1,reason});
     }
   }
+  const plan=planning&&registry&&!issues.size?collectionPlan(registry):undefined;
   const now=Date.now();
   let credited=0;
   for(const run of candidates){
@@ -107,6 +136,7 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
     artifacts.add(run.receipt);
     const counts=coverage.get(run.consumer)!;
     if(counts[run.scenario]++<runsPerScenario) credited++;
+    plan?.accept(run.consumer,run.scenario,run.expiresAt);
     if(csv) rows.push(run.line);
   }
   if(credited<required) issues.add("incomplete-coverage");
@@ -115,5 +145,10 @@ export async function expansion(revision:Revision,registry:ConsumerRegistry|unde
   const report={schemaVersion:1,scope:"expansion",releaseId,approved:false,status,credited,required,
     submitted:files.length,coverage:Array.from(coverage,([consumer,counts])=>({consumer,counts})),
     issues:[...issues],rejected:rejected.sort((a,b)=>a.file-b.file)};
-  return {report,invalidRegistry,csv:rows.join("\r\n")+"\r\n"};
+  const priority=!registry||invalidRegistry?"registry":incidents?"incident":issues.has("release-unverified")?"release":
+    rejected.length?"rejected":credited<required?"collect":"monitor";
+  const schedule=planning?{schemaVersion:1,scope:"expansion-plan",releaseId,approved:false,status,priority,
+    credited,required,submitted:files.length,issues:report.issues,rejected:report.rejected,
+    ...(plan?.summarize(credited)??{deficits:null,nextLoss:null})}:undefined;
+  return {report,schedule,invalidRegistry,csv:rows.join("\r\n")+"\r\n"};
 }
