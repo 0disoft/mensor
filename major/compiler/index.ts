@@ -1,3 +1,4 @@
+import {projectFieldImpact} from "./field-impact.js";
 import {projectImpact,byAction,byEntry} from "./impact.js";
 import {analysisSession,analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
 export {analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
@@ -38,6 +39,13 @@ function inventory(project:Project){
 export async function buildRevision(source:unknown,baseline:unknown,registry?:ProviderRegistry){
   return (await prepareRevision(source,baseline,registry)).revision;
 }
+type Frozen<T>=T extends object?{readonly [K in keyof T]:Frozen<T[K]>}:T;
+export type FieldImpact=Frozen<ReturnType<typeof projectFieldImpact>>;
+export async function buildFieldImpact(source:unknown,baseline:unknown,registry?:ProviderRegistry):Promise<FieldImpact>{
+  const {revision,from,to}=await prepareRevision(source,baseline,registry);
+  return projectFieldImpact(revision,from,to);
+}
+
 async function prepareRevision(source:unknown,baseline:unknown,registry?:ProviderRegistry){
   const candidate=structuredClone(source),providers=structuredClone(registry);
   const before=await analyzeProject(baseline);

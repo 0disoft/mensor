@@ -1,7 +1,7 @@
 import {rehearseRecovery,rehearseRecoveryDetailed} from "@0disoft/mensor-reference-runtime/rehearsal";
 import {sqliteHistory} from "@0disoft/mensor-reference-runtime/history";
 import {runCli} from "@0disoft/mensor-cli";
-import {createProjectAnalyzer} from "@0disoft/mensor-compiler";
+import {buildFieldImpact,createProjectAnalyzer} from "@0disoft/mensor-compiler";
 import {createProviderDeployment} from "@0disoft/mensor-reference-runtime/providers";
 import {observeProviders,observeProvidersWithin,reviewDeployment} from "@0disoft/mensor-compiler";
 import {branchReceipts,createSuccessionRuntime,operationId,sqliteClaims} from "@0disoft/mensor-reference-runtime";
@@ -444,7 +444,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.ok(compilers.includes("3.20.0"));
   assert.ok(compilers.includes("3.21.0"));
   assert.ok(compilers.includes("3.22.0"));
-  for(let minor=0;minor<=22;minor++){
+  assert.ok(compilers.includes("3.23.0"));
+  for(let minor=0;minor<=23;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -1549,6 +1550,101 @@ const final=successor("act_00000022","f22","final",[[post,"publish"]]);
 const split=replaceActions(order,[save,final]);
 const joined=successor("act_00000023","f23","purchase",[[save,"continue"],[final,"continue"]]);
 const merge=replaceActions(split,[joined]);
+
+test("field impact isolates numeric and length ranges in each direction without authorizing drafts",async()=>{
+  const baseline=structuredClone(mixed);
+  const draft=baseline.features[0].actions[1].fields[0];
+  Object.assign(draft,{type:"string",required:false,min:1,max:8});
+  const current=structuredClone(baseline);
+  current.generation++;
+  const [buy,editAction]=current.features[0].actions;
+  buy.fields[0].max=20;
+  Object.assign(editAction.fields[0],{required:true,min:3,max:10});
+  const original=JSON.stringify([current,baseline]);
+  const impact=await buildImpact(current,baseline);
+  const report=await buildFieldImpact(current,baseline);
+  assert.equal(report.releaseId,impact.releaseId);
+  assert.equal(report.approved,false);
+  assert.ok(Object.isFrozen(report.actions[0].fields[0].forward.excluded));
+  const [qty,text]=report.actions.map(a=>a.fields[0]);
+  assert.deepEqual(qty.changes,["max"]);
+  assert.deepEqual(qty.forward,{reasons:["range"],excluded:[{min:21,max:50}]});
+  assert.deepEqual(qty.rollback,{reasons:[],excluded:[]});
+  assert.deepEqual(text.changes,["required","min","max"]);
+  assert.deepEqual(text.forward,{reasons:["required","range"],excluded:[{min:1,max:2}]});
+  assert.deepEqual(text.rollback,{reasons:["range"],excluded:[{min:9,max:10}]});
+  assert.equal(JSON.stringify([current,baseline]),original);
+  assert.deepEqual(await buildImpact(current,baseline),impact);
+  assert.equal(impact.features[0].groups[0].actions[1].editDraft,"unverified");
+  buy.fields[0].min=20;
+  const point=(await buildFieldImpact(current,baseline)).actions[0].fields[0];
+  assert.deepEqual(point.forward.excluded,[{min:1,max:19},{min:21,max:50}]);
+  Object.assign(buy.fields[0],{min:51,max:60});
+  const disjoint=(await buildFieldImpact(current,baseline)).actions[0].fields[0];
+  assert.deepEqual(disjoint.forward.excluded,[{min:1,max:50}]);
+  assert.deepEqual(disjoint.rollback.excluded,[{min:51,max:60}]);
+});
+
+test("field impact never infers identity from reused names or swapped wires",async()=>{
+  const baseline=structuredClone(order);
+  baseline.features[0].actions[0].fields.push({...post.fields[0],id:"other",name:"extra",wire:"f18"});
+  const current=structuredClone(baseline);
+  current.generation++;
+  const [one,two]=current.features[0].actions[0].fields;
+  one.wire="f18";
+  two.wire="f17";
+  one.name="newQty";
+  two.type="string";
+  const swapped=(await buildFieldImpact(current,baseline)).actions[0].fields;
+  assert.deepEqual(swapped.map(row=>row.changes),[["name","wire"],["wire","type"]]);
+  for(const row of swapped){
+    assert.equal(row.before.id,row.after.id);
+    for(const direction of [row.forward,row.rollback]){
+      assert.ok(direction.reasons.includes("wire-conflict"));
+      assert.deepEqual(direction.excluded,[]);
+    }
+  }
+  for(const direction of [swapped[1].forward,swapped[1].rollback]) assert.ok(direction.reasons.includes("type"));
+  const replacement=structuredClone(order);
+  replacement.generation++;
+  replacement.features[0].actions[0].fields[0].id="newQuantity";
+  await assert.rejects(buildFieldImpact(replacement,order),/Unreviewed identity/);
+  replacement.retired=["quantity"];
+  const [removed,added]=(await buildFieldImpact(replacement,order)).actions[0].fields;
+  assert.equal(removed.after,null);
+  assert.equal(added.before,null);
+  assert.deepEqual(removed.forward.reasons,["removed","wire-conflict"]);
+  assert.deepEqual(added.rollback.reasons,["removed","wire-conflict"]);
+  assert.deepEqual(removed.rollback.reasons,["required"]);
+  assert.deepEqual(added.forward.reasons,["required"]);
+});
+
+test("field impact follows only explicit split and merge bindings in either direction",async()=>{
+  for(const [current,baseline] of [[split,order],[merge,split]]){
+    const report=await buildFieldImpact(current,baseline);
+    const {succession}=await buildRevision(current,baseline);
+    assert.equal(report.actions.length,2);
+    assert.equal(report.approved,false);
+    for(const edge of succession.edges){
+      const action=report.actions.find(a=>a.before===edge.source&&a.after===edge.id);
+      assert.equal(action.mapping,"declared");
+      assert.equal(action.intent,edge.intent);
+      assert.deepEqual(action.fields.map(f=>({from:f.before.id,to:f.after.id})),edge.fields);
+      assert.deepEqual(action.fields[0].forward.reasons,["name","wire"]);
+      assert.deepEqual(action.fields[0].rollback.reasons,["name","wire"]);
+    }
+    const unknown=structuredClone(current);
+    delete unknown.features[0].actions[0].inheritance;
+    const unresolved=(await buildFieldImpact(unknown,baseline)).actions[0];
+    assert.equal(unresolved.mapping,"unverified");
+    for(const field of unresolved.fields){
+      assert.ok(!field.before||!field.after);
+      assert.deepEqual(field.changes,["unmapped"]);
+      assert.deepEqual(field.forward.reasons,["unverified"]);
+      assert.deepEqual(field.rollback.reasons,["unverified"]);
+    }
+  }
+});
 
 test("impact traces split, merge, deletion and incompatible POST without treating static plans as proof",async()=>{
   for(const [source,base] of [[split,order],[merge,split]]){

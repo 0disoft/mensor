@@ -1,6 +1,6 @@
 {
   "name": "@0disoft/mensor-reference-runtime",
-  "version": "3.22.0",
+  "version": "3.23.0",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -42,8 +42,8 @@
     }
   },
   "dependencies": {
-    "@0disoft/mensor-compiler": "3.22.0",
-    "@0disoft/mensor-contract": "3.22.0",
+    "@0disoft/mensor-compiler": "3.23.0",
+    "@0disoft/mensor-contract": "3.23.0",
     "@0disoft/typehtml": "4.9.0"
   }
 }
