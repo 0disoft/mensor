@@ -2018,6 +2018,19 @@ test("diagnose identifies manual actions and missing registry slots without expo
   },2);
   assert.deepEqual(signed.actions.find(a=>a.code==="trust.providers")?.actionIds,[post.persistentId]);
   assert.ok(signed.actions.some(a=>a.code==="observation.coverage"));
+
+  const trust={MENSOR_OBSERVER:"runner",MENSOR_ENVIRONMENT:"ci",MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/registry-test.pem"};
+  const pendingPost=structuredClone(order);
+  pendingPost.features[0].actions[0].predecessors=["act_00000003"];
+  for(const [before,after,location] of [[pendingPost,order,"BASELINE"],[order,pendingPost,"PROJECT"]]){
+    write(base,before);
+    write(project,{...after,generation:2});
+    for(const command of ["review","rollout","providers","impact"]){
+      const result=await diagnosticRun("diagnose",[command,project,base,input],trust,2);
+      assert.deepEqual(result.actions.filter(a=>a.code==="contract.manual").map(a=>[a.location,a.actionIds]),
+        [[location,[post.persistentId]]]);
+    }
+  }
 });
 
 test("one form deadline covers every probe and never promotes a late answer",async()=>{

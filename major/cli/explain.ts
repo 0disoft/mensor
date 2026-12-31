@@ -91,7 +91,7 @@ export function registryFinding(reason:string):Finding{
   return ["trust.providers","MENSOR_PROVIDERS_FILE",id? actionId(id):undefined];
 }
 
-export function reviewProblems(reasons:string[],blocked:boolean,registry?:ProviderRegistry):Finding[]{
+export function reviewProblems(reasons:string[],blocked:boolean,registry?:ProviderRegistry,manual:Finding[]=[]):Finding[]{
   const slots=new Map<string,number>();
   for(const {side,action,role} of registry?.bindings??[]){
     const slot=side+"/"+action+"/"+role;
@@ -100,7 +100,10 @@ export function reviewProblems(reasons:string[],blocked:boolean,registry?:Provid
   const findings:Finding[]=[];
   if(blocked) findings.push(["review.blocked","EVIDENCE"]);
   for(const [reason,code,location] of primaryRules)
-    if(reasons.includes(reason)) findings.push([code,location]);
+    if(reasons.includes(reason)){
+      if(reason==="static-manual"&&manual.length) findings.push(...manual);
+      else findings.push([code,location]);
+    }
   const details:Finding[]=[];
   for(const reason of reasons){
     if(primaryRules.some(([key])=>reason===key)) continue;

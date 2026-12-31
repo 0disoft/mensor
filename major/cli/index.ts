@@ -60,23 +60,24 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
   function impactIssues(report:Awaited<ReturnType<typeof buildImpact>>){
     if(!diagnose) return;
     for(const issue of report.providerIssues) findings.push(registryFinding(issue));
-    const manual=new Map<string,number>();
-    for(const reason of report.manual){
-      const id=actionId(reason);
-      if(id) manual.set(id,(manual.get(id)??0)+1);
-    }
+    const current=new Set<string>();
     for(const feature of report.features) for(const group of feature.groups) for(const row of group.actions){
       if(row.move?.status==="conflict") findings.push(["contract.conflict","PROJECT",row.action]);
-      const count=manual.get(row.action);
-      if(!count) continue;
-      // Only compiled current actions have a matrix row. Each manual side contributes one reason.
-      const currentManual=row.after!==null&&row.matrix===null;
-      if(row.before&&(!currentManual||count===2)) findings.push(["contract.manual","BASELINE",row.action]);
-      if(currentManual) findings.push(["contract.manual","PROJECT",row.action]);
+      if(row.after&&!row.matrix) current.add(row.action);
+    }
+    manualIssues(report.manual,current);
+  }
+  function manualIssues(reasons:string[],current:Set<string>){
+    // Each side contributes one reason per manual action. Compiled current actions have a matrix row.
+    const remaining=new Set(current);
+    for(const reason of reasons){
+      const id=actionId(reason);
+      if(id) findings.push(["contract.manual",remaining.delete(id)?"PROJECT":"BASELINE",id]);
     }
   }
   function reviewed(value:unknown,blocked:boolean,reasons:string[],providers:ProviderRegistry|undefined,gaps:string[]=[]){
-    const issues=reviewProblems(reasons,blocked,diagnose?providers:undefined);
+    const issues=reviewProblems(reasons,blocked,diagnose?providers:undefined,
+      findings.filter(([code])=>code==="contract.manual"));
     if(diagnose){
       if(blocked||reasons.length) findings.push(...issues);
       for(const gap of gaps) findings.push(["rollout.gap","EVIDENCE",actionId(gap)]);
@@ -90,10 +91,15 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     for(const row of report.diagnostics) findings.push(["contract.failed",location,actionId(row.action)]);
     for(const row of report.manual) findings.push(["contract.manual",location,actionId(row)]);
   }
+  const currentActions=new Set<string>();
   async function projectFile(path:string,location:"PROJECT"|"BASELINE"){
     const value=await read(path,location);
     // The opt-in preflight distinguishes a malformed baseline from an invalid transition.
-    if(explain||aggregate||command==="impact") await at(location,"contract.invalid",async()=>validateProject(value));
+    if(explain||aggregate||command==="impact"){
+      const validated=await at(location,"contract.invalid",async()=>validateProject(value));
+      if(diagnose&&location==="PROJECT")
+        for(const feature of validated.features) for(const action of feature.actions) currentActions.add(action.persistentId);
+    }
     return value;
   }
   async function trustedFile(path:string,location:Location){
@@ -218,6 +224,10 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       return reviewed(report,report.status==="blocked",report.reasons,providers,report.gaps);
     }
     const result=await assess(project,baseline,input,trust);
+    if(diagnose&&result.rollout.manual.length){
+      for(const row of result.rollout.matrix) currentActions.delete(row.action);
+      manualIssues(result.rollout.manual,currentActions);
+    }
     const blocked=result.status==="blocked";
     if(command==="rollout"){
       const status=blocked?"blocked":result.rollout.ready?"checks-passed":"hold";
