@@ -8,7 +8,7 @@ export function byAction<T extends {action:string}>(rows:readonly T[]){
 export function byEntry(entries:readonly Entry[]){
   return new Map(entries.map(entry=>[entry.action.persistentId,entry]));
 }
-function groupById<T>(rows:readonly T[],key:(row:T)=>string){
+export function groupById<T>(rows:readonly T[],key:(row:T)=>string){
   const groups=new Map<string,T[]>();
   for(const row of rows){
     const id=key(row),list=groups.get(id)??[];

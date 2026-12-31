@@ -2302,6 +2302,32 @@ test("bounded provider reads separate timeouts, late replies, cancellation and i
   await assert.rejects(observeProvidersWithin(invalid.providers,groups,assert.fail,{timeoutMs:1000}),/ownership/);
 });
 
+test("form probes follow provider order and each manifest's own order within a group",async()=>{
+  const actions=["stock","billing","stock"].map((atomicGroup,i)=>({...post,atomicGroup,
+    persistentId:"act_0000000"+i,formId:"form"+i,path:"/form/"+i,fields:[{...post.fields[0],id:"qty"+i}]}));
+  const baseline={...order,features:[{...order.features[0],actions}]};
+  const source={...order,generation:2,features:[{...order.features[0],actions:[...actions].reverse()}]};
+  const registry=await registryFor(await buildRevision(source,baseline),[{group:"billing",requires:"stock"}]);
+  const revision=await buildRevision(source,baseline,registry);
+  const evidence=Object.fromEntries(actions.map(a=>[a.persistentId,{environment:"ci"}]));
+  const args=[revision,"ci","runner",evidence,120000];
+  for(const bounded of [false,true]){
+    const calls=[];
+    const probe=async(stage,entry,build)=>{
+      calls.push([stage,entry.action.persistentId,build]);
+      return "passed";
+    };
+    if(bounded) assert.equal((await collectObservationWithin(...args,probe,{timeoutMs:5000})).status,"complete");
+    else await collectObservation(...args,probe);
+    const {current,baseline:prior}=revision.marker.context;
+    assert.deepEqual(calls,[
+      ...[2,0,1].map(i=>["registration",actions[i].persistentId,current]),
+      ...[2,0,1].map(i=>["forward",actions[i].persistentId,current]),
+      ...[1,0,2].map(i=>["rollback",actions[i].persistentId,prior])
+    ]);
+  }
+});
+
 test("partial providers require signed full coverage and reverse dependent groups only",async()=>{
   const baseline={...order,features:["stock","billing","search","tracking"].map((id,i)=>({version:3,id,
     actions:[{...post,persistentId:"act_0000003"+i,formId:id+"Form",path:"/"+id,atomicGroup:id,

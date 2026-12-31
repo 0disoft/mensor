@@ -1,6 +1,6 @@
 import {immutable,type Entry} from "@0disoft/mensor-contract";
 import {hash} from "@0disoft/typehtml/v4";
-import {byAction,byEntry} from "./impact.js";
+import {byAction,byEntry,groupById} from "./impact.js";
 import type {Revision,Observation,Review} from "./index.js";
 import type {ObservationBudget} from "./providers.js";
 import {reconcileBranches,type Branch,type SuccessionProof} from "./succession.js";
@@ -112,11 +112,14 @@ async function collect(revision:Revision,environment:string,observer:string,evid
   const {succession}=revision;
   const resultsById=byAction(results),priorEntries=byEntry(before.snapshot.manifest.actions);
   const rollback=new Map<string,Outcome>();
+  const groupOf=(entry:Entry)=>entry.action.atomicGroup;
+  const currentGroups=groupById(after.snapshot.manifest.actions,groupOf);
+  const priorGroups=groupById(before.snapshot.manifest.actions,groupOf);
   for(const stage of ["registration","forward","rollback"] as const){
     const manifest=(stage==="rollback"?before:after).snapshot.manifest;
+    const groups=stage==="rollback"?priorGroups:currentGroups;
     for(const group of stage==="rollback"?marker.order.rollback:marker.order.forward){
-      for(const entry of manifest.actions){
-        if(entry.action.atomicGroup!==group) continue;
+      for(const entry of groups.get(group)??[]){
         const row=resultsById.get(entry.action.persistentId);
         if(!row&&stage==="rollback"&&succession.sources.includes(entry.action.persistentId)){
           rollback.set(entry.action.persistentId,await probe(stage,entry,manifest.buildId));
