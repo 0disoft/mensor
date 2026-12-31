@@ -149,6 +149,17 @@ async function handleEdit(route:Route,store:Store,receipts:Options["receipts"],d
   return Response.json(result.receipt,{headers:{"cache-control":"no-store"}});
 }
 
+async function waitForSession<T>(auth:Promise<T>,signal:AbortSignal){
+  let cancel:(()=>void)|undefined;
+  const aborted=new Promise<never>((_,reject)=>{
+    cancel=()=>reject(signal.reason);
+    if(signal.aborted) cancel();
+    else signal.addEventListener("abort",cancel,{once:true});
+  });
+  try{return await Promise.race([auth,aborted]);}
+  finally{if(cancel) signal.removeEventListener("abort",cancel);}
+}
+
 export function createReferenceRuntime(options:Options){
   return runtime(options);
 }
@@ -186,8 +197,10 @@ async function runtime(options:Options,dispatch?:Dispatch){
       const a=entry.action;
       if(request.method!=="POST" && !(request.method==="GET"&&a.kind==="post")) return reply(405);
       if(request.method==="POST" && request.headers.get("origin")!==origin) return reply(403);
+      request.signal.throwIfAborted();
       const auth=authenticate(request);
-      const session=auth&&typeof auth==="object"&&"then" in auth?await auth:auth;
+      const session=auth&&typeof auth==="object"&&"then" in auth?await waitForSession(auth,request.signal):auth;
+      request.signal.throwIfAborted();
       if(!session) return reply(403);
       const {principal,csrf}=session;
       if(!principal||!csrf) return reply(403);

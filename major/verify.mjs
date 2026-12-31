@@ -299,6 +299,28 @@ test("local Unicode receipt paths survive the 303 response",async()=>{
   assert.equal(response.headers.get("location"),new URL(location,origin).href.slice(origin.length));
 });
 
+test("cancelled requests stop before authentication or abandon a stalled session",async()=>{
+  const manifest=await compileManifest(order),path=manifest.actions[0].transport.action;
+  for(const method of ["GET","POST"]){
+    let calls=0,writes=0,finish;
+    const app=await createReferenceRuntime({...options,manifest,
+      authenticate:()=>{calls++;return new Promise(resolve=>{finish=resolve;});},
+      handlers:{"buy@1":()=>{writes++;return "/receipt";}}});
+    const controller=new AbortController(),reason=new Error("disconnected");
+    const request=()=>new Request(method==="GET"?origin+path:make(path,"_bc_csrf=test-token&f17=3"),
+      {signal:controller.signal});
+    const pending=app.fetch(request());
+    assert.equal(calls,1);
+    controller.abort(reason);
+    await assert.rejects(pending,error=>error===reason);
+    await assert.rejects(app.fetch(request()),error=>error===reason);
+    assert.equal(calls,1);
+    finish({principal:"user",csrf:"test-token"});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(writes,0);
+  }
+});
+
 test("aborting a stalled POST cancels the reader before dispatch",async()=>{
   const manifest=await compileManifest(order);
   const path=manifest.actions[0].transport.action;
@@ -1091,6 +1113,14 @@ test("one-to-one moves require both owners, real probes and a non-revoked decisi
   const settings={origin,authenticate:()=>({principal:"live",csrf}),canary:()=>useNew,
     previous:registrations(1,"qty"),current:registrations(2,"amount")};
   const start=(proof=input)=>createRolloutRuntime(source,order,proof,trust,settings);
+  const stalled=await createRolloutRuntime(source,order,input,trust,{...settings,authenticate:()=>new Promise(()=>{})});
+  const disconnect=new AbortController();
+  const waiting=stalled.fetch(new Request(origin+oldPath,{signal:disconnect.signal}));
+  assert.throws(()=>stalled.advance("canary"),/busy/);
+  disconnect.abort();
+  await assert.rejects(waiting,{name:"AbortError"});
+  stalled.advance("canary");
+  assert.equal(stalled.phase,"canary");
   for(const cross of [[],[{action:id,oldToNew:"failed",newToOld:"passed"}],[{action:id,oldToNew:"passed",newToOld:"manual"}]]){
     const obs={...observation,cross};
     const patch={observation:obs,signature:sign(null,Buffer.from(await hash(obs)),keys.privateKey).toString("base64")};
