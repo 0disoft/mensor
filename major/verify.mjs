@@ -1386,6 +1386,23 @@ test("replay releases failed checks but fences uncertain handler executions",asy
   }finally{db.close();}
 });
 
+test("receipt conflicts isolate caller metadata across documents and runtimes",async()=>{
+  const manifest=await compileManifest(mixed);
+  const open=async id=>{
+    const app=await createReferenceRuntime({...options,manifest,store:memoryStore()});
+    const docs=app.documents(edit.persistentId);
+    const base=await docs.initialize(id,"epoch",initial);
+    const change=docs.draft(base,"once",intent).edit;
+    return ()=>docs.lookup(change,"user",async()=>true);
+  };
+  const left=await open("first"),right=await open("second");
+  const first=await left();
+  assert.deepEqual(first,{status:409});
+  Object.assign(first,{requestId:"first"});
+  const second=await right();
+  assert.deepEqual(second,{status:409});
+});
+
 test("SQLite reuses frozen receipt snapshots but rechecks changed bytes after authorization",async()=>{
   const db=await database(":memory:");
   try{

@@ -4,7 +4,7 @@ import {binding,EditInputError,envelope,key,same} from "./binding.js";
 import type {DocumentState,Edit,Store} from "./store.js";
 
 export type AllowReceipt=(input:Readonly<Record<string,unknown>>)=>Promise<boolean>;
-const conflict={status:409} as const;
+const conflict=()=>({status:409} as const);
 
 export async function checkLedger(doc:DocumentState){
   const floor=doc.legacy?.commit??0;
@@ -28,23 +28,23 @@ export async function checkLedger(doc:DocumentState){
 export async function lookupReceipt(entry:Entry,plan:Plan,read:(id:string)=>Promise<DocumentState>,
   doc:DocumentState,request:Edit,actor:string,allow:AllowReceipt){
   const {patch}=request;
-  if(patch.epoch!==doc.data.epoch) return conflict;
+  if(patch.epoch!==doc.data.epoch) return conflict();
   const current=decode(plan,doc.data.entries);
   if(!actor||current.issues.length||await allow(immutable(current.value))!==true) return {status:403} as const;
   const receipt=doc.receipts.find(r=>r.batch===patch.batchId);
   if(!receipt||receipt.actor!==actor||patch.baseCommit+1!==receipt.commit||
-     (!same(receipt,request)&&!same(doc,request))||request.planId!==patch.contractDigest) return conflict;
+     (!same(receipt,request)&&!same(doc,request))||request.planId!==patch.contractDigest) return conflict();
   const normalized={...patch,contractDigest:plan.digest};
   try{
     checkPatch(plan,normalized);
     const expected=envelope(entry,normalized);
     if(await hash({...request,...binding(entry),patch:normalized})!==await hash(expected)||
-       await hash([receipt.fields,receipt.reads])!==await hash([expected.fields,expected.reads])) return conflict;
+       await hash([receipt.fields,receipt.reads])!==await hash([expected.fields,expected.reads])) return conflict();
     const original={...expected,generation:receipt.generation,planId:receipt.planId,
       patch:{...normalized,contractDigest:receipt.planId}};
-    if(await hash(original)!==receipt.digest) return conflict;
-  }catch{return conflict;}
-  if((await read(patch.documentId)).revision!==doc.revision) return conflict;
+    if(await hash(original)!==receipt.digest) return conflict();
+  }catch{return conflict();}
+  if((await read(patch.documentId)).revision!==doc.revision) return conflict();
   return {status:200,receipt:immutable(receipt)} as const;
 }
 
