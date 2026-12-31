@@ -6,22 +6,22 @@
   },
   {
     "name": "@0disoft/mensor-contract",
-    "version": "3.19.0",
-    "integrity": "sha512-tcDwiP7if9BKXsld3Xrq1B/aafsArovLOtgLsMB5Dpivfd5Po8eUFrvhNDSmAlorS1Qwo650QZZhX3wqaasrbQ=="
+    "version": "3.29.0",
+    "integrity": "sha512-rJ34MoRSXhECP9KVzlnPi28o/rBdPkNRec8sMp1Fxo35iTzaYCCN0HOvQvgNUJ6mzvZh20S2ReWDC+kY1keE0w=="
   },
   {
     "name": "@0disoft/mensor-compiler",
-    "version": "3.19.0",
-    "integrity": "sha512-Nb2hUB/Idzb6kEunKleKCQYW9dfo4nywrdAoS9Bsyv5+ZjbA6L+mp0K96/+/spHBR0FMyGRH+7K00K+IgFwpTA=="
+    "version": "3.29.0",
+    "integrity": "sha512-VxDkRHMNrsl0Ti03LVgPcnC5R0so26Pmps/hlc7JOYXhYs1wp5ViKs3/JOwwTTclNwfPKYn00fDd6qFZU3eM0g=="
   },
   {
     "name": "@0disoft/mensor-reference-runtime",
-    "version": "3.19.0",
-    "integrity": "sha512-oTnXgiJ27mUSGYJhL9GcZY8qzJysn3Q8tRF97CJmM0cStkX5ywUsJQFrqOy+7zn9q9I7UvP1ioNq0ujuCsTeiA=="
+    "version": "3.29.0",
+    "integrity": "sha512-0cx12kwqFf/ZOdNdmu7XKLHhqXiJDSK/GoGARWGxD6ePWq6PSv1FyNRP2057LqXkamo4cDOEpB6qjMvGv1uhxA=="
   },
   {
     "name": "@0disoft/mensor-cli",
-    "version": "3.19.0",
-    "integrity": "sha512-4fH5nZf9SSyaf+SGk1+0SfeZxMEI1DF4mtEiZNWisNRBPKA0sh92iRcAVxCl5iD/tEpGU6puymelANgYNJ/Svw=="
+    "version": "3.29.0",
+    "integrity": "sha512-JhPb9AVBZmlakTFAH9fMNCtk3l8gDEnr9no4Os0TPPk8db2soAQUba/Pmw/ag74uIg8PwvkZ6eEw8zTsLVeu7w=="
   }
 ]

@@ -26,7 +26,7 @@ and static artifacts.
 
 ## Mensor 3 installation
 
-The approved release pairs Mensor 3.19.0 with TypeHTML 4.9.0. In a new
+The approved release pairs Mensor 3.29.0 with TypeHTML 4.9.0. In a new
 consumer, install the four public packages together from npm.
 
 ~~~sh
@@ -34,7 +34,7 @@ npm install @0disoft/mensor-contract @0disoft/mensor-compiler @0disoft/mensor-re
 npx --no-install mensor --version
 ~~~
 
-The [3.29.0 candidate](docs/releasing/3.29.0.md) under `major/` identifies missing
+The [3.29.0 release](docs/releasing/3.29.0.md) under `major/` identifies missing
 external runs and forecasts when credit drops. It includes [recovery rehearsals](docs/releasing/3.28.0.md),
 [SQLite history benchmarks](docs/releasing/3.27.0.md),
 [receipt recovery](docs/releasing/3.26.0.md),
@@ -42,8 +42,8 @@ external runs and forecasts when credit drops. It includes [recovery rehearsals]
 [invalidation traces](docs/releasing/3.24.0.md), [field impact](docs/releasing/3.23.0.md),
 [migration preflight](docs/releasing/3.22.0.md)
 and [grouped diagnostics](docs/releasing/3.21.0.md).
-Historical compiler IDs are not an npm version list. Keep the candidate,
-published 3.x packages and the 2.x workspace in separate consumers because
+Historical compiler IDs are not an npm version list. Keep different 3.x releases
+and the 2.x workspace in separate consumers because
 they share package names.
 
 ## Status
@@ -367,7 +367,7 @@ See [3.8 SQLite history](docs/releasing/3.8.0.md) for opt-in recovery journals, 
 
 See the [3.9 recovery rehearsal](docs/releasing/3.9.0.md) to replay a partial writer change, a delayed receipt and offline recovery without deploying.
 
-See the [3.29 candidate review](docs/releasing/3.29.0-review.md) for test results,
-performance limits and release gates. The published baseline is
+See the [3.29 release review](docs/releasing/3.29.0-review.md) for test results,
+performance limits and release gates. The previous baseline was
 [3.19.0](docs/releasing/3.19.0-review.md). The
 [3.9 review](docs/releasing/3.9.0-review.md) documents the earlier rollout.
