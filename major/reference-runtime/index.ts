@@ -36,7 +36,7 @@ async function fields(request:Request,entry:Entry){
   const reader=request.body?.getReader();
   if(!reader) throw new TypeError("Missing body.");
   const limit=entry.action.maxBytes;
-  const data=new Uint8Array(limit);
+  let data:Uint8Array|undefined;
   let size=0;
   const {signal}=request;
   const abort=()=>{void reader.cancel(signal.reason).catch(()=>{});};
@@ -50,15 +50,22 @@ async function fields(request:Request,entry:Entry){
       signal.throwIfAborted();
       if(timedOut) throw new Error("Read timeout.");
       if(done) break;
-      if(size+value.byteLength>limit){void reader.cancel().catch(()=>{});throw new RangeError("Body too large.");}
-      data.set(value,size);size+=value.byteLength;
+      const needed=size+value.byteLength;
+      if(needed>limit){void reader.cancel().catch(()=>{});throw new RangeError("Body too large.");}
+      if(!data||needed>data.length){
+        const next=new Uint8Array(Math.min(limit,Math.max(needed,(data?.length??0)*2)));
+        if(data) next.set(data.subarray(0,size));
+        data=next;
+      }
+      data.set(value,size);
+      size=needed;
     }
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort",abort);
     reader.releaseLock();
   }
-  const raw=new TextDecoder("utf-8",{fatal:true}).decode(data.subarray(0,size));
+  const raw=new TextDecoder("utf-8",{fatal:true}).decode(data?.subarray(0,size));
   const result=new Map<string,string>();
   const decodePart=(s:string)=>decodeURIComponent(s.replaceAll("+"," "));
   for(const pair of raw.split("&")){

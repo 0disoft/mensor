@@ -321,6 +321,38 @@ test("cancelled requests stop before authentication or abandon a stalled session
   }
 });
 
+test("fragmented POSTs preserve split UTF-8 and enforce the byte limit before dispatch",async()=>{
+  const project=structuredClone(order);
+  const action=project.features[0].actions[0];
+  action.maxBytes=1024;
+  action.fields[0]={...action.fields[0],type:"string",max:1024};
+  const manifest=await compileManifest(project);
+  const path=manifest.actions[0].transport.action;
+  const seen=[];
+  const app=await createReferenceRuntime({...options,manifest,
+    handlers:{"buy@1":ctx=>{seen.push(ctx.input.qty);return "/done";}}});
+  const prefix="_bc_csrf=test-token&f17=";
+  const encoder=new TextEncoder();
+  const value="한"+"x".repeat(action.maxBytes-encoder.encode(prefix+"한").length);
+  const bytes=encoder.encode(prefix+value);
+  assert.equal(bytes.length,action.maxBytes);
+  for(const extra of [false,true]){
+    const body=new ReadableStream({start(controller){
+      let start=0;
+      for(const end of [1,prefix.length+1,38,61,127,260,530,bytes.length]){
+        controller.enqueue(bytes.subarray(start,end));
+        start=end;
+      }
+      if(extra) controller.enqueue(encoder.encode("!"));
+      controller.close();
+    }});
+    const request=new Request(origin+path,{method:"POST",headers:make(path,"").headers,body,duplex:"half"});
+    assert.equal((await app.fetch(request)).status,extra?413:303);
+    assert.equal(request.body.locked,false);
+    assert.deepEqual(seen,[value]);
+  }
+});
+
 test("aborting a stalled POST cancels the reader before dispatch",async()=>{
   const manifest=await compileManifest(order);
   const path=manifest.actions[0].transport.action;
