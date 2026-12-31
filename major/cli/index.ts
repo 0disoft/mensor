@@ -60,12 +60,19 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
   function impactIssues(report:Awaited<ReturnType<typeof buildImpact>>){
     if(!diagnose) return;
     for(const issue of report.providerIssues) findings.push(registryFinding(issue));
-    const manual=new Set(report.manual.map(actionId));
+    const manual=new Map<string,number>();
+    for(const reason of report.manual){
+      const id=actionId(reason);
+      if(id) manual.set(id,(manual.get(id)??0)+1);
+    }
     for(const feature of report.features) for(const group of feature.groups) for(const row of group.actions){
       if(row.move?.status==="conflict") findings.push(["contract.conflict","PROJECT",row.action]);
-      if(!manual.has(row.action)) continue;
-      if(row.before&&report.staticStatus.baseline==="manual") findings.push(["contract.manual","BASELINE",row.action]);
-      if(row.after&&report.staticStatus.current==="manual") findings.push(["contract.manual","PROJECT",row.action]);
+      const count=manual.get(row.action);
+      if(!count) continue;
+      // Only compiled current actions have a matrix row. Each manual side contributes one reason.
+      const currentManual=row.after!==null&&row.matrix===null;
+      if(row.before&&(!currentManual||count===2)) findings.push(["contract.manual","BASELINE",row.action]);
+      if(currentManual) findings.push(["contract.manual","PROJECT",row.action]);
     }
   }
   function reviewed(value:unknown,blocked:boolean,reasons:string[],providers:ProviderRegistry|undefined,gaps:string[]=[]){

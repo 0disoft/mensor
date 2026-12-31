@@ -1980,6 +1980,24 @@ test("diagnose identifies manual actions and missing registry slots without expo
   assert.deepEqual(report.actions.filter(a=>a.code==="contract.manual").map(a=>[a.location,a.actionIds]),
     [["PROJECT",[post.persistentId]],["BASELINE",[post.persistentId]]]);
 
+  const mixed=structuredClone(order);
+  const other="act_00000002";
+  mixed.features[0].actions.push({...manual.features[0].actions[0],persistentId:other,name:"other",path:"/other"});
+  const pending=structuredClone(mixed);
+  pending.features[0].actions[0].predecessors=["act_00000003"];
+  for(const [before,after,oldIds,newIds] of [
+    [mixed,pending,[other],[post.persistentId,other]],
+    [pending,mixed,[post.persistentId,other],[other]]
+  ]){
+    write(base,before);
+    write(project,{...after,generation:2});
+    for(const command of ["release","impact"]){
+      const result=await diagnosticRun("diagnose",[command,project,base],{},2);
+      assert.deepEqual(result.actions.filter(a=>a.code==="contract.manual").map(a=>[a.location,a.actionIds]),
+        [["PROJECT",newIds],["BASELINE",oldIds]]);
+    }
+  }
+
   const source={...order,generation:2};
   write(project,source);
   write(base,order);
