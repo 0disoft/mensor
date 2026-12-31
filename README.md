@@ -16,16 +16,28 @@ JSON that a person, CI job, or coding agent can act on.
 
 For TypeHTML questions or bugs, use [Mensor issues](https://github.com/0disoft/mensor/issues)
 and include the installed package version. Follow [SECURITY.md](SECURITY.md)
-for private reports. See the [release and migration status](docs/releasing/3.9.0-review.md#release-decision-and-fallback)
+for private reports. See the [release and compatibility guide](docs/releasing/3.20.0.md)
 before changing versions. Install the standalone package with `npm install @0disoft/typehtml`.
 
 [TypeHTML](packages/typehtml/README.md) retains its package name and CLI.
 The 2.x pnpm workspace runs independently of TypeHTML. Its
 [optional connector](packages/typehtml-integration/README.md) uses reviewed IDs
-and static artifacts. The approved release pairs Mensor 3.9.0 with TypeHTML 4.9.0. The
-[3.19.0 local candidate](docs/releasing/3.19.0-review.md) under `major/`
-uses the same TypeHTML version. Test the [published versions](docs/releasing/3.9.0-review.md)
-and local candidate in separate consumers because 2.x and 3.x share all four package names.
+and static artifacts.
+
+## Mensor 3 installation
+
+The approved release pairs Mensor 3.19.0 with TypeHTML 4.9.0. In a new
+consumer, install the four public packages together from npm.
+
+~~~sh
+npm install @0disoft/mensor-contract @0disoft/mensor-compiler @0disoft/mensor-reference-runtime @0disoft/mensor-cli
+npx --no-install mensor --version
+~~~
+
+The [3.20.0 candidate](docs/releasing/3.20.0.md) under `major/` can read
+earlier release markers. Historical compiler IDs are not an npm version
+list. Keep the candidate, published 3.x packages and the 2.x workspace
+in separate consumers because they share package names.
 
 ## Status
 

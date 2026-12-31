@@ -25,7 +25,7 @@ try{
     for(const file of [benchmark,"order.json"]) copyFileSync(file,join(cwd,file));
     run(process.execPath,[benchmark]);
   }else{
-    for(const f of ["release-3.9.fixture.json","order.json","verify.mjs","consumer.mts","crash.mjs"]) copyFileSync(f,join(cwd,f));
+    for(const f of ["release-3.9.fixture.json","release-3.19.fixture.json","order.json","verify.mjs","consumer.mts","crash.mjs"]) copyFileSync(f,join(cwd,f));
     run(process.execPath,[resolve("../node_modules/@typescript/typescript6/bin/tsc6"),"--strict","--exactOptionalPropertyTypes",
       "--module","nodenext","--target","es2022","--typeRoots",resolve("../node_modules/@types"),"--types","node","--noEmit","consumer.mts"]);
     run(process.execPath,["--test","verify.mjs"]);

@@ -21,6 +21,7 @@ import {analyzeProject,parseProject,buildRevision,buildImpact,reviewRelease} fro
 import {createReferenceRuntime,memoryStore,sqliteStore} from "@0disoft/mensor-reference-runtime";
 import {hash,reviewEditTransition,collectRecoveryEvidence,applyPatch} from "@0disoft/typehtml/v4";
 const legacy=JSON.parse(readFileSync("release-3.9.fixture.json","utf8"));
+const published319=JSON.parse(readFileSync("release-3.19.fixture.json","utf8"));
 const order=JSON.parse(readFileSync("order.json","utf8"));
 const post=order.features[0].actions[0];
 const edit={...post,name:"edit",persistentId:"act_00000002",scope:"saved",kind:"edit",formId:"editForm",
@@ -412,6 +413,23 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   const schema=JSON.parse(readFileSync("node_modules/@0disoft/mensor-contract/schemas/release-v2.schema.json","utf8"));
   const validate=new Ajv({strict:true}).compile(schema);
   assert.equal(validate(legacy.marker),true);
+  assert.equal(validate(published319.marker),true);
+  assert.equal(published319.marker.compiler,"3.19.0");
+  assert.equal(published319.releaseId,await hash(published319.marker));
+  assert.deepEqual(marker,{...published319.marker,compiler:releaseInfo.compiler});
+  assert.notEqual(releaseId,published319.releaseId);
+  assert.equal(validate(marker),true);
+  const compilers=schema.properties.compiler.enum;
+  assert.equal(new Set(compilers).size,compilers.length);
+  assert.ok(compilers.includes("3.20.0"));
+  for(let minor=0;minor<=20;minor++){
+    const compiler="3."+minor+".0";
+    for(let policy=0;policy<=9;policy++){
+      const context={...marker.context,policy:"mensor-3."+policy+".0"};
+      assert.equal(validate({...marker,compiler,context}),policy===Math.min(minor,9),compiler+" / "+context.policy);
+    }
+  }
+  assert.equal(validate({...marker,compiler:"3.19.1"}),false);
   assert.equal(legacy.releaseId,await hash(legacy.marker));
   assert.deepEqual(marker,{...legacy.marker,compiler:releaseInfo.compiler});
   assert.notEqual(releaseId,legacy.releaseId);
@@ -448,10 +466,12 @@ test("trusted forward and rollback observations, edit replay and negative gates"
     const pass=await check(observation);
     if(baseline===order){
       const prior=await signed({...observation,releaseId:legacy.releaseId});
-      const rejected=await reviewRelease(source,baseline,prior,trust);
-      assert.equal(rejected.status,"hold");
-      assert.ok(rejected.reasons.includes("foreign-observation"));
-      await assert.rejects(reviewRelease(source,baseline,{...prior,observation},trust),/signature/);
+      for(const historical of [prior,await signed({...observation,releaseId:published319.releaseId})]){
+        const rejected=await reviewRelease(source,baseline,historical,trust);
+        assert.equal(rejected.status,"hold");
+        assert.ok(rejected.reasons.includes("foreign-observation"));
+        await assert.rejects(reviewRelease(source,baseline,{...historical,observation},trust),/signature/);
+      }
       const scope=scopeFor(order);
       const cached=createProjectAnalyzer("incremental");
       const approved=await signed(observation);

@@ -13,6 +13,7 @@
     "bench:history": "node major/acceptance.mjs --history",
     "bench:providers": "node major/acceptance.mjs --providers",
     "bench:major": "node major/acceptance.mjs --benchmark",
+    "check:published": "node major/check-published.mjs",
     "test:major": "node major/acceptance.mjs",
     "check:text": "node scripts/check-text-format.mjs",
     "check:structure": "node scripts/check-workspace-structure.mjs",
