@@ -34,10 +34,11 @@ npm install @0disoft/mensor-contract @0disoft/mensor-compiler @0disoft/mensor-re
 npx --no-install mensor --version
 ~~~
 
-The [3.21.0 candidate](docs/releasing/3.21.0.md) under `major/` adds
-`mensor diagnose` and can read earlier release markers. Historical compiler IDs are not an npm version
-list. Keep the candidate, published 3.x packages and the 2.x workspace
-in separate consumers because they share package names.
+The [3.22.0 candidate](docs/releasing/3.22.0.md) under `major/` adds
+`mensor migrate-check` for TypeHTML forms and retains [grouped diagnostics](docs/releasing/3.21.0.md).
+Historical compiler IDs are not an npm version list. Keep the candidate,
+published 3.x packages and the 2.x workspace in separate consumers because
+they share package names.
 
 ## Status
 

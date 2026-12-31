@@ -1,3 +1,4 @@
+import {checkMigration} from "./migration.js";
 import {expansion} from "./expansion.js";
 import {releaseInfo,validConsumerRegistry,validateProject,validRegistry,validProviders} from "@0disoft/mensor-contract";
 import {readStrictJson} from "@0disoft/typehtml/contract";
@@ -8,6 +9,7 @@ import {actionId,at,diagnosis,explanation,Problem,reviewProblems,type Finding,ty
 
 class InputError extends Error {}
 const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout|providers PROJECT BASELINE EVIDENCE\n"+
+  "mensor migrate-check INPUT (read-only TypeHTML migration preflight)\n"+
   "mensor impact PROJECT BASELINE [EVIDENCE] (read-only, unsigned previews cannot authorize deployment)\n"+
   "mensor expansion PROJECT BASELINE [--csv] [RUN.json ...] (read-only, requires MENSOR_CONSUMERS_FILE for credit)\n"+
   "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
@@ -42,10 +44,10 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
   const count=aggregate?2:command==="review"||command==="rollout"||command==="providers"||
     (command==="impact"&&paths.length===3)?3:command==="release"||command==="impact"?2:1;
   if(!command||(aggregate?paths.length<2||paths.some((p,i)=>p.startsWith("--")&&!(csv&&i===2)):paths.length!==count)||
-    !["expansion","check","compile","release","impact","review","rollout","providers"].includes(command)){
+    !["migrate-check","expansion","check","compile","release","impact","review","rollout","providers"].includes(command)){
     return {text:usageHelp,stderr:true,exit:3};
   }
-  const usage=aggregate?"PROJECT BASELINE [RUN.json ...]":["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
+  const usage=command==="migrate-check"?"INPUT":aggregate?"PROJECT BASELINE [RUN.json ...]":["PROJECT","BASELINE","EVIDENCE"].slice(0,count).join(" ");
   const findings:Finding[]=[];
   const finish=(value:unknown,exit:number,code:Code="checks.passed",location:Location="PROJECT",pointer?:string)=>{
     const body=diagnose?diagnosis(command,usage,exit,[code,location],findings,pointer):
@@ -82,6 +84,22 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     return keyFile;
   }
   try {
+    if(command==="migrate-check"){
+      const input=await read(paths[0]!,"INPUT");
+      const report=await at("INPUT","migration.invalid",()=>checkMigration(input));
+      if(report.status==="eligible") return finish(report,0,"checks.passed","INPUT");
+      if(diagnose){
+        if(report.review.length) findings.push(["migration.review","INPUT"]);
+        for(const row of report.actions){
+          const id=actionId(row.persistentId??"");
+          if(row.review.length||row.fields.some(field=>field.review.length))
+            findings.push(["migration.review","INPUT",id]);
+          if(row.status==="unsupported") findings.push(["migration.unsupported","INPUT",id]);
+        }
+      }
+      return report.status==="unsupported"?finish(report,1,"migration.unsupported","INPUT"):
+        finish(report,2,"migration.review","INPUT");
+    }
     const project=await projectFile(paths[0]!,"PROJECT");
     if(command==="check"||command==="compile"){
       const result=await at("PROJECT","contract.invalid",()=>analyzeProject(project));
@@ -191,7 +209,8 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     return result.status==="checks-passed"?finish(result,0):reviewed(result,blocked,result.reasons);
   } catch(failure){
     const error=failure instanceof Problem?failure.causeError:failure;
-    const detail=error instanceof InputError?error.message:
+    const detail=failure instanceof Problem&&failure.location==="INPUT"?failure.message:
+      error instanceof InputError?error.message:
       error instanceof TypeError&&/^(Invalid Mensor project|Duplicate, reserved|Unreviewed identity|Retired identity|Expected a newer|Invalid observation signature)/.test(error.message)
       ?error.message:"Check v3 schema, input files, owner and provider registries, trusted observation and proof bindings.";
     const body={schemaVersion:5,status:"error",approved:false,code:"input.invalid",detail};

@@ -1,4 +1,7 @@
 const advice={
+  "migration.invalid":"Check the TypeHTML form definition and the link, report and reviewed sections of MigrationInput.",
+  "migration.review":"Review source identifiers, ownership and field mappings in the migration report.",
+  "migration.unsupported":"Inspect unsupported actions and fields before adapting the source form.",
   "contract.conflict":"Resolve conflicting field identities or ownership before retrying.",
   "ownership.review":"Check both owners, revocations and signed move approvals.",
   "observation.stage":"Repeat failed or incomplete registration, forward and rollback checks.",
@@ -42,7 +45,7 @@ const advice={
   "checks.passed":"Checks passed for this command only. No deployment was authorized."
 };
 export type Code=keyof typeof advice;
-export type Location="MENSOR_CONSUMERS_FILE"|"PROJECT"|"BASELINE"|"EVIDENCE"|"MENSOR_OBSERVER"|"MENSOR_ENVIRONMENT"|
+export type Location="INPUT"|"MENSOR_CONSUMERS_FILE"|"PROJECT"|"BASELINE"|"EVIDENCE"|"MENSOR_OBSERVER"|"MENSOR_ENVIRONMENT"|
   "MENSOR_PUBLIC_KEY_FILE"|"MENSOR_PROVIDERS_FILE"|"MENSOR_OWNERS_FILE";
 
 export class Problem extends Error {

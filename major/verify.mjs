@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {deflateRawSync} from "node:zlib";
 import {createHash,generateKeyPairSync,sign} from "node:crypto";
-import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
+import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,readdirSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {Ajv} from "ajv";
 import {reconcileBranches,selectRouting,ownerMessage,preflightMigration,migrateReviewed,collectObservation} from "@0disoft/mensor-compiler";
@@ -443,7 +443,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(new Set(compilers).size,compilers.length);
   assert.ok(compilers.includes("3.20.0"));
   assert.ok(compilers.includes("3.21.0"));
-  for(let minor=0;minor<=21;minor++){
+  assert.ok(compilers.includes("3.22.0"));
+  for(let minor=0;minor<=22;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -741,6 +742,67 @@ const singlePost={format:"typehtml-form/5",id:"orderForm",retired:[],
   fields:{f17:{name:"qty",type:"integer",minimum:1,maximum:50,required:true}},
   actions:{save:{executionVersion:"1",path:"/orders",output:"opaque"}}};
 const singleEdit={...singlePost,actions:{save:{...singlePost.actions.save,patch:true,requestKey:true,documentScope:"saved"}}};
+
+test("migrate-check matches API reports without issuing routes or changing files",async()=>{
+  const shared=await legacyInput({...singlePost,actions:{save:singlePost.actions.save,
+    preview:{...singlePost.actions.save,path:"/preview"}}});
+  const missing=await legacyInput(singleEdit);
+  missing.reviewed.bindings[0].fieldIds={};
+  const stale=await legacyInput(singlePost);
+  stale.link.actions[0].actionDigest="stale";
+  stale.link.build="older";
+  const unsupported=await legacyInput({...singlePost,actions:{save:{...singlePost.actions.save,requestKey:true}}});
+  const dir=mkdtempSync("migration-check-");
+  const file=dir+"/input.json";
+  for(const [input,exit] of [[await legacyInput(singlePost),0],[await legacyInput(singleEdit),0],
+    [shared,2],[missing,2],[stale,2],[unsupported,1]]){
+    const json=JSON.stringify(input);
+    writeFileSync(file,json);
+    const expected=await preflightMigration(input);
+    let stdout="",stderr="";
+    const status=await runCli(["migrate-check",file],s=>stdout+=s,s=>stderr+=s);
+    assert.equal(status,exit,stdout+stderr);
+    assert.equal(stderr,"");
+    assert.deepEqual(JSON.parse(stdout),expected);
+    assert.equal(expected.approved,false);
+    assert.ok(!("project" in expected)&&!("routes" in expected));
+    if(input===shared){
+      assert.equal(expected.ownership.length,2);
+      const bin=spawnSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js","migrate-check",file],{encoding:"utf8"});
+      assert.equal(bin.status,2,bin.stderr);
+      assert.equal(bin.stdout,stdout);
+      const summary=await diagnosticRun("diagnose",["migrate-check",file],{},2);
+      assert.deepEqual(summary.actions.map(a=>[a.code,a.location,a.actionIds,a.next]),[
+        ["migration.review","INPUT",["act_00000001","act_00000002"],"mensor migrate-check INPUT"]
+      ]);
+    }
+    assert.equal(readFileSync(file,"utf8"),json);
+    assert.deepEqual(readdirSync(dir),["input.json"]);
+  }
+});
+
+test("migrate-check rejects malformed input before a decision and keeps input values private",async()=>{
+  const input=await legacyInput(singlePost);
+  const file="migration-private.json";
+  input.reviewed.bindings[0].provider={private:"hidden-value"};
+  for(const [raw,code] of [
+    [JSON.stringify(input),"migration.invalid"],[JSON.stringify({...input,report:null}),"migration.invalid"],
+    ['{"definition":1,"definition":2}',"input.json"],[" ".repeat(1048577),"input.size"]
+  ]){
+    writeFileSync(file,raw);
+    const result=await diagnosticRun("explain",["migrate-check",file],{},3);
+    assert.equal(result.code,code);
+    assert.equal(result.location,"INPUT");
+    assert.equal(result.next,"mensor migrate-check INPUT");
+    let stdout="",stderr="";
+    assert.equal(await runCli(["migrate-check",file],s=>stdout+=s,s=>stderr+=s),3);
+    assert.equal(stderr,"");
+    const error=JSON.parse(stdout);
+    assert.equal(error.approved,false);
+    assert.equal(error.code,"input.invalid");
+    assert.ok(!JSON.stringify([result,error]).includes("hidden-value"));
+  }
+});
 
 test("preflight preserves 3.11 POST and edit outputs without returning a draft",async()=>{
   for(const [def,kind,digest] of [
