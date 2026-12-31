@@ -447,7 +447,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.ok(compilers.includes("3.23.0"));
   assert.ok(compilers.includes("3.24.0"));
   assert.ok(compilers.includes("3.25.0"));
-  for(let minor=0;minor<=25;minor++){
+  assert.ok(compilers.includes("3.26.0"));
+  for(let minor=0;minor<=26;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};

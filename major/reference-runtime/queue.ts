@@ -41,12 +41,17 @@ function describe({state,transfer,offset,lastCommit}:Checkpoint):QueueStatus{
 }
 
 const table="transfers";
-function matches(actual:Receipt,expected:Receipt){
-  return actual.format===expected.format&&actual.batch===expected.batch&&actual.actor===expected.actor&&
-    actual.documentId===expected.documentId&&actual.epoch===expected.epoch&&actual.owner===expected.owner&&
-    actual.scope===expected.scope&&actual.planId===expected.planId&&actual.generation===expected.generation&&
-    actual.commit===expected.commit&&actual.digest===expected.digest&&
-    JSON.stringify(actual.fields)===JSON.stringify(expected.fields)&&JSON.stringify(actual.reads)===JSON.stringify(expected.reads);
+export class QueueConflict extends Error {}
+function record(value:unknown):value is Record<string,unknown>{
+  return typeof value==="object"&&value!==null&&!Array.isArray(value);
+}
+export function matches(actual:unknown,expected:Receipt):actual is Receipt{
+  if(!record(actual)) return false;
+  return actual["format"]===expected.format&&actual["batch"]===expected.batch&&actual["actor"]===expected.actor&&
+    actual["documentId"]===expected.documentId&&actual["epoch"]===expected.epoch&&actual["owner"]===expected.owner&&
+    actual["scope"]===expected.scope&&actual["planId"]===expected.planId&&actual["generation"]===expected.generation&&
+    actual["commit"]===expected.commit&&actual["digest"]===expected.digest&&
+    JSON.stringify(actual["fields"])===JSON.stringify(expected.fields)&&JSON.stringify(actual["reads"])===JSON.stringify(expected.reads);
 }
 
 export async function openQueueJournal(actor:string){
@@ -75,7 +80,7 @@ export async function openQueueJournal(actor:string){
         try{
           const prior=request.result;
           if(!change){
-            if(!prior||prior.transfer.id!==transfer.id) throw new Error("Stale queue.");
+            if(!prior||prior.transfer.id!==transfer.id) throw new QueueConflict("Stale queue.");
             result=prior;
           }else{
             result=change(prior);
@@ -103,7 +108,7 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
   function update(item:Transfer,change:(current:Checkpoint)=>Checkpoint){
     const id=item.id;
     return transaction(item,current=>{
-      if(!current||current.transfer.id!==id) throw new Error("Stale queue.");
+      if(!current||current.transfer.id!==id) throw new QueueConflict("Stale queue.");
       return change(current);
     });
   }
@@ -115,7 +120,7 @@ export function queueTransitions(transaction:(item:Transfer,change?:(prior:Check
     return update(item,current=>{
       const expected=current.transfer.pending[current.offset]?.receipt;
       if(current.state!=="uncertain"||!expected||!matches(confirmation,expected))
-        throw new Error("No matching confirmed receipt.");
+        throw new QueueConflict("No matching confirmed receipt.");
       const offset=current.offset+1;
       return {...current,offset,lastCommit:expected.commit,state:offset===current.transfer.pending.length?"complete":"active"};
     });

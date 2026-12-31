@@ -100,15 +100,15 @@ try{
   console.log("Chrome without JavaScript: retained tabs submitted once across rollout and rollback.");
   const offline=JSON.parse(readFileSync("offline.json","utf8"));
   const {transfer}=offline;
-  let writes=0;
-  app=await createReferenceRuntime({origin,manifest:offline.manifest,store:memoryStore(),receipts:{mode:"lookup",authorize:()=>true},
-    authenticate:()=>({principal:"user",csrf:"live"}),guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
+  let writes=0,principal="user",authorizeLookup=()=>true;
+  app=await createReferenceRuntime({origin,manifest:offline.manifest,store:memoryStore(),receipts:{mode:"lookup",authorize:()=>authorizeLookup()},
+    authenticate:()=>({principal,csrf:"live"}),guards:{"member@1":()=>true},validators:{"stock@1":()=>true},
     handlers:{"buy@1":()=>"/receipt/1","edit@1":()=>{writes++;return true;}}});
   const docs=app.documents(transfer.original.owner);
   await docs.initialize("offline","epoch",transfer.original.base.entries);
   const context=await browser.newContext();
-  async function open(){
-    const tab=await context.newPage();
+  async function open(session=context){
+    const tab=await session.newPage();
     await tab.goto(origin+"/offline");
     await tab.evaluate(async()=>{
       const {openQueueJournal}=await import("/journal.js");
@@ -191,6 +191,7 @@ try{
     window.originalNow=Date.now;
     Date.now=()=>expiry;
   },transfer.expiresAt+1);
+  const lost=await context.storageState({indexedDB:true});
   const saved=await docs.read("offline");
   assert.equal(saved.data.commit,1);
   const confirm=receipt=>reopened.evaluate(([item,receipt])=>window.queue.reconcile(item,receipt),[transfer,receipt]);
@@ -215,6 +216,77 @@ try{
   await reopened.evaluate(()=>{Date.now=window.originalNow;});
   assert.equal((await send(reopened))[0],false);
   assert.equal(writes,1);
+  // Exercise the helper and the manual path from the same lost reply.
+  const recovery=await browser.newContext({storageState:lost});
+  const left=await open(recovery),right=await open(recovery);
+  const requests=[];
+  recovery.on("request",request=>{
+    if(request.method()==="POST") requests.push([request.url(),Object.fromEntries(new URLSearchParams(request.postData()))]);
+  });
+  const credentials={url:transfer.url,actor:"user",csrf:"live"};
+  const attempt=await left.evaluate(()=>window.queue.recover("saved","offline","epoch"));
+  assert.equal(attempt.state,"uncertain");
+  const lookup=(tab,options=credentials,item=attempt)=>tab.evaluate(async([attempt,settings])=>{
+    const {recoverReceipt}=await import("/journal.js");
+    const result=recoverReceipt(window.queue,attempt,settings);
+    attempt.transfer.pending[attempt.offset].edit.patch.batchId="mutated";
+    settings.url="/unexpected";
+    return result;
+  },[item,options]);
+  for(const url of ["https://elsewhere.invalid/lookup","//elsewhere.invalid/lookup","/lookup?write=1","/lookup#fragment"])
+    await assert.rejects(lookup(left,{...credentials,url}),/same-origin/);
+  await assert.rejects(lookup(left,{...credentials,actor:"other"}),/owner/);
+  const changed=structuredClone(attempt);
+  changed.transfer.pending[0].edit.patch.batchId="wrong";
+  assert.deepEqual(await lookup(left,credentials,changed),{status:"unresolved",reason:"stale"});
+  assert.equal(requests.length,0);
+
+  await recovery.setOffline(true);
+  assert.deepEqual(await lookup(left),{status:"unresolved",reason:"unavailable"});
+  await recovery.setOffline(false);
+  await inspect(left,"uncertain",["lookup-receipt"]);
+  assert.deepEqual(await lookup(left,{...credentials,csrf:"expired"}),{status:"unresolved",reason:"http",httpStatus:403});
+  await inspect(left,"uncertain",["lookup-receipt"]);
+  principal="other";
+  assert.deepEqual(await lookup(right),{status:"unresolved",reason:"http",httpStatus:409});
+  principal="user";
+  await inspect(right,"uncertain",["lookup-receipt"]);
+  const endpoint=new URL(transfer.url,origin).href;
+  for(const change of [{actor:"other"},{batch:"wrong"},{digest:"0".repeat(64)}]){
+    await left.route(endpoint,route=>route.fulfill({json:{...verified,...change}}),{times:1});
+    assert.deepEqual(await lookup(left),{status:"unresolved",reason:"mismatch"});
+    await inspect(left,"uncertain",["lookup-receipt"]);
+  }
+  const staleUrl=structuredClone(attempt);
+  staleUrl.transfer.url="/unapproved";
+  for(const tab of [left,right]) await tab.evaluate(expiry=>{Date.now=()=>expiry;},transfer.expiresAt+1);
+  let release,arrived=0;
+  const both=new Promise(resolve=>{release=resolve;});
+  authorizeLookup=async()=>{
+    if(++arrived===2) release();
+    await both;
+    return true;
+  };
+  const limit=setTimeout(()=>release(),5000);
+  const results=await Promise.all([lookup(left,credentials,staleUrl),lookup(right)]).finally(()=>clearTimeout(limit));
+  authorizeLookup=()=>true;
+  assert.equal(arrived,2);
+  assert.deepEqual(results.find(r=>r.status==="confirmed"),{status:"confirmed",offset:1,lastCommit:1});
+  assert.deepEqual(results.find(r=>r.status==="unresolved"),{status:"unresolved",reason:"stale"});
+  const count=requests.length;
+  assert.deepEqual(await lookup(right),{status:"unresolved",reason:"stale"});
+  assert.equal(requests.length,count);
+  assert.ok(count>=7);
+  for(const [url,body] of requests){
+    assert.equal(url,endpoint);
+    assert.deepEqual(body,{_bc_csrf:body._bc_csrf,_bc_receipt:"lookup",
+      _bc_request:transfer.pending[0].edit.patch.batchId,_bc_patch:JSON.stringify(transfer.pending[0].edit)});
+  }
+  for(const tab of [left,right]) await inspect(tab,"complete",[],{expired:true,pending:0,offset:1,lastCommit:1});
+  assert.equal(writes,1);
+  assert.deepEqual(await docs.read("offline"),saved);
+  await recovery.close();
+  console.log("Chrome receipt recovery: offline, 403, 409, mismatches and two expired tabs confirmed one write once.");
   const multi=JSON.parse(readFileSync("multi.json","utf8"));
   const progress=await reopened.evaluate(async({transfer,refreshed,first,last})=>{
     const q=window.queue;

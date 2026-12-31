@@ -7,7 +7,7 @@ export {createProviderDeployment,type ProviderAdapter} from "@0disoft/mensor-ref
 export {collectObservationWithin,type FormObservation,observeProviders,observeProvidersWithin,type ObservationBudget,type ProviderObservation,reviewDeployment,type ProviderRoute} from "@0disoft/mensor-compiler";
 export type {ProviderRegistry} from "@0disoft/mensor-contract";
 export {createSuccessionRuntime,operationId,sqliteClaims,type SuccessionOptions} from "@0disoft/mensor-reference-runtime";
-export {openQueueJournal,type Checkpoint,type QueueStatus} from "@0disoft/mensor-reference-runtime/queue";
+export {recoverReceipt,type ReceiptRecovery,openQueueJournal,type Checkpoint,type QueueStatus} from "@0disoft/mensor-reference-runtime/queue";
 export {prepareQueueTransfer,type OfflineDraft,type Transfer} from "@0disoft/mensor-reference-runtime/handoff";
 export {createRolloutRuntime,type RolloutOptions,type Phase} from "@0disoft/mensor-reference-runtime/rollout";
 import {type Project,compileManifest} from "@0disoft/mensor-contract";
