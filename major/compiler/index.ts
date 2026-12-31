@@ -1,7 +1,7 @@
 import {projectFieldImpact} from "./field-impact.js";
 import {projectImpact,byAction,byEntry} from "./impact.js";
 import {analysisSession,analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
-export {analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode} from "./analysis.js";
+export {analyzeProject,type Analysis,type AnalysisScope,type AnalysisMode,type InvalidationCause} from "./analysis.js";
 import {providerPlan,providerIssues,type ProviderProof} from "./providers.js";
 import type {ProviderRegistry} from "@0disoft/mensor-contract";
 export {observeProviders,observeProvidersWithin,type ObservationBudget,type ProviderObservation,type ProviderRoute,type ProviderProof} from "./providers.js";

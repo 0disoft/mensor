@@ -2,7 +2,7 @@ export {preflightMigration,type MigrationInput,type MigrationPreflight} from "@0
 export {releaseInfo} from "@0disoft/mensor-contract";
 export {rehearseRecovery,rehearseRecoveryDetailed,type RecoveryScenario,type RecoveryFixture} from "@0disoft/mensor-reference-runtime/rehearsal";
 export {sqliteHistory,type Retention} from "@0disoft/mensor-reference-runtime/history";
-export {createProjectAnalyzer,type AnalysisScope,type AnalysisMode} from "@0disoft/mensor-compiler";
+export {createProjectAnalyzer,type InvalidationCause,type AnalysisScope,type AnalysisMode} from "@0disoft/mensor-compiler";
 export {createProviderDeployment,type ProviderAdapter} from "@0disoft/mensor-reference-runtime/providers";
 export {observeProviders,observeProvidersWithin,type ObservationBudget,type ProviderObservation,reviewDeployment,type ProviderRoute} from "@0disoft/mensor-compiler";
 export type {ProviderRegistry} from "@0disoft/mensor-contract";

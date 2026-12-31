@@ -59,22 +59,37 @@ export interface AnalysisScope {
   environment:string;parser:string;policy:string;version:string;
   reads:Record<string,readonly string[]|null>;
   providers?:ProviderRegistry;
+  traceInvalidation?:boolean;
 }
 export type AnalysisMode="shadow"|"incremental"|"auto";
 
-function dependencies(project:Project,scope:AnalysisScope){
+function providerIndex(providers:ProviderRegistry|undefined){
+  const dependents=new Map<string,string[]>();
+  for(const {requires,group} of providers?.dependencies??[]){
+    const targets=dependents.get(requires)??[];
+    targets.push(group);
+    dependents.set(requires,targets);
+  }
+  return {providers,dependents,links:JSON.stringify(providers?.dependencies??[])};
+}
+
+export function dependencies(project:Project,scope:AnalysisScope,prior?:ReturnType<typeof providerIndex>){
   const {environment,parser,policy,version,providers,reads}=scope;
   if(![environment,parser,policy,version].every(x=>typeof x==="string"&&x.trim())||
     !reads||typeof reads!=="object"||Array.isArray(reads)) return;
-  if(providers&&!validProviders(providers)) return;
+  // The session owns structured clones. Never trust the caller's object identity.
+  const unchanged=prior&&isDeepStrictEqual(prior.providers,providers);
+  if(!unchanged&&providers&&!validProviders(providers)) return;
+  const graph=unchanged?prior:providerIndex(providers);
   const bindings=new Map<string,ProviderRegistry["bindings"]>();
   for(const b of providers?.bindings??[]){
     const rows=bindings.get(b.action)??[];
     rows.push(b);
     bindings.set(b.action,rows);
   }
-  const fields=new Map(project.features.flatMap(f=>f.actions.flatMap(a=>a.fields.map(field=>
-    [field.id,JSON.stringify([a.persistentId,field])] as const))));
+  const fields=new Map<string,string>();
+  for(const feature of project.features) for(const a of feature.actions)
+    for(const field of a.fields) fields.set(field.id,JSON.stringify([a.persistentId,field]));
   const reverse=new Map<string,Set<string>>();
   const units=new Map<string,{key:string;group:string}>();
   const groups=new Map<string,string[]>();
@@ -93,23 +108,49 @@ function dependencies(project:Project,scope:AnalysisScope){
     units.set(id,{group:a.atomicGroup,key:JSON.stringify([feature.id,a,custom,bindings.get(id),
       a.kind==="edit"?project.generation:null])});
   }
-  const links=providers?.dependencies??[];
-  return {units,fields,reverse,groups,links,domain:JSON.stringify([releaseInfo.compiler,releaseInfo.typehtml,releaseInfo.policy,releaseInfo.codec,
-    environment,parser,policy,version,links,project.retired])};
+  return {units,fields,reverse,groups,graph,domain:JSON.stringify([releaseInfo.compiler,releaseInfo.typehtml,releaseInfo.policy,releaseInfo.codec,
+    environment,parser,policy,version,project.retired])};
 }
 type Index=NonNullable<ReturnType<typeof dependencies>>;
-function invalidate(previous:Index,next:Index){
+export type InvalidationCause=
+  |{action:string;reason:"direct"}
+  |{action:string;reason:"read";field:string}
+  |{action:string;reason:"group-move";previousGroup:string;group:string}
+  |{action:string;reason:"provider";previousGroup:string;group:string};
+
+export function invalidate(previous:Index,next:Index,causes?:InvalidationCause[]){
   const dirty=new Set<string>();
-  for(const [field,value] of next.fields){
-    if(previous.fields.get(field)!==value) for(const id of next.reverse.get(field)??[]) dirty.add(id);
+  for(const [id,item] of next.units){
+    const prior=previous.units.get(id);
+    if(prior?.key===item.key) continue;
+    dirty.add(id);
+    causes?.push(prior&&prior.group!==item.group?
+      {action:id,reason:"group-move",previousGroup:prior.group,group:item.group}:{action:id,reason:"direct"});
   }
-  for(const [id,item] of next.units) if(previous.units.get(id)?.key!==item.key) dirty.add(id);
+  for(const [field,value] of next.fields){
+    if(previous.fields.get(field)!==value) for(const id of next.reverse.get(field)??[]){
+      if(dirty.has(id)) continue;
+      dirty.add(id);
+      causes?.push({action:id,reason:"read",field});
+    }
+  }
+  const {dependents}=next.graph;
+  if(!dependents.size) return dirty;
   const groups=new Set<string>();
   for(const [id,item] of previous.units) if(dirty.has(id)||!next.units.has(id)) groups.add(item.group);
   for(const id of dirty) groups.add(next.units.get(id)!.group);
-  for(const group of groups) for(const link of next.links) if(link.requires===group){
-    groups.add(link.group);
-    for(const id of next.groups.get(link.group)??[]) dirty.add(id);
+  if(!groups.size) return dirty;
+  // A seed group can still have clean peers when a cycle reaches it again.
+  const propagated=new Set<string>();
+  for(const previousGroup of groups) for(const group of dependents.get(previousGroup)??[]){
+    if(propagated.has(group)) continue;
+    propagated.add(group);
+    groups.add(group);
+    for(const id of next.groups.get(group)??[]){
+      if(dirty.has(id)) continue;
+      dirty.add(id);
+      causes?.push({action:id,reason:"provider",previousGroup,group});
+    }
   }
   return dirty;
 }
@@ -119,16 +160,21 @@ export function analysisSession(mode:AnalysisMode){
   let busy=false,disabled=false;
   let generation=0;
   function clear(){generation++;last=undefined;}
+  function prepare(project:Project,scope:AnalysisScope){
+    const index=dependencies(project,scope,last?.index.graph);
+    const causes:InvalidationCause[]|undefined=scope.traceInvalidation===true?[]:undefined;
+    return {index,causes};
+  }
   async function run(source:unknown,context:AnalysisScope){
     if(busy) throw new Error("Analysis already in progress.");
     busy=true;
     const started=generation;
     try{
       const project=validateProject(source);
-      const index=dependencies(project,structuredClone(context));
+      const {index,causes}=prepare(project,structuredClone(context));
       const reason=disabled?"shadow-mismatch":!index?"unknown-reads-or-context":!last?"cold":
-        last.index.domain!==index.domain?"context-changed":null;
-      const dirty=!reason&&last&&index?invalidate(last.index,index):undefined;
+        last.index.domain!==index.domain||last.index.graph.links!==index.graph.links?"context-changed":null;
+      const dirty=!reason&&last&&index?invalidate(last.index,index,causes):undefined;
       let result:Analysis;
       let reused:string[]=[];
       // Count all affected readers, including dependencies across provider groups.
@@ -141,7 +187,7 @@ export function analysisSession(mode:AnalysisMode){
           JSON.stringify(project)===JSON.stringify(manifest.project)){
           const checked:string[]=[];
           reused=manifest.actions.map(e=>e.action.persistentId);
-          return immutable({result:previous,stats:{checked,reused,fallback,mode}});
+          return immutable({result:previous,stats:{checked,reused,fallback,mode,...(causes?{causes}:{})}});
         }
         result=await inspectCompiled(project,{prior:manifest,dirty,previous,hits:reused});
         if(mode==="shadow"){
@@ -160,7 +206,7 @@ export function analysisSession(mode:AnalysisMode){
       last=started===generation&&index&&!disabled?{index,result}:undefined;
       const hits=new Set(reused);
       const checked=result.snapshot.manifest.actions.map(e=>e.action.persistentId).filter(id=>!hits.has(id));
-      return immutable({result,stats:{checked,reused,fallback,mode}});
+      return immutable({result,stats:{checked,reused,fallback,mode,...(causes?{causes}:{})}});
     }catch(error){clear();throw error;}
     finally{busy=false;}
   }

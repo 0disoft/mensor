@@ -20,10 +20,10 @@ try{
   }
   const benchmark=process.argv.includes("--history")?"history-benchmark.mjs":
     process.argv.includes("--providers")?"provider-benchmark.mjs":
-    process.argv.includes("--benchmark")?"benchmark.mjs":null;
+    (process.argv.includes("--benchmark")||process.argv.includes("--invalidation"))?"benchmark.mjs":null;
   if(benchmark){
     for(const file of [benchmark,"order.json"]) copyFileSync(file,join(cwd,file));
-    run(process.execPath,[benchmark]);
+    run(process.execPath,[benchmark,...(process.argv.includes("--invalidation")?["--invalidation"]:[])]);
   }else{
     for(const f of ["release-3.9.fixture.json","release-3.19.fixture.json","order.json","verify.mjs","consumer.mts","crash.mjs"]) copyFileSync(f,join(cwd,f));
     run(process.execPath,[resolve("../node_modules/@typescript/typescript6/bin/tsc6"),"--strict","--exactOptionalPropertyTypes",

@@ -445,7 +445,8 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.ok(compilers.includes("3.21.0"));
   assert.ok(compilers.includes("3.22.0"));
   assert.ok(compilers.includes("3.23.0"));
-  for(let minor=0;minor<=23;minor++){
+  assert.ok(compilers.includes("3.24.0"));
+  for(let minor=0;minor<=24;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -2211,6 +2212,60 @@ function scopeFor(project){
   return {environment:"ci",parser:"typehtml/"+releaseInfo.typehtml,version:"implementation-1",policy:"strict",
     reads:Object.fromEntries(project.features.flatMap(f=>f.actions.map(a=>[a.persistentId,a.fields.map(field=>field.id)])))};
 }
+
+test("optional invalidation traces retain first causes across moves, readers, cycles and registry changes",async()=>{
+  const project=structuredClone(order);
+  const actions=project.features[0].actions=[0,1,2,3,4,0].map((group,i)=>({
+    ...post,persistentId:"act_0000000"+i,formId:"form"+i,path:"/orders/"+i,atomicGroup:"group"+group,
+    fields:[{...post.fields[0],id:"quantity"+i}]
+  }));
+  const ids=actions.map(a=>a.persistentId);
+  const scope=scopeFor(project);
+  scope.reads[ids[1]].push("quantity0");
+  scope.providers={schemaVersion:1,bindings:[],dependencies:[
+    {requires:"group0",group:"group2"},{requires:"group1",group:"group2"},
+    {requires:"group2",group:"group0"},{requires:"group2",group:"group3"},
+    {requires:"newGroup",group:"group4"}
+  ]};
+  const analyzer=createProjectAnalyzer();
+  const cold=await analyzer.analyze(project,scope);
+  assert.equal(cold.stats.mode,"shadow");
+  assert.ok(!("causes" in cold.stats));
+  scope.traceInvalidation=true;
+  actions[0].fields[0].max++;
+  const {stats,result}=await analyzer.analyze(project,scope);
+  assert.deepEqual(result,await analyzeProject(project));
+  assert.equal(stats.fallback,null);
+  assert.deepEqual(stats.reused,[ids[4]]);
+  assert.deepEqual(stats.causes,[
+    {action:ids[0],reason:"direct"},
+    {action:ids[1],reason:"read",field:"quantity0"},
+    {action:ids[2],reason:"provider",previousGroup:"group0",group:"group2"},
+    {action:ids[5],reason:"provider",previousGroup:"group2",group:"group0"},
+    {action:ids[3],reason:"provider",previousGroup:"group2",group:"group3"}
+  ]);
+  assert.ok(Object.isFrozen(stats.causes[0]));
+  actions[0].atomicGroup="newGroup";
+  const moved=await analyzer.analyze(project,scope);
+  assert.equal(moved.stats.fallback,null);
+  assert.deepEqual(moved.stats.causes[0],{action:ids[0],reason:"group-move",previousGroup:"group0",group:"newGroup"});
+  assert.deepEqual(moved.stats.causes.map(c=>c.action),[ids[0],ids[2],ids[4],ids[5],ids[3]]);
+  assert.deepEqual(moved.result,await analyzeProject(project));
+  const auto=createProjectAnalyzer("auto");
+  await auto.analyze(project,scope);
+  assert.deepEqual((await auto.analyze(project,scope)).stats.causes,[]);
+  scope.providers.dependencies.push({requires:"newGroup",group:"group2"});
+  assert.equal((await auto.analyze(project,scope)).stats.fallback,"context-changed");
+  actions[0].validator="changed@2";
+  const propagated=await auto.analyze(project,scope);
+  assert.equal(propagated.stats.fallback,"high-invalidation");
+  assert.equal(propagated.stats.causes.length,5);
+  assert.deepEqual(propagated.result,await analyzeProject(project));
+  scope.providers.dependencies.push({...scope.providers.dependencies[0]});
+  assert.equal((await auto.analyze(project,scope)).stats.fallback,"unknown-reads-or-context");
+  scope.providers.dependencies.pop();
+  assert.equal((await auto.analyze(project,scope)).stats.fallback,"cold");
+});
 
 test("auto selects by the affected set and refreshes its cache after a full pass",async()=>{
   assert.throws(()=>createProjectAnalyzer("adaptive"),/Invalid analysis mode/);
