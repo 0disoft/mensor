@@ -3294,7 +3294,7 @@ test("expansion counts only independent signed external runs and never grants de
 });
 
 test("expansion plan caps credit by scenario and predicts only actual losses",async()=>{
-  const {plan,files,records,now,write,signed,registry,args,path}=await expansionFixture();
+  const {plan,run,files,records,now,write,signed,registry,args,path}=await expansionFixture();
   const originalNow=Date.now;
   try{
     Date.now=()=>now;
@@ -3324,6 +3324,12 @@ test("expansion plan caps credit by scenario and predicts only actual losses",as
     const all=[...files,extra];
     const surplus=await plan(all);
     assert.equal(surplus.credited,24);
+    const raw=await run(all);
+    assert.deepEqual(raw.body.coverage.find(row=>row.consumer==="A").counts,{normal:4,hold:3,block:3,recovery:3});
+    assert.equal(raw.body.submitted,25);
+    const csv=await run(all,registry,true);
+    assert.equal(csv.body.trimEnd().split("\r\n").length,26);
+    assert.ok(csv.body.includes("A,normal,extra,"));
     assert.deepEqual(surplus.deficits,[]);
     assert.deepEqual(surplus.nextLoss,{at:now+120000,remaining:21,affected:[
       {consumer:"A",scenario:"normal",lost:2},{consumer:"B",scenario:"normal",lost:1}
