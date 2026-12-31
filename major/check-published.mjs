@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtempSync,readFileSync,rmSync,copyFileSync} from "node:fs";
+import {mkdtempSync,readFileSync,rmSync,copyFileSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {approvedInstall} from "./versions.mjs";
@@ -26,6 +26,12 @@ try{
   const cli=(...args)=>execFileSync(process.execPath,["node_modules/@0disoft/mensor-cli/bin.js",...args],{cwd,encoding:"utf8"});
   assert.equal(cli("--version").trim(),plan[1].version);
   assert.equal(JSON.parse(cli("check","order.json")).status,"passed");
+  if(plan[1].version==="3.19.0"){
+    writeFileSync(join(cwd,"next.json"),JSON.stringify({...JSON.parse(read("order.json")),generation:2}));
+    const {releaseId,marker}=JSON.parse(cli("release","next.json","order.json"));
+    assert.deepEqual({releaseId,marker},JSON.parse(read("release-3.19.fixture.json")));
+    console.log("Published 3.19.0 release fixture reproduced.");
+  }
   console.log("Public installation and order check passed.");
 }finally{
   rmSync(cwd,{recursive:true,force:true});

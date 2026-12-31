@@ -39,8 +39,7 @@ external runs and forecasts when credit drops. It includes [recovery rehearsals]
 [SQLite history benchmarks](docs/releasing/3.27.0.md),
 [receipt recovery](docs/releasing/3.26.0.md),
 [bounded form observation](docs/releasing/3.25.0.md),
-[invalidation
-traces](docs/releasing/3.24.0.md), [field impact](docs/releasing/3.23.0.md),
+[invalidation traces](docs/releasing/3.24.0.md), [field impact](docs/releasing/3.23.0.md),
 [migration preflight](docs/releasing/3.22.0.md)
 and [grouped diagnostics](docs/releasing/3.21.0.md).
 Historical compiler IDs are not an npm version list. Keep the candidate,
@@ -368,6 +367,7 @@ See [3.8 SQLite history](docs/releasing/3.8.0.md) for opt-in recovery journals, 
 
 See the [3.9 recovery rehearsal](docs/releasing/3.9.0.md) to replay a partial writer change, a delayed receipt and offline recovery without deploying.
 
-The [3.9 release review](docs/releasing/3.9.0-review.md) records the published baseline.
-See the [3.19 candidate review](docs/releasing/3.19.0-review.md) for migration,
-impact analysis, queue recovery and the separate external expansion gate.
+See the [3.29 candidate review](docs/releasing/3.29.0-review.md) for test results,
+performance limits and release gates. The published baseline is
+[3.19.0](docs/releasing/3.19.0-review.md). The
+[3.9 review](docs/releasing/3.9.0-review.md) documents the earlier rollout.

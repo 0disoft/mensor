@@ -15,8 +15,12 @@ export function verifyVersions(dir,pkg){
     throw new Error(dir+" must be @0disoft/mensor-"+dir+"@"+version);
   const expected={"@0disoft/typehtml":typehtml};
   for(const dep of dependencies[dir]) expected["@0disoft/mensor-"+dep]=version;
+  for(const name of Object.keys(pkg.dependencies??{})){
+    if(name.startsWith("@0disoft/mensor-")&&!Object.hasOwn(expected,name))
+      throw new Error(pkg.name+" has an unexpected internal dependency: "+name);
+  }
   for(const [name,pin] of Object.entries(expected)){
-    if(pkg.dependencies[name]!==pin) throw new Error(pkg.name+" must pin "+name+"@"+pin);
+    if(pkg.dependencies?.[name]!==pin) throw new Error(pkg.name+" must pin "+name+"@"+pin);
   }
 }
 

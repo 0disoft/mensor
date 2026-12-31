@@ -1,11 +1,11 @@
 import {checkMigration} from "./migration.js";
 import {expansion} from "./expansion.js";
-import {releaseInfo,validConsumerRegistry,validateProject,validRegistry,validProviders} from "@0disoft/mensor-contract";
+import {type ProviderRegistry,releaseInfo,validConsumerRegistry,validateProject,validRegistry,validProviders} from "@0disoft/mensor-contract";
 import {readStrictJson} from "@0disoft/typehtml/contract";
 import {analyzeProject,buildImpact,buildRevision,reviewRelease,reviewDeployment,assertReview} from "@0disoft/mensor-compiler";
 import {resolve,relative,isAbsolute,sep} from "node:path";
 import {lstat,readFile,realpath} from "node:fs/promises";
-import {actionId,at,diagnosis,explanation,Problem,reviewProblems,type Finding,type Code,type Location} from "./explain.js";
+import {actionId,registryFinding,at,diagnosis,explanation,Problem,reviewProblems,type Finding,type Code,type Location} from "./explain.js";
 
 class InputError extends Error {}
 const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rollout|providers PROJECT BASELINE EVIDENCE\n"+
@@ -13,6 +13,7 @@ const help="mensor check|compile PROJECT | release PROJECT BASELINE | review|rol
   "mensor impact PROJECT BASELINE [EVIDENCE] (read-only, unsigned previews cannot authorize deployment)\n"+
   "mensor expansion PROJECT BASELINE [--csv] [RUN.json ...] (read-only, requires MENSOR_CONSUMERS_FILE for credit)\n"+
   "mensor expansion-plan PROJECT BASELINE [RUN.json ...] (read-only deficits and next credit loss)\n"+
+  "mensor explain|diagnose <command> <same arguments> (first issue or grouped actions)\n"+
   "Provider review requires MENSOR_PROVIDERS_FILE outside the project.\n"+
   "Review uses MENSOR_OWNERS_FILE for moves and requires MENSOR_OBSERVER, MENSOR_ENVIRONMENT and MENSOR_PUBLIC_KEY_FILE outside the project.\n";
 const explainHelp="mensor explain <command> <same arguments>\n"+help;
@@ -56,8 +57,19 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       explain?{...explanation(command,usage,exit,code,location),pointer}:value;
     return {text:JSON.stringify(body,null,2)+"\n",exit};
   };
-  function reviewed(value:unknown,blocked:boolean,reasons:string[],gaps:string[]=[]){
-    const issues=reviewProblems(reasons,blocked);
+  function impactIssues(report:Awaited<ReturnType<typeof buildImpact>>){
+    if(!diagnose) return;
+    for(const issue of report.providerIssues) findings.push(registryFinding(issue));
+    const manual=new Set(report.manual.map(actionId));
+    for(const feature of report.features) for(const group of feature.groups) for(const row of group.actions){
+      if(row.move?.status==="conflict") findings.push(["contract.conflict","PROJECT",row.action]);
+      if(!manual.has(row.action)) continue;
+      if(row.before&&report.staticStatus.baseline==="manual") findings.push(["contract.manual","BASELINE",row.action]);
+      if(row.after&&report.staticStatus.current==="manual") findings.push(["contract.manual","PROJECT",row.action]);
+    }
+  }
+  function reviewed(value:unknown,blocked:boolean,reasons:string[],providers:ProviderRegistry|undefined,gaps:string[]=[]){
+    const issues=reviewProblems(reasons,blocked,diagnose?providers:undefined);
     if(diagnose){
       if(blocked||reasons.length) findings.push(...issues);
       for(const gap of gaps) findings.push(["rollout.gap","EVIDENCE",actionId(gap)]);
@@ -146,10 +158,7 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
           if(report.staticStatus[side]==="failed") findings.push(["contract.failed",location]);
           if(report.staticStatus[side]==="manual") findings.push(["contract.manual",location]);
         }
-        for(const feature of report.features) for(const group of feature.groups) for(const row of group.actions){
-          if(row.move?.status==="conflict") findings.push(["contract.conflict","PROJECT",row.action]);
-        }
-        if(report.providerIssues.length) findings.push(["trust.providers","MENSOR_PROVIDERS_FILE"]);
+        impactIssues(report);
         for(const issue of report.successionIssues) findings.push(["contract.succession","PROJECT",actionId(issue)]);
         findings.push(["impact.unverified","PROJECT"]);
       }
@@ -165,7 +174,7 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       staticIssues(revision.before.report,"BASELINE");
       if(diagnose){
         for(const issue of revision.succession.issues) findings.push(["contract.succession","PROJECT",actionId(issue)]);
-        if(revision.providers.policy?.issues.length) findings.push(["trust.providers","MENSOR_PROVIDERS_FILE"]);
+        for(const issue of revision.providers.policy?.issues??[]) findings.push(registryFinding(issue));
       }
       for(const state of ["failed","manual"]){
         const side=revision.after.report.status===state?"PROJECT":revision.before.report.status===state?"BASELINE":null;
@@ -198,7 +207,8 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
     if(command==="impact"){
       const report=await buildImpact(project,baseline,{input,trust});
       if(report.status==="checks-passed") return finish(report,0);
-      return reviewed(report,report.status==="blocked",report.reasons,report.gaps);
+      impactIssues(report);
+      return reviewed(report,report.status==="blocked",report.reasons,providers,report.gaps);
     }
     const result=await assess(project,baseline,input,trust);
     const blocked=result.status==="blocked";
@@ -207,9 +217,9 @@ async function evaluate(args:string[]):Promise<{text:string;exit:number;stderr?:
       const body={schemaVersion:1,releaseId:result.releaseId,reviewId:result.reviewId,scope:"dual-routing",
         status,reasons:[...result.reasons,...result.rollout.gaps],rollout:result.rollout};
       if(status==="checks-passed") return finish(body,0);
-      return reviewed(body,blocked,result.reasons,result.rollout.gaps);
+      return reviewed(body,blocked,result.reasons,providers,result.rollout.gaps);
     }
-    return result.status==="checks-passed"?finish(result,0):reviewed(result,blocked,result.reasons);
+    return result.status==="checks-passed"?finish(result,0):reviewed(result,blocked,result.reasons,providers);
   } catch(failure){
     const error=failure instanceof Problem?failure.causeError:failure;
     const detail=failure instanceof Problem&&failure.location==="INPUT"?failure.message:

@@ -1,3 +1,4 @@
+import type {ProviderRegistry} from "@0disoft/mensor-contract";
 const advice={
   "migration.invalid":"Check the TypeHTML form definition and the link, report and reviewed sections of MigrationInput.",
   "migration.review":"Review source identifiers, ownership and field mappings in the migration report.",
@@ -83,7 +84,19 @@ export function actionId(reason:string){
   return /^(act_[a-z0-9]{8,64})(?:[:/]|$)/.exec(reason)?.[1];
 }
 
-export function reviewProblems(reasons:string[],blocked:boolean):Finding[]{
+export function registryFinding(reason:string):Finding{
+  const [kind,target]=reason.split(":");
+  // Registry slots are side/action/role. Group names are not action IDs.
+  const id=kind==="changed-group"?target:target?.split("/")[1];
+  return ["trust.providers","MENSOR_PROVIDERS_FILE",id? actionId(id):undefined];
+}
+
+export function reviewProblems(reasons:string[],blocked:boolean,registry?:ProviderRegistry):Finding[]{
+  const slots=new Map<string,number>();
+  for(const {side,action,role} of registry?.bindings??[]){
+    const slot=side+"/"+action+"/"+role;
+    slots.set(slot,(slots.get(slot)??0)+1);
+  }
   const findings:Finding[]=[];
   if(blocked) findings.push(["review.blocked","EVIDENCE"]);
   for(const [reason,code,location] of primaryRules)
@@ -93,6 +106,13 @@ export function reviewProblems(reasons:string[],blocked:boolean):Finding[]{
     if(primaryRules.some(([key])=>reason===key)) continue;
     const id=actionId(reason);
     const kind=id?reason.slice(reason.lastIndexOf(":")+1):reason.split(":")[0];
+    if(registry&&(kind==="missing-role"||kind==="duplicate-owner")){
+      const count=slots.get(reason.slice(reason.indexOf(":")+1))??0;
+      if(kind==="missing-role"?count===0:count>1){
+        findings.push(registryFinding(reason));
+        continue;
+      }
+    }
     switch(kind){
       case "missing-role":
       case "unobserved":
@@ -116,7 +136,7 @@ export function reviewProblems(reasons:string[],blocked:boolean):Finding[]{
       case "use-partial-deployment":details.push(["providers.partial","EVIDENCE"]);break;
       case "changed-group":case "cyclic-dependency":case "unknown-dependency":case "unpaired-group":
       case "unknown-role":case "missing-writer-boundary":case "unshared-writer-boundary":
-        details.push(["trust.providers","MENSOR_PROVIDERS_FILE",actionId(reason.split(":")[1]??"")]);break;
+        details.push(registryFinding(reason));break;
       case "duplicate-owner":case "mismatched-provider":case "partial-feature":case "missing-dependency":
       case "invalid-provider-order":case "invalid-observation-order":
         details.push(["observation.providers","EVIDENCE",actionId(reason.split("/")[1]??"")]);break;

@@ -65,24 +65,37 @@ test("closed v3 declarations, identity and release boundaries",async()=>{
   const external=structuredClone(order);
   Object.assign(external.features[0].actions[0],{kind:"external",formId:null,fields:[]});
   assert.equal((await analyzeProject(external)).report.status,"manual");
-  const cli="node_modules/@0disoft/mensor-cli/bin.js";
-  const run=(...argv)=>spawnSync(process.execPath,[cli,...argv],{encoding:"utf8"});
   for(const name of ["cli","compiler","contract","reference-runtime"]){
     const pkg=JSON.parse(readFileSync("node_modules/@0disoft/mensor-"+name+"/package.json","utf8"));
     assert.equal(pkg.version,revision.marker.compiler);
     assert.deepEqual(pkg.mensor,releaseInfo);
   }
-  assert.equal(run("--version").stdout.trim(),revision.marker.compiler);
   assert.equal(revision.marker.compiler,releaseInfo.compiler);
   assert.equal(revision.marker.context.policy,releaseInfo.policy);
   assert.equal(revision.marker.codec,releaseInfo.codec);
   assert.equal(analysis.snapshot.manifest.producer,releaseInfo.producer);
   assert.equal(analysis.snapshot.manifest.actions[0].transport.codec,releaseInfo.codec);
   assert.equal(JSON.parse(readFileSync("node_modules/@0disoft/typehtml/package.json","utf8")).version,releaseInfo.typehtml);
-  const missingTrust=spawnSync(process.execPath,[cli,"review","order.json","order.json","legacy.json"],
+});
+
+const installedCli="node_modules/@0disoft/mensor-cli/bin.js";
+test("installed CLI version matches its release marker",async()=>{
+  const revision=await buildRevision({...order,generation:2},order);
+  const version=spawnSync(process.execPath,[installedCli,"--version"],{encoding:"utf8"});
+  assert.equal(version.status,0,version.stderr);
+  assert.equal(version.stdout.trim(),revision.marker.compiler);
+});
+
+test("installed CLI reports missing review trust",()=>{
+  const missingTrust=spawnSync(process.execPath,[installedCli,"review","order.json","order.json","legacy.json"],
     {encoding:"utf8",env:{...process.env,MENSOR_OBSERVER:"",MENSOR_PROVIDERS_FILE:""}});
   assert.equal(missingTrust.status,3);
   assert.match(JSON.parse(missingTrust.stdout).detail,/MENSOR_OBSERVER/);
+});
+
+test("installed CLI accepts current input and rejects legacy input",async()=>{
+  const analysis=await analyzeProject(order);
+  const run=(...argv)=>spawnSync(process.execPath,[installedCli,...argv],{encoding:"utf8"});
   const check=run("check","order.json");
   assert.equal(check.status,0,check.stderr+check.stdout);
   assert.deepEqual(JSON.parse(check.stdout),analysis.report);
@@ -441,17 +454,9 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   assert.equal(validate(marker),true);
   const compilers=schema.properties.compiler.enum;
   assert.equal(new Set(compilers).size,compilers.length);
-  assert.ok(compilers.includes("3.20.0"));
-  assert.ok(compilers.includes("3.21.0"));
-  assert.ok(compilers.includes("3.22.0"));
-  assert.ok(compilers.includes("3.23.0"));
-  assert.ok(compilers.includes("3.24.0"));
-  assert.ok(compilers.includes("3.25.0"));
-  assert.ok(compilers.includes("3.26.0"));
-  assert.ok(compilers.includes("3.27.0"));
-  assert.ok(compilers.includes("3.28.0"));
-  assert.ok(compilers.includes("3.29.0"));
-  for(let minor=0;minor<=29;minor++){
+  const supported=Array.from({length:30},(_,minor)=>"3."+minor+".0");
+  assert.deepEqual(compilers,supported);
+  for(let minor=0;minor<supported.length;minor++){
     const compiler="3."+minor+".0";
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
@@ -1497,9 +1502,9 @@ test("read-only receipt access, replay, revocation and writer A to B to A",async
   }finally{db.close();}
 });
 
-test("SQLite process exits around commit and reply never repeat a confirmed edit",async()=>{
-  const manifest=await provider(1,"shop"),path=actionPath(manifest);
-  for(const point of ["before-save","after-save","before-response","after-response"]){
+for(const point of ["before-save","after-save","before-response","after-response"]){
+  test("SQLite process exit never repeats a confirmed edit: "+point,async()=>{
+    const manifest=await provider(1,"shop"),path=actionPath(manifest);
     const file=(process.versions.bun?"bun":"node")+"-"+point+".sqlite";
     const initialDb=await database(file);
     const initialApp=await createReferenceRuntime({...options,manifest,store:sqliteStore(initialDb)});
@@ -1538,8 +1543,8 @@ test("SQLite process exits around commit and reply never repeat a confirmed edit
         assert.deepEqual(await res.json(),saved.receipts[0]);
       }
     }finally{db.close();}
-  }
-});
+  });
+}
 
 function successor(id,wire,name,sources){
   return {...post,persistentId:id,name,formId:name+"Form",path:"/"+name,handler:name+"@1",
@@ -1962,6 +1967,40 @@ async function registryFor(revision,dependencies=[]){
   }
   return {schemaVersion:1,bindings,dependencies};
 }
+
+test("diagnose identifies manual actions and missing registry slots without exposing trust inputs",async()=>{
+  const dir=mkdtempSync("diagnose-provider-");
+  const project=dir+"/current.json",base=dir+"/base.json",input=dir+"/evidence.json";
+  const write=(path,data)=>writeFileSync(path,JSON.stringify(data));
+  const manual=structuredClone(order);
+  Object.assign(manual.features[0].actions[0],{kind:"external",formId:null,fields:[]});
+  write(project,{...manual,generation:2});
+  write(base,manual);
+  const report=await diagnosticRun("diagnose",["impact",project,base],{},2);
+  assert.deepEqual(report.actions.filter(a=>a.code==="contract.manual").map(a=>[a.location,a.actionIds]),
+    [["PROJECT",[post.persistentId]],["BASELINE",[post.persistentId]]]);
+
+  const source={...order,generation:2};
+  write(project,source);
+  write(base,order);
+  const registry=await registryFor(await buildRevision(source,order));
+  registry.bindings.pop();
+  write("incomplete-providers.json",registry);
+  const env={MENSOR_PROVIDERS_FILE:process.cwd()+"/incomplete-providers.json"};
+  for(const command of ["release","impact"]){
+    const result=await diagnosticRun("diagnose",[command,project,base],env,2);
+    assert.deepEqual(result.actions[0].actionIds,[post.persistentId]);
+    assert.equal(result.actions[0].location,"MENSOR_PROVIDERS_FILE");
+  }
+  const {publicKey}=generateKeyPairSync("ed25519");
+  writeFileSync("registry-test.pem",publicKey.export({format:"pem",type:"spki"}));
+  write(input,{environment:"ci",evidence:{}});
+  const signed=await diagnosticRun("diagnose",["providers",project,base,input],{
+    ...env,MENSOR_OBSERVER:"runner",MENSOR_ENVIRONMENT:"ci",MENSOR_PUBLIC_KEY_FILE:process.cwd()+"/registry-test.pem"
+  },2);
+  assert.deepEqual(signed.actions.find(a=>a.code==="trust.providers")?.actionIds,[post.persistentId]);
+  assert.ok(signed.actions.some(a=>a.code==="observation.coverage"));
+});
 
 test("one form deadline covers every probe and never promotes a late answer",async()=>{
   const revision=await buildRevision({...order,generation:2},order);
