@@ -509,15 +509,17 @@ test("3.9 release bytes stay readable while the current compiler binds a new rel
   const compilers=schema.properties.compiler.enum;
   assert.equal(new Set(compilers).size,compilers.length);
   const supported=Array.from({length:30},(_,minor)=>"3."+minor+".0");
+  supported.push("3.29.1");
   assert.deepEqual(compilers,supported);
-  for(let minor=0;minor<supported.length;minor++){
-    const compiler="3."+minor+".0";
+  for(const compiler of supported){
+    const minor=Number(compiler.split(".")[1]);
     for(let policy=0;policy<=9;policy++){
       const context={...marker.context,policy:"mensor-3."+policy+".0"};
       assert.equal(validate({...marker,compiler,context}),policy===Math.min(minor,9),compiler+" / "+context.policy);
     }
   }
   assert.equal(validate({...marker,compiler:"3.19.1"}),false);
+  assert.equal(validate({...marker,compiler:"3.29.2"}),false);
   assert.equal(legacy.releaseId,await hash(legacy.marker));
   assert.deepEqual(marker,{...legacy.marker,compiler:releaseInfo.compiler});
   assert.notEqual(releaseId,legacy.releaseId);

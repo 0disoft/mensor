@@ -26,13 +26,16 @@ and static artifacts.
 
 ## Mensor 3 installation
 
-The approved release pairs Mensor 3.29.0 with TypeHTML 4.9.0. In a new
+The approved release pairs Mensor 3.29.1 with TypeHTML 4.9.0. In a new
 consumer, install the four public packages together from npm.
 
 ~~~sh
 npm install @0disoft/mensor-contract @0disoft/mensor-compiler @0disoft/mensor-reference-runtime @0disoft/mensor-cli
 npx --no-install mensor --version
 ~~~
+
+The [3.29.1 patch](docs/releasing/3.29.1.md) fixes review diagnostics, receipt recovery
+and cancellation during authentication. It retains TypeHTML 4.9.0.
 
 The [3.29.0 release](docs/releasing/3.29.0.md) under `major/` identifies missing
 external runs and forecasts when credit drops. It includes [recovery rehearsals](docs/releasing/3.28.0.md),
@@ -368,6 +371,6 @@ See [3.8 SQLite history](docs/releasing/3.8.0.md) for opt-in recovery journals, 
 See the [3.9 recovery rehearsal](docs/releasing/3.9.0.md) to replay a partial writer change, a delayed receipt and offline recovery without deploying.
 
 See the [3.29 release review](docs/releasing/3.29.0-review.md) for test results,
-performance limits and release gates. The previous baseline was
+performance limits and release gates. For earlier releases see
 [3.19.0](docs/releasing/3.19.0-review.md). The
 [3.9 review](docs/releasing/3.9.0-review.md) documents the earlier rollout.
